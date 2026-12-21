@@ -470,7 +470,10 @@ the per-user library file (`library.json` in the app data folder).
   cavities are dropped on load. Omitted when no cavity has a size.
 - `contactSize` (optional, v0.1.2, pin parts): the contact size the part is made for, e.g.
   `"16"` or `"22D"`. Omitted when not specified (fits any cavity). Sizes compare ignoring case,
-  spaces and a leading "size" ("Size 16" = "16"). The pin table offers a cavity only the
+  spaces and a leading "size" ("Size 16" = "16"). Since v0.1.3 a part that fits several sizes
+  lists them separated by commas, semicolons or slashes (`"12, 16"`) and fits a cavity of any
+  of them; v0.1.2 reads such text as one unknown size (it offers the part for no sized cavity
+  and reports it as the wrong size) but keeps it on save. The pin table offers a cavity only the
   housing's parts of its size (or of no stated size), and a part of another size is reported
   as a part problem. Both keys were added without a `schemaVersion` change; older versions
   keep them.

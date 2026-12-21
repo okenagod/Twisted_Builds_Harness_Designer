@@ -41,7 +41,8 @@ std::vector<PartChoice> pinPartChoices(const Library &library, const QString &ho
                                        PinPartKind kind, const QString &cavitySize = {});
 
 // True unless both sizes are given and differ (compared ignoring case and spaces, and a
-// leading "size": "Size 16" = "16").
+// leading "size": "Size 16" = "16"). Either side may list several sizes, separated by commas,
+// semicolons or slashes ("12, 16", a plug that fits both): they match when any size is shared.
 bool contactSizesMatch(const QString &a, const QString &b);
 
 // The housing's cavity sizes as text, one group per size in order of first appearance:

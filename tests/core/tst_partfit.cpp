@@ -233,6 +233,60 @@ private slots:
         QVERIFY(contactSizesMatch(u"22d"_s, u"22D"_s));
         QVERIFY(contactSizesMatch(QString(), u"12"_s));
         QVERIFY(!contactSizesMatch(u"16"_s, u"12"_s));
+        // #5: a part may list several sizes (a plug that fits 12 and 16 cavities).
+        QVERIFY(contactSizesMatch(u"12, 16"_s, u"12"_s));
+        QVERIFY(contactSizesMatch(u"12, 16"_s, u"Size 16"_s));
+        QVERIFY(contactSizesMatch(u"12/16"_s, u"16"_s));
+        QVERIFY(contactSizesMatch(u"12;16"_s, u"12"_s));
+        QVERIFY(contactSizesMatch(u"16"_s, u"12, 16"_s)); // either side
+        QVERIFY(!contactSizesMatch(u"12, 16"_s, u"20"_s));
+        QVERIFY(contactSizesMatch(u" , "_s, u"20"_s)); // only separators: not specified
+    }
+
+    // #5: a plug made for two sizes is offered for cavities of either size, and fits both.
+    void multiSizePart()
+    {
+        // Cavity 1 takes 12, cavity 2 takes 16, cavity 3 takes 20. Plug P1216 fits 12 and 16;
+        // plug P20 fits 20.
+        Library lib;
+        ConnectorPart housing;
+        housing.partNumber = u"HDP-3"_s;
+        housing.cavityLabels = {u"1"_s, u"2"_s, u"3"_s};
+        housing.cavitySizes = {u"12"_s, u"16"_s, u"20"_s};
+        housing.plugs = {u"P1216"_s, u"P20"_s};
+        lib.connectorParts = {housing};
+        PinPart both;
+        both.kind = PinPartKind::Plug;
+        both.partNumber = u"P1216"_s;
+        both.contactSize = u"12, 16"_s;
+        PinPart p20;
+        p20.kind = PinPartKind::Plug;
+        p20.partNumber = u"P20"_s;
+        p20.contactSize = u"20"_s;
+        lib.pinParts = {both, p20};
+        auto offered = [&](const QString &size) {
+            QStringList numbers;
+            for (const PartChoice &c : pinPartChoices(lib, u"HDP-3"_s, PinPartKind::Plug, size))
+                numbers << c.partNumber;
+            return numbers;
+        };
+        QCOMPARE(offered(u"12"_s), QStringList{u"P1216"_s});
+        QCOMPARE(offered(u"16"_s), QStringList{u"P1216"_s});
+        QCOMPARE(offered(u"20"_s), QStringList{u"P20"_s});
+
+        Harness h;
+        Connector c;
+        c.id = u"c1"_s;
+        c.label = u"X1"_s;
+        c.partNumber = u"HDP-3"_s;
+        c.pins = {Pin{u"p1"_s, u"1"_s, {}, {}, {}, true, u"P1216"_s, {}, {}},  // 12: fits
+                  Pin{u"p2"_s, u"2"_s, {}, {}, {}, true, u"P1216"_s, {}, {}},  // 16: fits
+                  Pin{u"p3"_s, u"3"_s, {}, {}, {}, true, u"P1216"_s, {}, {}}}; // 20: wrong
+        h.connectors = {c};
+        std::vector<Problem> found;
+        addPartProblems(h, lib, found);
+        QCOMPARE(found.size(), size_t(1));
+        QCOMPARE(found[0].message, u"X1 : 3: plug P1216 is size 12, 16; cavity 3 of housing HDP-3 takes size 20."_s);
     }
 
     void contactSizeProblems()

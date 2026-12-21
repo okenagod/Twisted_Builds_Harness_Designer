@@ -3,6 +3,7 @@
 
 #include "model/PinLabels.h"
 
+#include <algorithm>
 #include <QCoreApplication>
 #include <QRegularExpression>
 #include <QSet>
@@ -230,11 +231,29 @@ QString sizeKey(QString size)
 
 } // namespace
 
+namespace {
+
+// The sizes listed in `text` ("12, 16", "12/16", "12; 16"), as keys; empty ones dropped.
+QStringList sizeKeys(const QString &text)
+{
+    static const QRegularExpression separators(QStringLiteral("[,;/]"));
+    QStringList keys;
+    for (const QString &size : text.split(separators)) {
+        if (const QString key = sizeKey(size); !key.isEmpty())
+            keys << key;
+    }
+    return keys;
+}
+
+} // namespace
+
 bool contactSizesMatch(const QString &a, const QString &b)
 {
-    const QString ka = sizeKey(a);
-    const QString kb = sizeKey(b);
-    return ka.isEmpty() || kb.isEmpty() || ka == kb;
+    const QStringList ka = sizeKeys(a);
+    const QStringList kb = sizeKeys(b);
+    if (ka.isEmpty() || kb.isEmpty())
+        return true;
+    return std::any_of(ka.begin(), ka.end(), [&](const QString &k) { return kb.contains(k); });
 }
 
 QString cavitySizesText(const ConnectorPart &housing)

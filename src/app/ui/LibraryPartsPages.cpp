@@ -348,6 +348,7 @@ PinPartsPage::PinPartsPage(QWidget *parent)
                                         tr("Insulation Ø min (mm)"), tr("Insulation Ø max (mm)"), QString()});
     m_table->horizontalHeaderItem(ContactSize)->setToolTip(
         tr("Contact (cavity) size the part is made for, e.g. \"16\" or \"22D\", for housings that mix sizes. "
+           "A part that fits several sizes lists them all, e.g. \"12, 16\". "
            "Leave empty if it fits any cavity of its housings."));
     m_table->horizontalHeaderItem(WireMin)->setToolTip(
         tr("Smallest and largest conductor the terminal takes, e.g. \"20 AWG\" and \"16 AWG\", or "
