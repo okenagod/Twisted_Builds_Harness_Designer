@@ -93,6 +93,8 @@ private:
     QComboBox *m_symbol;
 };
 
+class ConnectionPointsBox;
+
 class SplicePanel : public QWidget
 {
     Q_OBJECT
@@ -101,6 +103,7 @@ public:
     explicit SplicePanel(Document *document, QWidget *parent = nullptr);
     void setSplice(const QString &id);
     void refresh();
+    ConnectionPointsBox *connections() const { return m_connections; }
 
 private:
     void commit();
@@ -110,6 +113,22 @@ private:
     QLineEdit *m_label;
     QLineEdit *m_partNumber;
     QComboBox *m_symbol;
+    ConnectionPointsBox *m_connections;
+};
+
+// A selected free end on its own: its fields (FreeEndEditor) and its connection points.
+class FreeEndPanel : public QWidget
+{
+    Q_OBJECT
+
+public:
+    explicit FreeEndPanel(Document *document, QWidget *parent = nullptr);
+    void setFreeEnd(const QString &id);
+    ConnectionPointsBox *connections() const { return m_connections; }
+
+private:
+    FreeEndEditor *m_editor;
+    ConnectionPointsBox *m_connections;
 };
 
 } // namespace tbh::app

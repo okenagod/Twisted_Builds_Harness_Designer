@@ -21,6 +21,31 @@ std::vector<QString> wiresOnSplice(const Harness &harness, const QString &splice
 std::vector<QString> wiresOnFreeEnd(const Harness &harness, const QString &freeEndId);
 // The free end with this id, or null.
 const FreeEnd *findFreeEnd(const Harness &harness, const QString &id);
+
+// The numbered connection points of a splice or free end (`end` is a SpliceRef or
+// FreeEndRef; empty for a pin or an unknown item), matched to the wires really there:
+// - a point keeps its wire while that wire still ends on the item (each wire once);
+// - other points are spare (a stale wire id is dropped, planned circuit text kept);
+// - wires on the item that no point names (all of them in files from before points
+//   existed, or one drawn on the schematic) take the spare points without circuit text
+//   first, in wire order, then new points at the end.
+// So the count is at least the number of wires there.
+std::vector<ConnectionPoint> connectionPoints(const Harness &harness, const WireEnd &end);
+// The stored points of a splice or free end (as saved; not matched), or null.
+const std::vector<ConnectionPoint> *storedConnectionPoints(const Harness &harness, const WireEnd &end);
+// One connection point as shown in Properties and the schematic tooltip.
+struct ConnectionPointRow
+{
+    int number = 0;     // from 1
+    QString wireId;     // empty = spare
+    QString circuitId;  // the wire's, e.g. "C001"
+    QString circuit;    // the wire's name, or a spare point's planned circuit
+    QString wiredTo;    // describeWireEnd() of the wire's other end
+    QString otherSheet; // that end's sheet name when the wire is drawn as an off-sheet tag
+};
+std::vector<ConnectionPointRow> connectionPointRows(const Harness &harness, const WireEnd &end);
+// The rows as lines for a tooltip, e.g. "1: C001 IGN -> ECU : 3 (Sheet 2)", "2: spare".
+QStringList connectionPointLines(const Harness &harness, const WireEnd &end);
 // "Flying lead", "Eyelet", "Ring terminal", "Bare end".
 QString freeEndKindName(FreeEndKind kind);
 // Kind name plus label, e.g. "Eyelet GND".

@@ -889,6 +889,32 @@ private slots:
         QVERIFY(!io::deserializeHarness(io::serializeHarness(unassigned), &error));
     }
 
+    // #11: connection points of splices and free ends are an optional "points" array, written
+    // only when set; each point's keys only when set. No schema bump.
+    void connectionPointsRoundTrip()
+    {
+        Harness h = sampleHarness();
+        const io::ZipEntries plain = io::serializeHarness(h);
+        QVERIFY(!QJsonDocument::fromJson(plain.at(u"splices.json"_s)).array()[0].toObject().contains(u"points"_s));
+        QVERIFY(!QJsonDocument::fromJson(plain.at(u"freeEnds.json"_s)).array()[0].toObject().contains(u"points"_s));
+
+        h.splices[0].points = {ConnectionPoint{u"w2"_s, {}}, ConnectionPoint{{}, u"IGN"_s}, ConnectionPoint{}};
+        h.freeEnds[0].points = {ConnectionPoint{}, ConnectionPoint{u"gone"_s, {}}}; // a stale id loads too
+        const io::ZipEntries entries = io::serializeHarness(h);
+        const QJsonArray points =
+            QJsonDocument::fromJson(entries.at(u"splices.json"_s)).array()[0].toObject()[u"points"].toArray();
+        QCOMPARE(points.size(), 3);
+        QCOMPARE(points[0].toObject(), (QJsonObject{{u"wire"_s, u"w2"_s}}));
+        QCOMPARE(points[1].toObject(), (QJsonObject{{u"circuit"_s, u"IGN"_s}}));
+        QCOMPARE(points[2].toObject(), QJsonObject{});
+        QString error;
+        const auto loaded = io::deserializeHarness(entries, &error);
+        QVERIFY2(loaded, qPrintable(error));
+        QVERIFY(loaded->splices == h.splices);
+        QVERIFY(loaded->freeEnds == h.freeEnds);
+        QVERIFY(loaded->splices[0].extra.isEmpty()); // read as points, not kept as an unknown key
+    }
+
     void orphanPlacementsAreDropped()
     {
         Harness h = sampleHarness();

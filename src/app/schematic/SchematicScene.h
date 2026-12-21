@@ -34,6 +34,9 @@ public:
     // The part warning shown at a scene point (a marked pin row, connector header or free
     // end); empty if none. The header gives every marked pin's reason.
     QString partWarningAt(const QPointF &scenePos) const;
+    // The connection points of the splice or free end at `scenePos` (connectionPointLines()),
+    // under its name; empty when there is none or it has no points.
+    QString connectionsToolTipAt(const QPointF &scenePos) const;
 
     bool snapToGrid() const { return m_snap; }
     void setSnapToGrid(bool on) { m_snap = on; }

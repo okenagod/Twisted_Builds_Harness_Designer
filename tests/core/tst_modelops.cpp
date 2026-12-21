@@ -324,6 +324,80 @@ private slots:
         QCOMPARE(f.schematic.placements.size(), size_t(3));
     }
 
+    // #11: connectionPoints() matches the stored points to the wires really on the item.
+    void connectionPointsFollowTheWires()
+    {
+        Harness h = sample(); // S1 has w2 (J1.2-S1) and w3 (S1-F1)
+        const WireEnd s1 = SpliceRef{u"s1"_s};
+        using P = ConnectionPoint;
+        // Files from before points: one point per wire, in wire order.
+        QVERIFY(connectionPoints(h, s1) == (std::vector<P>{P{u"w2"_s, {}}, P{u"w3"_s, {}}}));
+        QVERIFY(connectionPoints(h, FreeEndRef{u"f1"_s}) == (std::vector<P>{P{u"w3"_s, {}}}));
+        QVERIFY(connectionPoints(h, PinRef{u"j1"_s, u"j1-p1"_s}).empty());
+        QVERIFY(connectionPoints(h, SpliceRef{u"nope"_s}).empty());
+
+        // Stored points keep their numbers; w2 on point 3, a planned spare on point 1, an empty
+        // spare on point 2. w3 is named by no point: it takes the first spare without circuit
+        // text (point 2), not the planned one.
+        h.splices[0].points = {P{{}, u"IGN"_s}, P{}, P{u"w2"_s, {}}};
+        QVERIFY(connectionPoints(h, s1) == (std::vector<P>{P{{}, u"IGN"_s}, P{u"w3"_s, {}}, P{u"w2"_s, {}}}));
+
+        // A stale id (wire removed or moved away) and a repeated id leave spare points; a wired
+        // point drops circuit text (the wire's name is the circuit). With no spare left
+        // without text, w3 gets a new point at the end.
+        h.splices[0].points = {P{u"gone"_s, u"OLD"_s}, P{u"w2"_s, u"X"_s}, P{u"w2"_s, {}}, P{{}, u"IGN"_s}};
+        QVERIFY(connectionPoints(h, s1)
+                == (std::vector<P>{P{{}, u"OLD"_s}, P{u"w2"_s, {}}, P{u"w3"_s, {}}, P{{}, u"IGN"_s}}));
+        h.splices[0].points = {P{{}, u"IGN"_s}, P{u"w2"_s, {}}};
+        QVERIFY(connectionPoints(h, s1) == (std::vector<P>{P{{}, u"IGN"_s}, P{u"w2"_s, {}}, P{u"w3"_s, {}}}));
+
+        // Rows: numbers, circuit (wire name or planned text), far end.
+        h.wires[1].name = u"FUEL"_s;
+        h.wires[1].circuitId = u"C002"_s;
+        const std::vector<ConnectionPointRow> rows = connectionPointRows(h, s1);
+        QCOMPARE(rows.size(), size_t(3));
+        QCOMPARE(rows[0].number, 1);
+        QVERIFY(rows[0].wireId.isEmpty());
+        QCOMPARE(rows[0].circuit, u"IGN"_s);
+        QCOMPARE(rows[1].wireId, u"w2"_s);
+        QCOMPARE(rows[1].circuitId, u"C002"_s);
+        QCOMPARE(rows[1].circuit, u"FUEL"_s);
+        QCOMPARE(rows[1].wiredTo, u"J1 : 2"_s);
+        QCOMPARE(rows[2].wiredTo, describeWireEnd(h, FreeEndRef{u"f1"_s}));
+        QVERIFY(rows[1].otherSheet.isEmpty()); // one sheet: no off-sheet tags
+        QCOMPARE(connectionPointLines(h, s1).first(), u"1: spare (IGN)"_s);
+        QCOMPARE(connectionPointLines(h, s1)[1], u"2: C002 FUEL \u2192 J1 : 2"_s);
+
+        // J1 on a second sheet: w2 is drawn there with an off-sheet tag, and the row says so.
+        h.schematic.sheets.push_back(SchematicSheet{u"two"_s, u"Engine"_s, {}});
+        h.schematic.placements[u"j1"_s].sheetId = u"two"_s;
+        const std::vector<ConnectionPointRow> tagged = connectionPointRows(h, s1);
+        QCOMPARE(tagged[1].otherSheet, u"Engine"_s);
+        QCOMPARE(connectionPointLines(h, s1)[1], u"2: C002 FUEL \u2192 J1 : 2 (Engine)"_s);
+    }
+
+    // Paste: points keep the wires that came along (with their new ids); others go spare.
+    void assignNewIdsRemapsConnectionPoints()
+    {
+        Harness h = sample();
+        h.splices[0].points = {ConnectionPoint{u"w2"_s, {}}, ConnectionPoint{u"w3"_s, {}}, ConnectionPoint{{}, u"IGN"_s}};
+        Harness f = extractFragment(h, {u"j1"_s}, {u"s1"_s}); // w2 comes along, w3 (to F1) does not
+        assignNewIds(f);
+        const Wire *w2 = nullptr;
+        for (const Wire &w : f.wires) {
+            if (std::holds_alternative<SpliceRef>(w.endB) && std::holds_alternative<PinRef>(w.endA))
+                w2 = &w;
+        }
+        QVERIFY(w2);
+        QCOMPARE(f.splices[0].points.size(), size_t(3));
+        QCOMPARE(f.splices[0].points[0].wireId, w2->id);
+        QCOMPARE(f.splices[0].points[2].circuitText, u"IGN"_s);
+        const bool w3Along = std::any_of(f.wires.begin(), f.wires.end(), [&](const Wire &w) {
+            return w.id == f.splices[0].points[1].wireId;
+        });
+        QVERIFY(f.splices[0].points[1].wireId.isEmpty() || w3Along);
+    }
+
     // pruneCables drops missing conductors, clears a missing shield and removes a cable left
     // with fewer than two conductors.
     void pruneCablesKeepsCablesValid()

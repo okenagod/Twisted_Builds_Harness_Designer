@@ -7,6 +7,7 @@
 #include "model/Queries.h"
 #include "calc/Bundle.h"
 #include "ui/Format.h"
+#include "ui/properties/ConnectionPointsBox.h"
 #include "ui/properties/PanelWidgets.h"
 
 #include <QCoreApplication>
@@ -451,11 +452,13 @@ SplicePanel::SplicePanel(Document *document, QWidget *parent)
     , m_label(new QLineEdit(this))
     , m_partNumber(new QLineEdit(this))
     , m_symbol(symbolCombo(this))
+    , m_connections(new ConnectionPointsBox(document, this))
 {
     auto *form = new QFormLayout(this);
     form->addRow(tr("&Label:"), m_label);
     form->addRow(tr("&Part number:"), m_partNumber);
     form->addRow(tr("S&ymbol:"), m_symbol);
+    form->addRow(m_connections);
     connect(m_symbol, &QComboBox::activated, this, &SplicePanel::commit);
     connect(m_label, &QLineEdit::editingFinished, this, &SplicePanel::commit);
     connect(m_partNumber, &QLineEdit::editingFinished, this, &SplicePanel::commit);
@@ -468,7 +471,26 @@ SplicePanel::SplicePanel(Document *document, QWidget *parent)
 void SplicePanel::setSplice(const QString &id)
 {
     m_id = id;
+    m_connections->setItem(SpliceRef{id});
     refresh();
+}
+
+// ---- FreeEndPanel ------------------------------------------------------------------
+
+FreeEndPanel::FreeEndPanel(Document *document, QWidget *parent)
+    : QWidget(parent)
+    , m_editor(new FreeEndEditor(document, this))
+    , m_connections(new ConnectionPointsBox(document, this))
+{
+    auto *layout = new QVBoxLayout(this);
+    layout->addWidget(m_editor);
+    layout->addWidget(m_connections, 1);
+}
+
+void FreeEndPanel::setFreeEnd(const QString &id)
+{
+    m_editor->setFreeEnd(id);
+    m_connections->setItem(FreeEndRef{id});
 }
 
 void SplicePanel::refresh()

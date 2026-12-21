@@ -238,9 +238,33 @@ QString SchematicScene::partWarningAt(const QPointF &scenePos) const
     return {};
 }
 
+QString SchematicScene::connectionsToolTipAt(const QPointF &scenePos) const
+{
+    for (QGraphicsItem *g : items(scenePos)) {
+        if (!g->isVisible())
+            continue;
+        std::optional<WireEnd> end;
+        if (g->type() == SpliceItemType)
+            end = SpliceRef{static_cast<SpliceItem *>(g)->id()};
+        else if (g->type() == FreeEndItemType)
+            end = FreeEndRef{static_cast<FreeEndItem *>(g)->id()};
+        if (!end)
+            continue;
+        const Harness &h = model()->harness();
+        const QStringList lines = connectionPointLines(h, *end);
+        return lines.isEmpty() ? QString() : describeWireEnd(h, *end) + u'\n' + lines.join(u'\n');
+    }
+    return {};
+}
+
 void SchematicScene::helpEvent(QGraphicsSceneHelpEvent *event)
 {
-    const QString text = partWarningAt(event->scenePos());
+    QStringList parts;
+    for (const QString &part : {partWarningAt(event->scenePos()), connectionsToolTipAt(event->scenePos())}) {
+        if (!part.isEmpty())
+            parts << part;
+    }
+    const QString text = parts.join(QStringLiteral("\n\n"));
     if (text.isEmpty()) {
         QGraphicsScene::helpEvent(event);
         return;

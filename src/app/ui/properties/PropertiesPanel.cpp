@@ -20,7 +20,7 @@ PropertiesPanel::PropertiesPanel(Document *document, SelectionModel *selection, 
     , m_wires(new WirePanel(document, this))
     , m_cable(new CablePanel(document, this))
     , m_splice(new SplicePanel(document, this))
-    , m_freeEnd(new FreeEndEditor(document, this))
+    , m_freeEnd(new FreeEndPanel(document, this))
     , m_segment(new SegmentPanel(document, this))
     , m_segments(new SegmentsSleevingPanel(document, this))
     , m_node(new LayoutNodePanel(document, this))

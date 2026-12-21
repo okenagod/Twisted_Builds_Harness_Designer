@@ -90,6 +90,105 @@ std::vector<QString> wiresOnFreeEnd(const Harness &harness, const QString &freeE
     });
 }
 
+const std::vector<ConnectionPoint> *storedConnectionPoints(const Harness &harness, const WireEnd &end)
+{
+    if (const auto *s = std::get_if<SpliceRef>(&end)) {
+        const auto it = std::find_if(harness.splices.begin(), harness.splices.end(),
+                                     [&](const Splice &splice) { return splice.id == s->spliceId; });
+        return it == harness.splices.end() ? nullptr : &it->points;
+    }
+    if (const auto *f = std::get_if<FreeEndRef>(&end)) {
+        const FreeEnd *free = findFreeEnd(harness, f->freeEndId);
+        return free ? &free->points : nullptr;
+    }
+    return nullptr;
+}
+
+std::vector<ConnectionPoint> connectionPoints(const Harness &harness, const WireEnd &end)
+{
+    const std::vector<ConnectionPoint> *stored = storedConnectionPoints(harness, end);
+    if (!stored)
+        return {};
+    const std::vector<QString> there = wiresWhere(harness, [&](const WireEnd &e) { return e == end; });
+    std::vector<ConnectionPoint> points = *stored;
+    QSet<QString> placed;
+    for (ConnectionPoint &p : points) {
+        if (p.wireId.isEmpty())
+            continue;
+        if (placed.contains(p.wireId) || std::find(there.begin(), there.end(), p.wireId) == there.end()) {
+            p.wireId.clear(); // the wire went away (or is named twice): the point is spare again
+            continue;
+        }
+        p.circuitText.clear(); // a wired point's circuit is the wire's name
+        placed.insert(p.wireId);
+    }
+    std::vector<QString> unplaced;
+    for (const QString &id : there) {
+        if (!placed.contains(id))
+            unplaced.push_back(id);
+    }
+    auto next = unplaced.begin();
+    for (ConnectionPoint &p : points) {
+        if (next == unplaced.end())
+            break;
+        if (p.wireId.isEmpty() && p.circuitText.isEmpty())
+            p.wireId = *next++;
+    }
+    for (; next != unplaced.end(); ++next)
+        points.push_back(ConnectionPoint{*next, {}});
+    return points;
+}
+
+std::vector<ConnectionPointRow> connectionPointRows(const Harness &harness, const WireEnd &end)
+{
+    std::vector<ConnectionPointRow> rows;
+    int number = 0;
+    for (const ConnectionPoint &p : connectionPoints(harness, end)) {
+        ConnectionPointRow row;
+        row.number = ++number;
+        row.circuit = p.circuitText;
+        const auto wire = std::find_if(harness.wires.begin(), harness.wires.end(),
+                                       [&](const Wire &w) { return w.id == p.wireId; });
+        if (!p.wireId.isEmpty() && wire != harness.wires.end()) {
+            row.wireId = wire->id;
+            row.circuitId = wire->circuitId;
+            row.circuit = wire->name;
+            const bool farIsB = wire->endA == end;
+            row.wiredTo = describeWireEnd(harness, farIsB ? wire->endB : wire->endA);
+            const WireSheets sheets = wireSheets(harness, *wire);
+            if (sheets.sheets.empty()) {
+                const QString far = farIsB ? sheets.tagSheetB : sheets.tagSheetA;
+                if (!far.isEmpty())
+                    row.otherSheet = sheetDisplayName(harness.schematic, harness.schematic.sheetIndex(far));
+            }
+        }
+        rows.push_back(row);
+    }
+    return rows;
+}
+
+QStringList connectionPointLines(const Harness &harness, const WireEnd &end)
+{
+    QStringList lines;
+    for (const ConnectionPointRow &row : connectionPointRows(harness, end)) {
+        if (row.wireId.isEmpty()) {
+            lines << (row.circuit.isEmpty() ? Tr::tr("%1: spare").arg(row.number)
+                                            : Tr::tr("%1: spare (%2)").arg(row.number).arg(row.circuit));
+            continue;
+        }
+        QStringList circuit;
+        if (!row.circuitId.isEmpty())
+            circuit << row.circuitId;
+        if (!row.circuit.isEmpty())
+            circuit << row.circuit;
+        QString line = Tr::tr("%1: %2 \u2192 %3").arg(row.number).arg(circuit.join(u' '), row.wiredTo);
+        if (!row.otherSheet.isEmpty())
+            line += Tr::tr(" (%1)").arg(row.otherSheet);
+        lines << line;
+    }
+    return lines;
+}
+
 const FreeEnd *findFreeEnd(const Harness &harness, const QString &id)
 {
     const auto it = std::find_if(harness.freeEnds.begin(), harness.freeEnds.end(),

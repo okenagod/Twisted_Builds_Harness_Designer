@@ -10,7 +10,7 @@ namespace tbh::app {
 class CablePanel;
 class ConnectorPanel;
 class Document;
-class FreeEndEditor;
+class FreeEndPanel;
 class HarnessPanel;
 class AccessoryPanel;
 class LayoutNodePanel;
@@ -41,7 +41,7 @@ private:
     WirePanel *m_wires;
     CablePanel *m_cable;
     SplicePanel *m_splice;
-    FreeEndEditor *m_freeEnd;
+    FreeEndPanel *m_freeEnd;
     SegmentPanel *m_segment;
     SegmentsSleevingPanel *m_segments;
     LayoutNodePanel *m_node;

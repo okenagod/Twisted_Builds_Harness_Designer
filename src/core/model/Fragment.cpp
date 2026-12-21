@@ -137,6 +137,15 @@ void assignNewIds(Harness &fragment)
         remapEnd(w.endA);
         remapEnd(w.endB);
     }
+    // Connection points keep the wires that came along; the others become spare points.
+    for (Splice &s : fragment.splices) {
+        for (ConnectionPoint &p : s.points)
+            p.wireId = wireMap.value(p.wireId);
+    }
+    for (FreeEnd &f : fragment.freeEnds) {
+        for (ConnectionPoint &p : f.points)
+            p.wireId = wireMap.value(p.wireId);
+    }
     for (Cable &c : fragment.cables) {
         c.id = newId();
         for (QString &id : c.wireIds)

@@ -37,6 +37,7 @@ add_library(tbh_app_lib STATIC
     ui/RecoveryDialog.h ui/RecoveryDialog.cpp
     ui/properties/CablePanel.h ui/properties/CablePanel.cpp
     ui/properties/ConnectorPanel.h ui/properties/ConnectorPanel.cpp
+    ui/properties/ConnectionPointsBox.h ui/properties/ConnectionPointsBox.cpp
     ui/properties/HarnessPanel.h ui/properties/HarnessPanel.cpp
     ui/properties/LayoutPanels.h ui/properties/LayoutPanels.cpp
     ui/properties/PanelWidgets.h ui/properties/PanelWidgets.cpp

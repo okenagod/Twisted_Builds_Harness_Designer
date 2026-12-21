@@ -239,6 +239,15 @@ its own ends.
 - `symbol` (schema 3, optional, default `none`, written only when set): `ground` |
   `chassisGround` | `power`, drawn on the schematic only so a ground or supply point stands
   out. The splice itself (layout, BOM) does not change. Unknown values are refused.
+- `points` (optional, written only when set; v0.1.3, no schema bump): the numbered connection
+  points, in order (point 1 first; the array's length is the connection count), e.g.
+  `[{"wire": "w2"}, {"circuit": "IGN"}, {}]`. `wire` (optional): the wire landed on that point;
+  `circuit` (optional, spare points only): the circuit planned for it. Both keys are written
+  only when set. Absent: one point per wire, in wire order. On reading, the list is matched to
+  the wires really on the item: a `wire` that no longer ends there (deleted or moved; not an
+  error) leaves the point spare, and wires no point names fill spare points without `circuit`
+  first, then get points at the end. Older versions keep the key unchanged on save (unknown
+  keys are preserved).
 
 ## `freeEnds.json`
 
@@ -256,6 +265,7 @@ more wires end on it.
 - `pairedCutId` (schema 3, optional, `cut` ends only, written only when set): id of the other
   cut end of the same cut (both ends share one layout point). Must name an existing free end.
   Absent for cuts made before v0.1.1's pairing; such cut ends are joined by hand.
+- `points` (optional): connection points, as on splices.
 
 ## `layout.json`
 

@@ -387,6 +387,38 @@ Cable readCable(ObjectReader r)
     return c;
 }
 
+// Optional "points" of a splice or free end: [{"wire": id, "circuit": text}, ...], both keys
+// optional (absent = spare point without planned circuit).
+std::vector<ConnectionPoint> readConnectionPoints(ObjectReader &r)
+{
+    std::vector<ConnectionPoint> points;
+    const QJsonArray array = r.array("points");
+    const QString context = r.context() + QStringLiteral(".points");
+    for (qsizetype i = 0; i < array.size(); ++i) {
+        const QString pointContext = indexed(context, i);
+        ObjectReader p(requireObject(array[i], pointContext), pointContext);
+        points.push_back(ConnectionPoint{p.string("wire"), p.string("circuit")});
+    }
+    return points;
+}
+
+void writeConnectionPoints(QJsonObject &o, const std::vector<ConnectionPoint> &points)
+{
+    o.remove(u"points"_s);
+    if (points.empty())
+        return;
+    QJsonArray array;
+    for (const ConnectionPoint &p : points) {
+        QJsonObject point;
+        if (!p.wireId.isEmpty())
+            point[u"wire"_s] = p.wireId;
+        if (!p.circuitText.isEmpty())
+            point[u"circuit"_s] = p.circuitText;
+        array.append(point);
+    }
+    o[u"points"_s] = array;
+}
+
 Splice readSplice(ObjectReader r)
 {
     Splice s;
@@ -394,6 +426,7 @@ Splice readSplice(ObjectReader r)
     s.label = r.string("label");
     s.partNumber = r.string("partNumber");
     s.symbol = r.enumValue("symbol", kSchematicSymbols, SchematicSymbol::None);
+    s.points = readConnectionPoints(r);
     s.extra = r.extra();
     return s;
 }
@@ -407,6 +440,7 @@ FreeEnd readFreeEnd(ObjectReader r)
     f.terminalPartNumber = r.string("terminalPartNumber");
     f.symbol = r.enumValue("symbol", kSchematicSymbols, SchematicSymbol::None);
     f.pairedCutId = r.string("pairedCutId");
+    f.points = readConnectionPoints(r);
     f.extra = r.extra();
     return f;
 }
@@ -838,6 +872,7 @@ QJsonObject writeSplice(const Splice &s)
     o[u"label"] = s.label;
     o[u"partNumber"] = s.partNumber;
     writeSymbol(o, s.symbol);
+    writeConnectionPoints(o, s.points);
     return o;
 }
 
@@ -851,6 +886,7 @@ QJsonObject writeFreeEnd(const FreeEnd &f)
     writeSymbol(o, f.symbol);
     if (!f.pairedCutId.isEmpty())
         o[u"pairedCutId"] = f.pairedCutId;
+    writeConnectionPoints(o, f.points);
     return o;
 }
 

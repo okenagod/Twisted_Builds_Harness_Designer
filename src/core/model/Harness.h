@@ -192,11 +192,22 @@ struct Cable {
     bool operator==(const Cable &) const = default;
 };
 
+// One numbered connection point of a splice or free end (its number is its position, from 1).
+// The list's length is the connection count. Read it through connectionPoints() (Queries.h),
+// which matches it to the wires actually there.
+struct ConnectionPoint {
+    QString wireId;      // the wire landed on this point; empty = spare
+    QString circuitText; // spare points only: the circuit planned for it (a wire carries its own name)
+
+    bool operator==(const ConnectionPoint &) const = default;
+};
+
 struct Splice {
     QString id;
     QString label;
     QString partNumber;
     SchematicSymbol symbol = SchematicSymbol::None;
+    std::vector<ConnectionPoint> points; // empty = one point per wire, in wire order
     QJsonObject extra;
 
     bool operator==(const Splice &) const = default;
@@ -213,6 +224,7 @@ struct FreeEnd {
     // Cut ends only: the other cut end of the same cut, which shares its point in the layout.
     // Empty = not known (cuts made before this was recorded).
     QString pairedCutId;
+    std::vector<ConnectionPoint> points; // empty = one point per wire, in wire order
     QJsonObject extra;
 
     bool operator==(const FreeEnd &) const = default;
