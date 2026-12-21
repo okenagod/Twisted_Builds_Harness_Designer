@@ -2,11 +2,13 @@
 #include "LibraryStore.h"
 
 #include "io/HarnessJson.h"
+#include "io/TbhFile.h"
 #include "model/Library.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -294,6 +296,72 @@ bool saveLibraryTo(const QString &path, const Library &library, QString *error)
 }
 
 } // namespace
+
+QString assemblyFolder(const QString &libraryFolder)
+{
+    const QString base =
+        libraryFolder.isEmpty() ? QFileInfo(userLibraryPath()).absolutePath() : QDir::cleanPath(libraryFolder);
+    return QDir(base).filePath(QStringLiteral("assemblies"));
+}
+
+QString assemblyPath(const QString &libraryFolder, const QString &name)
+{
+    QString file = name.trimmed();
+    for (QChar &c : file) {
+        if (QStringView(u"/\\:*?\"<>|").contains(c) || c.unicode() < 32)
+            c = u'_';
+    }
+    if (file.isEmpty() || file.startsWith(u'.'))
+        file.prepend(u'_');
+    return QDir(assemblyFolder(libraryFolder)).filePath(file + QStringLiteral(".tbh"));
+}
+
+std::vector<AssemblyFile> listAssemblies(QStringList *warnings)
+{
+    // The same order as the parts libraries: writable first, then personal, then the folders.
+    const QString writable = writableLibraryFolder();
+    QStringList order{writable};
+    if (!writable.isEmpty())
+        order << QString();
+    for (const QString &folder : libraryFolders()) {
+        if (folder != writable)
+            order << folder;
+    }
+    std::vector<AssemblyFile> assemblies;
+    QSet<QString> names;
+    for (const QString &library : std::as_const(order)) {
+        const QDir dir(assemblyFolder(library));
+        for (const QFileInfo &file :
+             dir.entryInfoList({QStringLiteral("*.tbh")}, QDir::Files | QDir::Readable, QDir::Name | QDir::IgnoreCase)) {
+            QString error;
+            const auto harness = io::readTbhFile(file.absoluteFilePath(), &error);
+            if (!harness) {
+                if (warnings)
+                    *warnings << Tr::tr("The assembly %1 could not be read: %2")
+                                     .arg(QDir::toNativeSeparators(file.absoluteFilePath()), error);
+                continue;
+            }
+            const QString name = harness->info.name.trimmed().isEmpty() ? file.completeBaseName() : harness->info.name.trimmed();
+            if (names.contains(name.toCaseFolded()))
+                continue;
+            names.insert(name.toCaseFolded());
+            assemblies.push_back({name, harness->info.description, file.absoluteFilePath(), library,
+                                  assemblyContents(*harness)});
+        }
+    }
+    return assemblies;
+}
+
+bool saveAssembly(const QString &libraryFolder, const Harness &assembly, QString *error)
+{
+    const QString path = assemblyPath(libraryFolder, assembly.info.name);
+    if (!QDir().mkpath(QFileInfo(path).absolutePath())) {
+        if (error)
+            *error = Tr::tr("Could not create the folder %1.").arg(QDir::toNativeSeparators(QFileInfo(path).absolutePath()));
+        return false;
+    }
+    return io::writeTbhFile(path, assembly, error);
+}
 
 bool saveUserLibrary(const Library &library, QString *error)
 {

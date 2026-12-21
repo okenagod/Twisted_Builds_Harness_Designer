@@ -20,6 +20,7 @@
 #include <QDialog>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMap>
@@ -308,6 +309,68 @@ private slots:
         PreferencesDialog again;
         for (QCheckBox *box : again.findChildren<QCheckBox *>())
             QCOMPARE(box->isChecked(), flipped.value(box->text()));
+    }
+
+    // #13 step 1: assemblies are .tbh files in an "assemblies" folder beside each library,
+    // listed from every library in merge order, one per name; unreadable files are named
+    // in a warning; a name that cannot be a file name is made safe.
+    void assembliesInLibraryFolders()
+    {
+        QTemporaryDir dir;
+        const QString team = dir.filePath(u"team"_s);
+        libraryStore::setLibraryFolders({team});
+        QCOMPARE(libraryStore::assemblyFolder(QString()),
+                 QFileInfo(libraryStore::userLibraryPath()).absolutePath() + u"/assemblies"_s);
+        QCOMPARE(libraryStore::assemblyFolder(team), team + u"/assemblies"_s);
+        QCOMPARE(QFileInfo(libraryStore::assemblyPath(team, u"ECU: A/B?"_s)).fileName(), u"ECU_ A_B_.tbh"_s);
+
+        auto assembly = [](const QString &name, const QString &description, int pins) {
+            Harness h;
+            h.info.name = name;
+            h.info.description = description;
+            Connector c;
+            c.id = u"c"_s;
+            c.label = u"ECU"_s;
+            for (int i = 1; i <= pins; ++i)
+            {
+                Pin pin;
+                pin.id = u"p%1"_s.arg(i);
+                pin.label = QString::number(i);
+                c.pins.push_back(pin);
+            }
+            h.connectors = {c};
+            return h;
+        };
+        QDir(libraryStore::assemblyFolder(QString())).removeRecursively();
+        QVERIFY(libraryStore::saveAssembly(QString(), assembly(u"MotoHawk 112"_s, u"Mine"_s, 3), nullptr));
+        QVERIFY(libraryStore::saveAssembly(team, assembly(u"motohawk 112"_s, u"Team"_s, 5), nullptr)); // same name
+        QVERIFY(libraryStore::saveAssembly(team, assembly(u"Dash"_s, u"Team dash"_s, 2), nullptr));
+        {
+            QFile broken(team + u"/assemblies/broken.tbh"_s);
+            QVERIFY(broken.open(QIODevice::WriteOnly));
+            broken.write("not a zip");
+        }
+        QStringList warnings;
+        auto list = libraryStore::listAssemblies(&warnings);
+        auto describe = [](const libraryStore::AssemblyFile &a) {
+            return u"%1|%2|%3|%4"_s.arg(a.name, a.description, a.libraryFolder).arg(a.contents.pins);
+        };
+        QCOMPARE(list.size(), size_t(2));
+        QCOMPARE(describe(list[0]), u"MotoHawk 112|Mine||3"_s); // personal first: it wins
+        QCOMPARE(describe(list[1]), u"Dash|Team dash|%1|2"_s.arg(team));
+        QCOMPARE(warnings.size(), 1);
+        QVERIFY(warnings[0].contains(u"broken.tbh"_s));
+
+        // The team folder edited: its assemblies come first.
+        libraryStore::setWritableLibraryFolder(team);
+        list = libraryStore::listAssemblies();
+        QCOMPARE(list[0].name, u"Dash"_s);
+        QCOMPARE(describe(list[1]), u"motohawk 112|Team|%1|5"_s.arg(team));
+        QCOMPARE(list.size(), size_t(2));
+        // Saving again under a name replaces the file.
+        QVERIFY(libraryStore::saveAssembly(team, assembly(u"Dash"_s, u"New dash"_s, 4), nullptr));
+        QCOMPARE(libraryStore::listAssemblies()[0].description, u"New dash"_s);
+        QDir(libraryStore::assemblyFolder(QString())).removeRecursively();
     }
 
     // Changing the list in Preferences reads the libraries again without a restart.

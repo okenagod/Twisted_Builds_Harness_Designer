@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "model/Assembly.h"
 #include "model/Harness.h"
 
 // The user's parts library file (per user, outside any harness).
@@ -50,6 +51,31 @@ LoadedLibraries loadLibraries();
 // LoadedLibraries::writableFolder, which falls back to the personal library when the chosen
 // folder's file could not be read (so it is never overwritten).
 bool saveWritableLibrary(const QString &folder, const Library &library, QString *error);
+
+// ---- Assemblies (#13) ------------------------------------------------------------------
+// Each assembly is a .tbh file (a fragment, model/Assembly.h) in an "assemblies" folder
+// beside a parts library: `<app data>/assemblies` for the personal library ("" folder),
+// `<folder>/assemblies` for a library folder (D13-1).
+QString assemblyFolder(const QString &libraryFolder);
+// The file an assembly called `name` is saved to in that library (characters a file name
+// cannot hold become "_").
+QString assemblyPath(const QString &libraryFolder, const QString &name);
+
+struct AssemblyFile
+{
+    QString name;          // info.name, or the file name
+    QString description;   // info.description
+    QString path;
+    QString libraryFolder; // "" = personal
+    AssemblyContents contents;
+};
+// The assemblies of every library, in merge order (the writable library, personal, then the
+// folders); one per name (case-insensitive), the first. Files that cannot be read are left
+// out, each with a line in `warnings`.
+std::vector<AssemblyFile> listAssemblies(QStringList *warnings = nullptr);
+// Saves `assembly` (named by its info.name) into the library of `libraryFolder`, replacing a
+// file of the same name; the folder is created if needed.
+bool saveAssembly(const QString &libraryFolder, const Harness &assembly, QString *error);
 
 // "wireType:<id>", "sleeving:<id>", "connector:<part number>", "terminal:" / "seal:" /
 // "plug:<part number>" for each entry of `library`.

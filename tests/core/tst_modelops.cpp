@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "SampleHarness.h"
+#include "model/Assembly.h"
 #include "model/Fragment.h"
 #include "model/HarnessModel.h"
 #include "model/Queries.h"
@@ -301,6 +302,43 @@ private slots:
         QCOMPARE(f.wires[0].id, u"w2"_s);
         QCOMPARE(f.wires[1].id, u"w3"_s);
         QCOMPARE(f.schematic.placements.size(), size_t(3));
+    }
+
+    // #13: an assembly is readied for inserting: fresh ids everywhere (wires follow), and a
+    // connector or splice label already in the target (or earlier in the assembly) gets the
+    // next free "-n"; free end labels stay. Contents count connectors, pins, splices, wires.
+    void prepareAssemblyCopiesWithFreeLabels()
+    {
+        Harness assembly = extractFragment(sample(), {u"j1"_s, u"j2"_s}, {u"s1"_s});
+        // J1 has 2 pins, J2 1: 3 pins; w1 (J1-J2), w2 (J1-S1), w3 (S1-F1).
+        QCOMPARE(assemblyContents(assembly), (AssemblyContents{2, 3, 1, 3}));
+        assembly.connectors.push_back(assembly.connectors[1]); // a second "J2" in the assembly
+        assembly.connectors.back().id = u"j2b"_s;
+        Harness target;
+        target.connectors = {connector(u"x"_s, u"J1"_s, 1), connector(u"y"_s, u"J1-2"_s, 1)};
+        target.splices = {Splice{u"t"_s, u"S1"_s, {}, {}}};
+        target.freeEnds = {FreeEnd{u"g"_s, FreeEndKind::FlyingLead, u"L"_s, {}, {}}};
+        prepareAssembly(assembly, target);
+        QStringList labels;
+        for (const Connector &c : assembly.connectors)
+            labels << c.label;
+        // J1 and J1-2 are taken: J1-3. J2 is free; the second J2 becomes J2-2.
+        QCOMPARE(labels, (QStringList{u"J1-3"_s, u"J2"_s, u"J2-2"_s}));
+        QCOMPARE(assembly.splices[0].label, u"S1-2"_s);
+        QCOMPARE(assembly.freeEnds[0].label, u"L"_s);
+        const QSet<QString> oldIds{u"j1"_s, u"j2"_s, u"j2b"_s, u"s1"_s, u"f1"_s, u"w1"_s, u"w2"_s, u"w3"_s};
+        for (const Connector &c : assembly.connectors)
+            QVERIFY(!oldIds.contains(c.id));
+        for (const Wire &w : assembly.wires)
+            QVERIFY(!oldIds.contains(w.id));
+        QCOMPARE(std::get<PinRef>(assembly.wires[0].endA).connectorId, assembly.connectors[0].id);
+        QCOMPARE(std::get<SpliceRef>(assembly.wires[1].endB).spliceId, assembly.splices[0].id);
+        // Empty labels stay empty, even two of them.
+        Harness unnamed;
+        unnamed.connectors = {connector(u"a"_s, QString(), 1), connector(u"b"_s, QString(), 1)};
+        prepareAssembly(unnamed, Harness{});
+        QCOMPARE(unnamed.connectors[0].label, QString());
+        QCOMPARE(unnamed.connectors[1].label, QString());
     }
 
     void assignNewIdsRewritesReferences()
