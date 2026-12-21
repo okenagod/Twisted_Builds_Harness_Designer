@@ -3,6 +3,7 @@
 
 #include "Preferences.h"
 
+#include <QMenu>
 #include <QApplication>
 #include <QCompleter>
 #include <QContextMenuEvent>
@@ -133,6 +134,15 @@ private:
     Commit m_commit;
     bool m_done = false;
 };
+
+void CanvasView::addSheetActions(QMenu &menu) const
+{
+    if (m_sheetActions.isEmpty())
+        return;
+    if (!menu.isEmpty())
+        menu.addSeparator();
+    menu.addActions(m_sheetActions);
+}
 
 CanvasView::CanvasView(QWidget *parent)
     : QGraphicsView(parent)

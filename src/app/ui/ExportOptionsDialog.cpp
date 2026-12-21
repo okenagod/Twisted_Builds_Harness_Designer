@@ -86,7 +86,9 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
         savePreset->setToolTip(tr("Save these choices as a preset of your own"));
         m_renamePreset = new QPushButton(tr("&Rename..."), this);
         m_deletePreset = new QPushButton(tr("Dele&te"), this);
-        auto *presetRow = new QHBoxLayout;
+        m_presetRow = new QWidget(this);
+        auto *presetRow = new QHBoxLayout(m_presetRow);
+        presetRow->setContentsMargins(0, 0, 0, 0);
         auto *presetLabel = new QLabel(tr("Pr&eset:"), this);
         presetLabel->setBuddy(m_preset);
         presetRow->addWidget(presetLabel);
@@ -94,7 +96,10 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
         presetRow->addWidget(savePreset);
         presetRow->addWidget(m_renamePreset);
         presetRow->addWidget(m_deletePreset);
-        layout->addLayout(presetRow);
+        layout->addWidget(m_presetRow);
+        m_currentSheet = new QLabel(this);
+        m_currentSheet->setVisible(false);
+        layout->addWidget(m_currentSheet);
         connect(m_preset, &QComboBox::activated, this, [this] {
             const QString name = m_preset->currentData().toString();
             if (!name.isEmpty())
@@ -133,6 +138,7 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
         });
         // Phase 9 A: the sheets, e.g. the schematic alone for a customer.
         auto *sheetsBox = new QGroupBox(tr("Sheets"), this);
+        m_sheetsBox = sheetsBox;
         auto *sheetsLayout = new QVBoxLayout(sheetsBox);
         auto addSheet = [&](const QString &text, bool checked, const QString &tip) {
             auto *box = new QCheckBox(text, sheetsBox);
@@ -395,10 +401,27 @@ void ExportOptionsDialog::refreshPresets()
     m_deletePreset->setEnabled(own);
 }
 
+void ExportOptionsDialog::setCurrentSheet(const QString &sheetName)
+{
+    if (!m_sheetsBox)
+        return;
+    m_currentSheetMode = true;
+    m_presetRow->setVisible(false);
+    m_sheetsBox->setVisible(false);
+    m_currentSheet->setText(tr("Prints the sheet on screen: <b>%1</b>").arg(sheetName.toHtmlEscaped()));
+    m_currentSheet->setVisible(true);
+    adjustSize();
+    updateOk();
+}
+
 void ExportOptionsDialog::updateOk()
 {
     if (!m_layout)
         return;
+    if (m_currentSheetMode) {
+        m_ok->setEnabled(true);
+        return;
+    }
     PdfExportOptions chosen;
     applyTo(chosen);
     m_ok->setEnabled(chosen.anySheet());

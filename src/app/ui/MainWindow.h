@@ -72,9 +72,16 @@ private:
     bool saveTo(const QString &path);
     // Asks for a page size and file name, then writes the printable build package or the
     // cut list sheets alone.
-    void exportPdf(PrintContent content = PrintContent::BuildPackage);
+    void exportPdf(PrintContent content = PrintContent::BuildPackage,
+                   PdfExportOptions::Only only = PdfExportOptions::Only::Package);
     // Prints the build package or the cut list through the system print dialog.
-    void printSheets(PrintContent content);
+    void printSheets(PrintContent content, PdfExportOptions::Only only = PdfExportOptions::Only::Package);
+    // Phase 9 E: the sheet on screen (the layout, or the schematic sheet shown) alone.
+    void exportCurrentSheet(PdfExportOptions::Only only);
+    void printCurrentSheet(PdfExportOptions::Only only);
+    // The view clicked last: the layout or the schematic.
+    PdfExportOptions::Only currentSheetKind() const;
+    QString currentSheetName(PdfExportOptions::Only only) const;
     // Page size picked for printing (and last used), in landscape.
     // Offers to save unsaved changes. Returns false if the user cancels.
     bool maybeSave();

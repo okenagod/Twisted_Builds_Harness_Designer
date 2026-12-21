@@ -8,7 +8,9 @@
 #include "bom/BomCsv.h"
 #include "Preferences.h"
 #include "ui/ExportOptionsDialog.h"
+#include "ui/CanvasView.h"
 #include "ui/Format.h"
+#include "ui/MainWindow.h"
 #include "ui/theme/Theme.h"
 #include "SelectionModel.h"
 #include "schematic/SchematicItems.h"
@@ -30,6 +32,8 @@
 #include <QDialogButtonBox>
 #include <QPushButton>
 #include <QMap>
+#include <QLabel>
+#include <QAction>
 #include <QTest>
 
 #include <algorithm>
@@ -1213,6 +1217,122 @@ private slots:
             only.layout = only.cutList = only.pinouts = false;
             exportBuildPackage(model, out + u"/collapsed-prints-all-pins.pdf"_s, only, nullptr);
         }
+    }
+
+    // Phase 9 E: the current sheet alone (layout, or one schematic sheet) prints exactly as
+    // that sheet does in the full package, but for the sheet count, and nothing else comes
+    // out; share-safe options still apply.
+    void currentSheetOnly()
+    {
+        Harness h = bomSample();
+        h.connectors[0].manufacturer = u"Acme Connectors"_s;
+        h.schematic.sheets.push_back(SchematicSheet{u"sheet-2"_s, u"Dash"_s});
+        h.schematic.placements[h.connectors[2].id].sheetId = u"sheet-2"_s; // LAMP on Dash
+        HarnessModel model;
+        model.reset(h);
+        RecordingPrinter full;
+        // Layout, Schematic - All Sheets, Schematic - Sheet 1, Schematic - Dash, cut list, pinouts.
+        const int fullCount = paintSheets(model, full, PrintContent::BuildPackage, PdfExportOptions{}, nullptr);
+        QCOMPARE(fullCount, 6);
+        auto pageWith = [&](const QString &title) {
+            for (size_t p = 0; p < full.pages().size(); ++p)
+                if (full.pageText(p).split(u'\n').contains(title))
+                    return full.pageText(p);
+            return QString();
+        };
+        auto sameButCount = [](QString one, QString package, int fullCount) {
+            one.replace(QRegularExpression(u"\\d+ of 1\\b"_s), u"n of N"_s);
+            package.replace(QRegularExpression(u"\\d+ of %1\\b"_s.arg(fullCount)), u"n of N"_s);
+            return std::pair{one, package};
+        };
+
+        PdfExportOptions layoutOnly;
+        layoutOnly.only = PdfExportOptions::Only::Layout;
+        RecordingPrinter layout;
+        QCOMPARE(paintSheets(model, layout, PrintContent::BuildPackage, layoutOnly, nullptr), 1);
+        QVERIFY(layout.pageText(0).contains(u"1 of 1"_s));
+        auto [a, b] = sameButCount(layout.pageText(0), pageWith(u"Layout"_s), fullCount);
+        QCOMPARE(a, b);
+
+        PdfExportOptions dash;
+        dash.only = PdfExportOptions::Only::Schematic;
+        dash.onlySchematicSheet = u"sheet-2"_s;
+        dash.layout = false; // the sheet boxes do not matter
+        RecordingPrinter one;
+        QCOMPARE(paintSheets(model, one, PrintContent::BuildPackage, dash, nullptr), 1);
+        auto [c, d] = sameButCount(one.pageText(0), pageWith(u"Schematic - Dash"_s), fullCount);
+        QCOMPARE(c, d);
+        QVERIFY(c.split(u'\n').contains(u"LAMP"_s));
+        QVERIFY(!c.split(u'\n').contains(u"ECU"_s)); // on the other sheet
+
+        // Share-safe options still apply to the one sheet.
+        dash.hidePartNumbers = dash.hideLengths = true;
+        dash.onlySchematicSheet.clear(); // = the first sheet, where the ECU is
+        RecordingPrinter safe;
+        QCOMPARE(paintSheets(model, safe, PrintContent::BuildPackage, dash, nullptr), 1);
+        QVERIFY(safe.pageText(0).split(u'\n').contains(u"ECU"_s));
+        QVERIFY(!safe.pageText(0).contains(u"ECU-PN"_s));
+        layoutOnly.hideLengths = true;
+        RecordingPrinter safeLayout;
+        QCOMPARE(paintSheets(model, safeLayout, PrintContent::BuildPackage, layoutOnly, nullptr), 1);
+        for (const LayoutSegment &s : h.layoutSegments)
+            if (s.lengthMm > 0)
+                QVERIFY(!safeLayout.pageText(0).split(u'\n').contains(formatLength(s.lengthMm, h.info.units)));
+        QVERIFY(layout.pageText(0).split(u'\n').contains(formatLength(h.layoutSegments[0].lengthMm, h.info.units)));
+
+        // The dialog for one sheet: no sheet choices or presets, says which sheet prints, and
+        // OK works whatever the (hidden) sheet boxes say.
+        QSettings().clear();
+        QSettings().setValue(u"export/layout"_s, false);
+        QSettings().setValue(u"export/schematic"_s, false);
+        QSettings().setValue(u"export/cutList"_s, false);
+        QSettings().setValue(u"export/pinouts"_s, false);
+        QSettings().setValue(u"export/bom"_s, true); // only the BOM chosen for the package
+        ExportOptionsDialog dialog(u"Export Current Sheet"_s, QPageSize::Letter, true);
+        dialog.setCurrentSheet(u"Schematic - Dash"_s);
+        dialog.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+        QLabel *which = nullptr;
+        for (QLabel *label : dialog.findChildren<QLabel *>())
+            if (label->isVisible() && label->text().contains(u"Schematic - Dash"_s))
+                which = label;
+        QVERIFY(which);
+        for (QCheckBox *box : dialog.findChildren<QCheckBox *>()) {
+            const bool sheetBox = box->text().startsWith(u"&Layout"_s) || box->text().startsWith(u"&Schematic"_s)
+                                  || box->text().startsWith(u"&Cut"_s) || box->text().startsWith(u"P&inouts"_s)
+                                  || box->text().startsWith(u"&Bill"_s);
+            QCOMPARE(box->isVisible(), !sheetBox); // share-safe and On the sheets stay
+        }
+        for (QComboBox *combo : dialog.findChildren<QComboBox *>())
+            QVERIFY(combo->accessibleName() != u"Preset"_s || !combo->isVisible());
+        for (QCheckBox *box : dialog.findChildren<QCheckBox *>())
+            if (!box->isVisible())
+                box->setChecked(false); // no sheet ticked at all: still fine for one sheet
+        QVERIFY(dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->isEnabled());
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty())
+            dialog.grab().save(out + u"/export-current-sheet.png"_s);
+        dialog.close();
+        QSettings().clear();
+
+        // File menu and each view's right-click menu offer it.
+        Theme theme;
+        MainWindow window(&theme);
+        QStringList names;
+        for (QAction *action : window.findChildren<QAction *>())
+            names << action->objectName() + u'|' + action->text();
+        QVERIFY(names.filter(u"exportCurrentSheetAction|"_s).size() == 1);
+        QVERIFY(names.filter(u"printCurrentSheetAction|"_s).size() == 1);
+        QCOMPARE(names.filter(u"|Export This Sheet (PDF)..."_s).size(), 2); // schematic and layout
+        QCOMPARE(names.filter(u"|Print This Sheet..."_s).size(), 2);
+        int views = 0;
+        for (CanvasView *view : window.findChildren<CanvasView *>()) {
+            if (view->sheetActions().isEmpty())
+                continue;
+            ++views;
+            QCOMPARE(view->sheetActions().size(), 2);
+            QCOMPARE(view->sheetActions().front()->text(), u"Export This Sheet (PDF)..."_s);
+        }
+        QCOMPARE(views, 2); // the schematic and the layout
     }
 
     void unwritablePathFails()

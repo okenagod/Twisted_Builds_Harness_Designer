@@ -1604,6 +1604,7 @@ void SchematicView::contextMenuEvent(QContextMenuEvent *event)
     if (!s.connectors.isEmpty() || !s.splices.isEmpty() || !s.freeEnds.isEmpty() || !s.wires.isEmpty())
         addShowOnSheetActions(menu.addMenu(tr("Also Show on Sheet")));
     addExistingItemActions(menu.addMenu(tr("Add Existing Item to This Sheet")));
+    addSheetActions(menu);
     menu.exec(event->globalPos());
 }
 

@@ -55,6 +55,12 @@ struct PdfExportOptions
     bool notice = false;
     QString noticeText;
     QString companyName;
+    // Phase 9 E, File > Export / Print Current Sheet: only the layout, or only one schematic
+    // sheet (`onlySchematicSheet`, a sheet id; empty = the first), printed as that sheet is
+    // in the full package ("Sheet 1 of 1"). The sheet choices above are then not used.
+    enum class Only { Package, Layout, Schematic };
+    Only only = Only::Package;
+    QString onlySchematicSheet;
     // At least one sheet chosen for the build package.
     bool anySheet() const { return layout || schematic || cutList || pinouts || bom; }
 };

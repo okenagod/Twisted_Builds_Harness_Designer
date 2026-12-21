@@ -911,10 +911,19 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
 
     std::vector<Sheet> sheets;
     const bool drawings = what == PrintContent::BuildPackage;
+    // Export / Print Current Sheet: that sheet alone, as in the package (the sheet boxes are
+    // not used).
+    using Only = PdfExportOptions::Only;
+    const bool onlyOne = drawings && options.only != Only::Package;
+    const bool printLayout = onlyOne ? options.only == Only::Layout : options.layout;
+    const bool printSchematic = onlyOne ? options.only == Only::Schematic : options.schematic;
+    const QString onlySheet = options.only == Only::Schematic
+                                  ? harness.schematic.resolvedSheetId(options.onlySchematicSheet)
+                                  : QString();
     // An add-on to an existing (factory) harness prints twice: whole, with the factory part
     // faded so the builder sees where the add-on joins it, then the add-on alone.
     const calc::FactoryParts factory = calc::factoryOnlyParts(harness, calc::wiresBySegment(harness, calc::LayoutGraph(harness)));
-    if (!drawings || !options.layout) {
+    if (!drawings || !printLayout) {
         // Cut list only, or no layout sheets chosen.
     } else if (factory.segmentIds.isEmpty() && factory.nodeIds.isEmpty()) {
         sheets.push_back({Tr::tr("Layout"),
@@ -944,17 +953,20 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
     // One schematic sheet prints as before. Several print side by side on one page first,
     // then one page each.
     const auto &schematicSheets = harness.schematic.sheets;
-    if (!drawings || !options.schematic) {
+    if (!drawings || !printSchematic) {
         // Cut list only, or no schematic sheets chosen.
     } else if (schematicSheets.size() == 1) {
         sheets.push_back({Tr::tr("Schematic"), QString(), [&](QPainter &p, const QRectF &area) {
                               drawScene(p, schematic, area, Tr::tr("Nothing is placed on the schematic yet."));
                           }});
     } else {
-        sheets.push_back({Tr::tr("Schematic - All Sheets"), QString(),
-                          [&](QPainter &p, const QRectF &area) { drawSheetsSideBySide(p, schematic, area); }});
+        if (!onlyOne)
+            sheets.push_back({Tr::tr("Schematic - All Sheets"), QString(),
+                              [&](QPainter &p, const QRectF &area) { drawSheetsSideBySide(p, schematic, area); }});
         for (int i = 0; i < int(schematicSheets.size()); ++i) {
             const QString id = schematicSheets[size_t(i)].id;
+            if (onlyOne && id != onlySheet)
+                continue;
             sheets.push_back({Tr::tr("Schematic - %1").arg(sheetDisplayName(harness.schematic, i)),
                               Tr::tr("Sheet %1 of %2").arg(i + 1).arg(schematicSheets.size()),
                               [&, id](QPainter &p, const QRectF &area) {
@@ -982,16 +994,16 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
                               }});
         }
     };
-    if (!drawings || options.cutList)
+    if (!drawings || (options.cutList && !onlyOne))
         addTableSheets(Tr::tr("Wire Cut List"),
                        Tr::tr("Sorted for cutting: by gauge, then color. Lengths include end allowances and service loop."),
                        cutList);
-    if (drawings && options.pinouts && !pinouts.empty())
+    if (drawings && options.pinouts && !onlyOne && !pinouts.empty())
         addTableSheets(Tr::tr("Connector Pinouts"), QString(), pinouts);
     // Kept here: the sheets point into the blocks until they are painted.
     // From the harness with its part numbers (they group the lines), less the hidden columns.
     std::vector<TableBlock> bomTables;
-    if (drawings && options.bom) {
+    if (drawings && options.bom && !onlyOne) {
         PdfExportOptions makers;
         makers.hideManufacturers = options.hideManufacturers;
         bomTables = bomBlocks(shareSafeHarness(source.harness(), makers), model.library());

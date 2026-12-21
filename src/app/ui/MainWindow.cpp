@@ -690,10 +690,26 @@ void MainWindow::createMenus()
     file->addAction(tr("&Export BOM (CSV)..."), this, [this] { m_bom->exportCsv(); });
     file->addAction(tr("Export Build Package (&PDF)..."), this, [this] { exportPdf(PrintContent::BuildPackage); });
     file->addAction(tr("Export &Cut List (PDF)..."), this, [this] { exportPdf(PrintContent::CutList); });
+    QAction *exportSheet = file->addAction(tr("E&xport Current Sheet (PDF)..."), this,
+                                           [this] { exportCurrentSheet(currentSheetKind()); });
+    exportSheet->setObjectName(QStringLiteral("exportCurrentSheetAction"));
+    exportSheet->setStatusTip(tr("Export the layout or the schematic sheet on screen alone"));
     file->addSeparator();
     file->addAction(tr("P&rint Build Package..."), QKeySequence::Print, this,
                     [this] { printSheets(PrintContent::BuildPackage); });
     file->addAction(tr("Print Cut &List..."), this, [this] { printSheets(PrintContent::CutList); });
+    QAction *printSheet = file->addAction(tr("Print Curren&t Sheet..."), this,
+                                          [this] { printCurrentSheet(currentSheetKind()); });
+    printSheet->setObjectName(QStringLiteral("printCurrentSheetAction"));
+    // The same on each view's right-click menu, for that view.
+    for (CanvasView *view : {static_cast<CanvasView *>(m_schematic), static_cast<CanvasView *>(m_layout->view())}) {
+        const auto only = view == m_schematic ? PdfExportOptions::Only::Schematic : PdfExportOptions::Only::Layout;
+        auto *exportHere = new QAction(tr("Export This Sheet (PDF)..."), view);
+        connect(exportHere, &QAction::triggered, this, [this, only] { exportCurrentSheet(only); });
+        auto *printHere = new QAction(tr("Print This Sheet..."), view);
+        connect(printHere, &QAction::triggered, this, [this, only] { printCurrentSheet(only); });
+        view->setSheetActions({exportHere, printHere});
+    }
     file->addSeparator();
     file->addAction(tr("Recover &Unsaved Work..."), this, [this] { offerRecovery(false); });
     QAction *reload = file->addAction(tr("Reload Parts Li&braries"), this, [this] {
@@ -1252,7 +1268,34 @@ QPageSize::PageSizeId storedPageSize(const Harness &harness)
 }
 } // namespace
 
-void MainWindow::printSheets(PrintContent content)
+PdfExportOptions::Only MainWindow::currentSheetKind() const
+{
+    return m_lastCanvas && m_lastCanvas == m_layout->view() ? PdfExportOptions::Only::Layout
+                                                           : PdfExportOptions::Only::Schematic;
+}
+
+QString MainWindow::currentSheetName(PdfExportOptions::Only only) const
+{
+    if (only == PdfExportOptions::Only::Layout)
+        return tr("Layout");
+    const Schematic &schematic = m_document->model()->harness().schematic;
+    if (schematic.sheets.size() <= 1)
+        return tr("Schematic");
+    const QString sheet = m_schematic->schematicScene()->currentSheet();
+    return tr("Schematic - %1").arg(sheetDisplayName(schematic, schematic.sheetIndex(sheet)));
+}
+
+void MainWindow::exportCurrentSheet(PdfExportOptions::Only only)
+{
+    exportPdf(PrintContent::BuildPackage, only);
+}
+
+void MainWindow::printCurrentSheet(PdfExportOptions::Only only)
+{
+    printSheets(PrintContent::BuildPackage, only);
+}
+
+void MainWindow::printSheets(PrintContent content, PdfExportOptions::Only only)
 {
     const Harness &harness = m_document->model()->harness();
     QPrinter printer(QPrinter::HighResolution);
@@ -1262,13 +1305,21 @@ void MainWindow::printSheets(PrintContent content)
     PdfExportOptions options;
     ExportOptionsDialog::applyTitleBlockPreferences(options);
     if (content == PrintContent::BuildPackage) {
-        ExportOptionsDialog sections(tr("Print Build Package"), std::nullopt, true, this);
+        const bool one = only != PdfExportOptions::Only::Package;
+        ExportOptionsDialog sections(one ? tr("Print Current Sheet") : tr("Print Build Package"), std::nullopt, true,
+                                     this);
+        if (one)
+            sections.setCurrentSheet(currentSheetName(only));
         if (sections.exec() != QDialog::Accepted)
             return;
         sections.applyTo(options);
+        options.only = only;
+        options.onlySchematicSheet = m_schematic->schematicScene()->currentSheet();
     }
     QPrintDialog dialog(&printer, this);
-    dialog.setWindowTitle(content == PrintContent::CutList ? tr("Print Cut List") : tr("Print Build Package"));
+    dialog.setWindowTitle(content == PrintContent::CutList ? tr("Print Cut List")
+                          : only != PdfExportOptions::Only::Package ? tr("Print Current Sheet")
+                                                                    : tr("Print Build Package"));
     if (dialog.exec() != QDialog::Accepted)
         return;
     options.showBundleDiameters = QSettings().value(QStringLiteral("view/bundleDiameters"), true).toBool();
@@ -1282,12 +1333,15 @@ void MainWindow::printSheets(PrintContent content)
     statusBar()->showMessage(tr("Sent %n sheet(s) to the printer.", nullptr, sheets), 8000);
 }
 
-void MainWindow::exportPdf(PrintContent content)
+void MainWindow::exportPdf(PrintContent content, PdfExportOptions::Only only)
 {
     const Harness &harness = m_document->model()->harness();
     const bool cutList = content == PrintContent::CutList;
-    const QString title = cutList ? tr("Export Cut List") : tr("Export Build Package");
+    const bool one = !cutList && only != PdfExportOptions::Only::Package;
+    const QString title = cutList ? tr("Export Cut List") : one ? tr("Export Current Sheet") : tr("Export Build Package");
     ExportOptionsDialog choices(title, storedPageSize(harness), !cutList, this);
+    if (one)
+        choices.setCurrentSheet(currentSheetName(only));
     if (choices.exec() != QDialog::Accepted)
         return;
     const QPageSize::PageSizeId size = choices.pageSize();
@@ -1299,7 +1353,13 @@ void MainWindow::exportPdf(PrintContent content)
     if (base.trimmed().isEmpty())
         base = QStringLiteral("harness");
     const QString startDir = m_document->filePath().isEmpty() ? QDir::homePath() : file.absolutePath();
-    const QString suggested = base + (cutList ? QStringLiteral("-cut-list.pdf") : QStringLiteral(".pdf"));
+    QString sheetPart;
+    if (one) {
+        sheetPart = u'-' + currentSheetName(only).toLower();
+        sheetPart.replace(QRegularExpression(QStringLiteral("[^\\w]+")), QStringLiteral("-"));
+    }
+    const QString suggested =
+        base + (cutList ? QStringLiteral("-cut-list.pdf") : sheetPart + QStringLiteral(".pdf"));
     QString path = QFileDialog::getSaveFileName(this, title, QDir(startDir).filePath(suggested), tr("PDF files (*.pdf)"));
     if (path.isEmpty())
         return;
@@ -1308,6 +1368,10 @@ void MainWindow::exportPdf(PrintContent content)
 
     PdfExportOptions options;
     choices.applyTo(options);
+    if (one) {
+        options.only = only;
+        options.onlySchematicSheet = m_schematic->schematicScene()->currentSheet();
+    }
     ExportOptionsDialog::applyTitleBlockPreferences(options);
     options.pageSize = QPageSize(size);
     options.showBundleDiameters = settings.value(QStringLiteral("view/bundleDiameters"), true).toBool();

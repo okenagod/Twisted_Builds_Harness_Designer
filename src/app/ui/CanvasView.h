@@ -7,6 +7,8 @@
 
 #include <functional>
 
+class QMenu;
+class QAction;
 class QTouchEvent;
 
 namespace tbh::app {
@@ -42,8 +44,12 @@ public:
     // and again whenever the view is resized, until the user zooms, pans or clicks in it.
     // For a newly opened harness or sheet.
     void fitWhenShown();
+    // Export / Print Current Sheet: added at the end of the view's right-click menus.
+    void setSheetActions(const QList<QAction *> &actions) { m_sheetActions = actions; }
+    const QList<QAction *> &sheetActions() const { return m_sheetActions; }
 
 protected:
+    void addSheetActions(QMenu &menu) const;
     // How the inline editor was closed: Enter = Down, Shift+Enter = Up, Tab = Next,
     // Shift+Tab = Previous, focus loss = None. Esc cancels without a commit.
     enum class Nav { None, Down, Up, Next, Previous };
@@ -80,6 +86,7 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
 
 private:
+    QList<QAction *> m_sheetActions;
     void fitLater();
     void zoomBy(qreal factor);
     // Pan handling for viewportEvent(). Return true if the event was used for panning.

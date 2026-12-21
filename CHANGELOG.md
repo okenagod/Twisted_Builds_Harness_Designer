@@ -24,6 +24,9 @@
     owner* (Harness panel, saved with the design, so it stays with the shop that designed it)
     or else *Edit > Preferences > Printing > Company name*; the program never fills in a name
     of its own.
+  - **Just the sheet on screen:** *File > Export Current Sheet (PDF)...* and *Print Current
+    Sheet...* (also on the drawing's right-click menu) print only the layout or the schematic
+    sheet you are looking at, with the share-safe choices if you want them.
   - **Presets:** *Full build package*, *Customer review* (the schematic alone, share-safe) and
     *Supplier quote* (layout and BOM) set every choice at once; *Save As...* keeps your own,
     which you can rename or delete.

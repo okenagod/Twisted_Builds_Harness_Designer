@@ -43,6 +43,10 @@ public:
     // be read is left out).
     static void applyTitleBlockPreferences(PdfExportOptions &options);
 
+    // Phase 9 E, Export / Print Current Sheet: no sheet choices or presets; says which sheet
+    // prints (`sheetName`). The page size, On the sheets and Share-safe copy stay.
+    void setCurrentSheet(const QString &sheetName);
+
     // Phase 9 C: presets, named sets of the dialog's choices (sheets, On the sheets,
     // Share-safe copy; not the page size). Built in: Full build package (the defaults),
     // Customer review (the schematic alone, every share-safe option), Supplier quote (layout
@@ -91,6 +95,10 @@ private:
     QPushButton *m_renamePreset = nullptr;
     QPushButton *m_deletePreset = nullptr;
     bool m_settingChoices = false;
+    QWidget *m_presetRow = nullptr;
+    QWidget *m_sheetsBox = nullptr;
+    QLabel *m_currentSheet = nullptr;
+    bool m_currentSheetMode = false;
     QPushButton *m_ok = nullptr;
 };
 

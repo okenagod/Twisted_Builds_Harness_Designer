@@ -981,6 +981,7 @@ void LayoutView::contextMenuEvent(QContextMenuEvent *event)
         } else {
             continue;
         }
+        addSheetActions(menu);
         menu.exec(event->globalPos());
         return;
     }
@@ -991,6 +992,7 @@ void LayoutView::contextMenuEvent(QContextMenuEvent *event)
         // note's editor.
         menu.addAction(tr("Add Note"), this,
                        [this, notePos] { QTimer::singleShot(0, this, [this, notePos] { addNoteAt(notePos); }); });
+        addSheetActions(menu);
         menu.exec(event->globalPos());
         return;
     }
