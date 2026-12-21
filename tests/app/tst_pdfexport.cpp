@@ -9,6 +9,10 @@
 #include "Preferences.h"
 #include "ui/ExportOptionsDialog.h"
 #include "ui/Format.h"
+#include "ui/theme/Theme.h"
+#include "SelectionModel.h"
+#include "schematic/SchematicItems.h"
+#include "schematic/SchematicScene.h"
 #include "ui/PreferencesDialog.h"
 
 #include <QDate>
@@ -1097,6 +1101,46 @@ private slots:
             prefs.grab().save(out + u"/preferences-printing.png"_s);
         }
         QSettings().clear();
+    }
+
+    // The schematic's on-screen controls (the pin-count "− N +" box and the collapse arrow on
+    // each connector header) are not printed.
+    void printedSchematicHasNoEditControls()
+    {
+        HarnessModel model;
+        model.reset(bomSample());
+        RecordingPrinter printer;
+        QCOMPARE(paintSheets(model, printer, PrintContent::BuildPackage, PdfExportOptions{}, nullptr), 4);
+        QStringList schematic;
+        for (const PrintedText &t : printer.pages()[1])
+            schematic << t.text;
+        QVERIFY(schematic.contains(u"Schematic"_s));
+        QVERIFY(schematic.contains(u"ECU"_s));
+        QVERIFY2(!schematic.contains(u"\u2212"_s), qPrintable(schematic.join(u'|'))); // the "−" button
+        QVERIFY2(!schematic.contains(u"+"_s), qPrintable(schematic.join(u'|')));
+        // The collapse arrow is a shape, not text: count dark pixels where it is drawn (the
+        // header's top-left, ConnectorItem::collapseRect()) with the controls on and off.
+        SelectionModel selection(&model);
+        SchematicScene scene(&model, &selection);
+        scene.setPalette(lightThemePalette());
+        ConnectorItem *item = scene.connectorItem(model.harness().connectors[0].id);
+        QVERIFY(item);
+        auto darkPixels = [&](bool shown) {
+            scene.setEditControlsShown(shown);
+            QImage image(72, 72, QImage::Format_RGB32);
+            image.fill(Qt::white);
+            QPainter painter(&image);
+            scene.render(&painter, QRectF(image.rect()), item->mapRectToScene(QRectF(4, 6, 18, 18)));
+            painter.end();
+            int dark = 0;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x)
+                    dark += QColor(image.pixel(x, y)).lightness() < 100 ? 1 : 0;
+            return dark;
+        };
+        QVERIFY(scene.editControlsShown()); // on screen: shown
+        QVERIFY2(darkPixels(true) > 100, qPrintable(QString::number(darkPixels(true))));
+        QCOMPARE(darkPixels(false), 0);
     }
 
     void unwritablePathFails()

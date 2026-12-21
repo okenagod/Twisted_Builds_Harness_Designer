@@ -40,6 +40,14 @@ public:
 
     bool snapToGrid() const { return m_snap; }
     void setSnapToGrid(bool on) { m_snap = on; }
+    // On-screen controls drawn on items (a connector's collapse arrow and pin-count
+    // "− N +" box). Shown by default; the printed / exported schematic turns them off.
+    bool editControlsShown() const { return m_editControls; }
+    void setEditControlsShown(bool on)
+    {
+        m_editControls = on;
+        update();
+    }
     static QPointF snapped(const QPointF &point);
 
     ConnectorItem *connectorItem(const QString &id) const { return m_connectors.value(id); }
@@ -148,6 +156,7 @@ private:
     SelectionModel *m_selection;
     PartWarnings *m_partWarnings = nullptr;
     bool m_snap = true;
+    bool m_editControls = true;
     bool m_building = false;
     bool m_syncingSelection = false;
     QString m_search;

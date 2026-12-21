@@ -482,33 +482,37 @@ void ConnectorItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *opt
                           painter->fontMetrics().elidedText(subtitle, Qt::ElideRight,
                                                             int(kWidth - 124 - markRoom)));
 
-        // Collapse arrow.
-        painter->setPen(Qt::NoPen);
-        painter->setBrush(text);
-        const QRectF c = collapseRect().adjusted(5, 5, -5, -5);
-        QPolygonF arrow;
-        if (m_collapsed)
-            arrow << c.topLeft() << QPointF(c.right(), c.center().y()) << c.bottomLeft();
-        else
-            arrow << c.topLeft() << c.topRight() << QPointF(c.center().x(), c.bottom());
-        painter->drawPolygon(arrow);
+        // The on-screen controls (not printed).
+        auto *schematic = qobject_cast<SchematicScene *>(scene());
+        if (!schematic || schematic->editControlsShown()) {
+            // Collapse arrow.
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(text);
+            const QRectF c = collapseRect().adjusted(5, 5, -5, -5);
+            QPolygonF arrow;
+            if (m_collapsed)
+                arrow << c.topLeft() << QPointF(c.right(), c.center().y()) << c.bottomLeft();
+            else
+                arrow << c.topLeft() << c.topRight() << QPointF(c.center().x(), c.bottom());
+            painter->drawPolygon(arrow);
 
-        // [ - ]  N  [ + ]
-        font.setPixelSize(12);
-        painter->setFont(font);
-        for (const QRectF &r : {minusRect(), plusRect()}) {
+            // [ - ]  N  [ + ]
+            font.setPixelSize(12);
+            painter->setFont(font);
+            for (const QRectF &r : {minusRect(), plusRect()}) {
+                painter->setPen(QPen(border, 1));
+                painter->setBrush(pal.color(QPalette::Button));
+                painter->drawRoundedRect(r, 3, 3);
+            }
+            painter->setPen(text);
+            painter->drawText(minusRect(), Qt::AlignCenter, QStringLiteral("−"));
+            painter->drawText(plusRect(), Qt::AlignCenter, QStringLiteral("+"));
             painter->setPen(QPen(border, 1));
-            painter->setBrush(pal.color(QPalette::Button));
-            painter->drawRoundedRect(r, 3, 3);
+            painter->setBrush(base);
+            painter->drawRect(countRect());
+            painter->setPen(text);
+            painter->drawText(countRect(), Qt::AlignCenter, QString::number(rowCount()));
         }
-        painter->setPen(text);
-        painter->drawText(minusRect(), Qt::AlignCenter, QStringLiteral("−"));
-        painter->drawText(plusRect(), Qt::AlignCenter, QStringLiteral("+"));
-        painter->setPen(QPen(border, 1));
-        painter->setBrush(base);
-        painter->drawRect(countRect());
-        painter->setPen(text);
-        painter->drawText(countRect(), Qt::AlignCenter, QString::number(rowCount()));
     }
     if (hasPartWarnings())
         drawWarningMark(painter, headerWarningRect(), pal); // at every zoom: easy to spot
