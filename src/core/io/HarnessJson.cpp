@@ -1472,6 +1472,10 @@ ZipEntries serializeHarness(const Harness &h)
     harness[u"partNumber"] = h.info.partNumber;
     harness[u"revision"] = h.info.revision;
     harness[u"author"] = h.info.author;
+    if (h.info.copyrightOwner.isEmpty())
+        harness.remove(u"copyrightOwner");
+    else
+        harness[u"copyrightOwner"] = h.info.copyrightOwner;
     harness[u"units"] = unitsSymbol(h.info.units);
     harness[u"settings"] = writeSettings(h.settings);
     entries[QString(kHarnessEntry)] = QJsonDocument(harness).toJson(QJsonDocument::Indented);
@@ -1552,6 +1556,7 @@ std::optional<Harness> deserializeHarness(const ZipEntries &entries, QString *er
         h.info.partNumber = r.string("partNumber");
         h.info.revision = r.string("revision");
         h.info.author = r.string("author");
+        h.info.copyrightOwner = r.string("copyrightOwner");
         const QString units = r.string("units");
         if (!units.isEmpty()) {
             const auto parsed = unitsFromSymbol(units);

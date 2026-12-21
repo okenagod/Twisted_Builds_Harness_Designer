@@ -8,8 +8,10 @@
 #include "bom/BomCsv.h"
 #include "Preferences.h"
 #include "ui/ExportOptionsDialog.h"
+#include "ui/Format.h"
 #include "ui/PreferencesDialog.h"
 
+#include <QDate>
 #include <QFile>
 #include <QPrinter>
 #include <QRegularExpression>
@@ -27,6 +29,7 @@
 #include <QTest>
 
 #include <algorithm>
+#include <ranges>
 
 using namespace tbh;
 using namespace tbh::app;
@@ -549,6 +552,190 @@ private slots:
         PdfExportOptions repaired;
         ExportOptionsDialog::applySaved(repaired);
         QVERIFY(repaired.layout && repaired.schematic && repaired.cutList && repaired.pinouts);
+        QSettings().clear();
+    }
+
+    // Phase 9 D: share-safe copies. With "Hide part numbers", "Hide manufacturer names" and
+    // "Hide lengths" ticked, none of those texts are printed on any sheet (searched in every
+    // printed text); the notice names the design's owner, else the Preferences company, and
+    // never a built-in one (REQUIREMENTS.md R2).
+    void shareSafeCopies()
+    {
+        QSettings().clear();
+        Harness h = bomSample();
+        Connector &ecu = h.connectors[0];
+        ecu.description.clear(); // the BOM then shows the manufacturer
+        ecu.manufacturer = u"Acme Connectors"_s;
+        ecu.backshellPartNumber = u"BS-77"_s;
+        ecu.bootPartNumber = u"BOOT-9"_s;
+        ecu.strainReliefPartNumber = u"TIE-5"_s;
+        Cable cable;
+        cable.id = u"cab1"_s;
+        cable.label = u"CB1"_s;
+        cable.source = CableSource::Bought;
+        cable.partNumber = u"CBL-3"_s;
+        cable.wireIds = {h.wires[0].id, h.wires[1].id};
+        cable.twisted = true;
+        cable.layLengthMm = 25.4;
+        h.cables = {cable};
+        HarnessModel model;
+        model.reset(h);
+        PdfExportOptions all; // every sheet, BOM too
+        all.bom = true;
+        auto printed = [&](const PdfExportOptions &options) {
+            RecordingPrinter printer;
+            const int n = paintSheets(model, printer, PrintContent::BuildPackage, options, nullptr);
+            QStringList texts;
+            for (const auto &page : printer.pages())
+                for (const PrintedText &t : page)
+                    texts << t.text;
+            return std::pair{n, texts};
+        };
+        auto mentions = [](const QStringList &texts, const QString &what) {
+            return std::any_of(texts.begin(), texts.end(), [&](const QString &t) { return t.contains(what); });
+        };
+        const auto [fullCount, full] = printed(all);
+        const QStringList partNumbers = {u"ECU-PN"_s, u"T-1"_s, u"S-1"_s, u"T-2"_s, u"PLUG-1"_s, u"SPL-1"_s,
+                                         u"RING-6"_s, u"BS-77"_s, u"BOOT-9"_s, u"TIE-5"_s, u"CBL-3"_s};
+        for (const QString &pn : partNumbers)
+            QVERIFY2(mentions(full, pn), qPrintable(pn)); // printed normally
+        QVERIFY(mentions(full, u"Acme Connectors"_s));
+        // Lengths as printed: every layout segment's and every wire's cut length.
+        QStringList lengths;
+        for (const LayoutSegment &s : h.layoutSegments)
+            if (s.lengthMm > 0)
+                lengths << formatLength(s.lengthMm, h.info.units);
+        for (const QStringList &row : cutListText(h, model.library(), {u"length"_s}) | std::views::drop(1))
+            lengths << row.front();
+        lengths.removeDuplicates();
+        lengths.removeIf([](const QString &l) { return !l.contains(QRegularExpression(u"\\d"_s)); }); // "—": not routed
+        QVERIFY(lengths.size() >= 3);
+        auto shownExactly = [](const QStringList &texts, const QString &what) {
+            return std::any_of(texts.begin(), texts.end(), [&](const QString &t) {
+                return t == what || t.startsWith(what + u' ');
+            });
+        };
+        for (const QString &l : lengths)
+            QVERIFY2(shownExactly(full, l), qPrintable(l));
+
+        PdfExportOptions hidden = all;
+        hidden.hidePartNumbers = true;
+        const auto [pnCount, noPn] = printed(hidden);
+        QCOMPARE(pnCount, fullCount); // the same sheets
+        for (const QString &pn : partNumbers)
+            QVERIFY2(!mentions(noPn, pn), qPrintable(pn));
+        // No empty BOM / cable column left: "Part number" only labels each title block's harness
+        // part number (the design's own number, kept).
+        QCOMPARE(noPn.count(u"Part number"_s), pnCount);
+        QVERIFY(full.count(u"Part number"_s) > fullCount);
+        QVERIFY(mentions(noPn, u"Acme Connectors"_s)); // only what was asked
+        QVERIFY(shownExactly(noPn, lengths.front()));
+
+        hidden = all;
+        hidden.hideManufacturers = true;
+        const auto [mCount, noMakers] = printed(hidden);
+        QCOMPARE(mCount, fullCount);
+        QVERIFY(!mentions(noMakers, u"Acme Connectors"_s));
+        QVERIFY(mentions(noMakers, u"ECU-PN"_s));
+
+        hidden = all;
+        hidden.hideLengths = true;
+        const auto [lCount, noLengths] = printed(hidden);
+        QCOMPARE(lCount, fullCount);
+        for (const QString &l : lengths)
+            QVERIFY2(!shownExactly(noLengths, l), qPrintable(l));
+        QVERIFY(!mentions(noLengths, u"Cut length"_s));
+        QVERIFY(!mentions(noLengths, u"Run length"_s));
+        QVERIFY(!mentions(noLengths, u"One twist every"_s));
+        QVERIFY(!mentions(noLengths, u"Length (in)"_s));
+        QVERIFY(!mentions(noLengths, u" from "_s)); // no "12 in from X1" distances
+        QVERIFY(mentions(noLengths, u"Pieces without length"_s)); // a count, kept
+        QVERIFY(!mentions(noLengths, u"lengths shown"_s)); // the layout says only "Not to scale."
+        QVERIFY(noLengths.contains(u"Not to scale."_s));
+        QVERIFY(mentions(noLengths, u"ECU-PN"_s));
+
+        // The notice: the harness's copyright owner, else the Preferences company, else no ©.
+        const int year = QDate::currentDate().year();
+        QCOMPARE(noticeText(defaultNoticeText(), u"Shop A"_s, 2026),
+                 u"CONFIDENTIAL - for review only. \u00a9 2026 Shop A"_s);
+        QCOMPARE(noticeText(defaultNoticeText(), QString(), 2026), u"CONFIDENTIAL - for review only."_s);
+        QCOMPARE(noticeText(u"Copyright {company} {year}. Do not copy."_s, QString(), 2026), u"Do not copy."_s);
+        QCOMPARE(noticeText(u"For {company} only"_s, u" Acme "_s, 2026), u"For Acme only"_s);
+        QCOMPARE(noticeText(u"Review copy \u00a9 {company}"_s, QString(), 2026), u"Review copy"_s);
+        PdfExportOptions noticed;
+        noticed.notice = true;
+        noticed.noticeText = defaultNoticeText();
+        noticed.companyName = u"Shop B"_s;
+        QVERIFY(printed(noticed).second.contains(u"CONFIDENTIAL - for review only. \u00a9 %1 Shop B"_s.arg(year)));
+        // The notice takes a strip under the heading only when printed: the drawing moves down.
+        auto yOf = [&](const PdfExportOptions &options, const QString &text) {
+            RecordingPrinter printer;
+            paintSheets(model, printer, PrintContent::BuildPackage, options, nullptr);
+            for (const PrintedText &t : printer.pages()[1]) // the schematic
+                if (t.text == text)
+                    return t.position.y();
+            return -1.0;
+        };
+        const qreal plainY = yOf(PdfExportOptions{}, u"ECU"_s);
+        QVERIFY(plainY > 0);
+        QVERIFY(yOf(noticed, u"ECU"_s) > plainY);
+        PdfExportOptions noticeOff = noticed;
+        noticeOff.notice = false;
+        QCOMPARE(yOf(noticeOff, u"ECU"_s), plainY);
+        Harness owned = h;
+        owned.info.copyrightOwner = u"Shop A"_s; // the designer, also at Shop B
+        model.reset(owned);
+        QVERIFY(printed(noticed).second.contains(u"CONFIDENTIAL - for review only. \u00a9 %1 Shop A"_s.arg(year)));
+        model.reset(h);
+        noticed.companyName.clear();
+        const QStringList anonymous = printed(noticed).second;
+        QVERIFY(anonymous.contains(u"CONFIDENTIAL - for review only."_s));
+        QVERIFY(!mentions(anonymous, u"\u00a9"_s));
+        // R2: nothing printed by default names a company the user did not type.
+        for (const QString &text : full)
+            QVERIFY2(!text.contains(u"Twisted Builds"_s, Qt::CaseInsensitive) && !text.contains(u"CONFIDENTIAL"_s),
+                     qPrintable(text));
+
+        // The dialog: all off by default; the choices go into the options and are remembered.
+        ExportOptionsDialog dialog(u"Export"_s, QPageSize::Letter, true);
+        QMap<QString, QCheckBox *> boxes;
+        for (QCheckBox *box : dialog.findChildren<QCheckBox *>())
+            boxes[box->text().section(u' ', 0, 1)] = box;
+        for (const QString &key : {u"Hide part"_s, u"Hide &manufacturer"_s, u"Hide &lengths"_s, u"Add a"_s})
+            QVERIFY2(boxes.value(key) && !boxes.value(key)->isChecked(), qPrintable(key));
+        auto *text = dialog.findChild<QLineEdit *>();
+        QVERIFY(text && !text->isEnabled());
+        QCOMPARE(text->text(), defaultNoticeText());
+        for (const QString &key : {u"Hide part"_s, u"Hide &manufacturer"_s, u"Hide &lengths"_s, u"Add a"_s})
+            boxes.value(key)->setChecked(true);
+        QVERIFY(text->isEnabled());
+        text->setText(u"Review copy, {company}"_s);
+        PdfExportOptions chosen;
+        dialog.applyTo(chosen);
+        QVERIFY(chosen.hidePartNumbers && chosen.hideManufacturers && chosen.hideLengths && chosen.notice);
+        QCOMPARE(chosen.noticeText, u"Review copy, {company}"_s);
+        dialog.accept();
+        PdfExportOptions saved;
+        ExportOptionsDialog::applySaved(saved);
+        QVERIFY(saved.hidePartNumbers && saved.hideManufacturers && saved.hideLengths && saved.notice);
+        QCOMPARE(saved.noticeText, u"Review copy, {company}"_s);
+        // The company comes from Preferences, empty out of the box.
+        PdfExportOptions prefs;
+        ExportOptionsDialog::applyTitleBlockPreferences(prefs);
+        QVERIFY(prefs.companyName.isEmpty());
+        preferences::setCompanyName(u" Shop B "_s);
+        ExportOptionsDialog::applyTitleBlockPreferences(prefs);
+        QCOMPARE(prefs.companyName, u"Shop B"_s);
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            dialog.grab().save(out + u"/export-share-safe.png"_s);
+            PdfExportOptions review = saved;
+            review.layout = review.cutList = review.pinouts = review.bom = false;
+            review.noticeText = defaultNoticeText();
+            review.companyName = u"Shop B"_s;
+            QCOMPARE(exportBuildPackage(model, out + u"/customer-review.pdf"_s, review, nullptr), 1);
+            all.hidePartNumbers = all.hideLengths = all.hideManufacturers = true;
+            exportBuildPackage(model, out + u"/share-safe-all.pdf"_s, all, nullptr);
+        }
         QSettings().clear();
     }
 

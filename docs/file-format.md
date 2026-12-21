@@ -95,6 +95,10 @@ Loading fails with a message if:
 - `description`: free text. Printed on one line in the PDF title block and in full as Notes on
   the layout sheet (display only; no schema change).
 - `units`: `in` | `mm` | `cm` (display unit only; default `in` when absent).
+- `copyrightOwner` (v0.1.3, optional): the business that designed the harness, named in the
+  copyright part of the share-safe notice on printed copies (export options). Written only
+  when set; absent = the Preferences company name at print time. No schema change; older
+  versions keep it.
 - `twistTakeUpPercent` (schema 4, default 5): extra length for the twist of a built twisted
   cable's conductors, as a percentage of each conductor's run (an approximate default).
 - `stripAllowanceMm` keys: `pin`, `splice`, `flyingLead`, `eyelet`, `ringTerminal`, `bare`.

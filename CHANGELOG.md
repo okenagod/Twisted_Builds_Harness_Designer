@@ -17,6 +17,13 @@
   - **Which sheets:** tick *Layout*, *Schematic*, *Cut list*, *Pinouts* and *Bill of materials*
     separately, e.g. the schematic alone for a customer without the layout or BOM. The title
     blocks count only the sheets printed ("Sheet 1 of 1").
+  - **Share-safe copies:** *Hide part numbers*, *Hide manufacturer names* and *Hide lengths*
+    leave those out of every sheet, so a customer sees how the harness works but not how to
+    build it. *Add a notice* prints a line such as "CONFIDENTIAL - for review only. © 2026
+    Your Company" under each sheet's heading. The company is the harness's new *Copyright
+    owner* (Harness panel, saved with the design, so it stays with the shop that designed it)
+    or else *Edit > Preferences > Printing > Company name*; the program never fills in a name
+    of its own.
 - **Your logo and company text on every sheet.** *Edit > Preferences > Printing* takes a logo
   (PNG or JPEG) and up to 3 lines of text (name, address, "Proprietary...") for the top of
   each title block.

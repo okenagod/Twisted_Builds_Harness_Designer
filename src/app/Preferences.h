@@ -72,6 +72,10 @@ QString titleBlockLogoPath();
 void setTitleBlockLogoPath(const QString &path);
 QString titleBlockText();
 void setTitleBlockText(const QString &text);
+// The business using the program: the copyright owner printed for designs without one of
+// their own (Harness > Copyright owner). Empty by default (REQUIREMENTS.md R2).
+QString companyName();
+void setCompanyName(const QString &name);
 
 // The quick choices offered first. Default: 12V+, 5V+, GND, Sensor GND, Unused.
 QStringList circuitSuggestionDefaults();

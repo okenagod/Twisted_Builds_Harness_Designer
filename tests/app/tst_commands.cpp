@@ -11,6 +11,7 @@
 #include "model/Queries.h"
 #include "commands/HarnessCommands.h"
 #include "ui/properties/CablePanel.h"
+#include "ui/properties/HarnessPanel.h"
 #include "ui/properties/ConnectorPanel.h"
 
 #include <QApplication>
@@ -821,6 +822,39 @@ private slots:
         doc.undoStack()->redo();
         QCOMPARE(doc.model()->harness().connectors.size(), size_t(3));
         QVERIFY(doc.model()->library().connectorPart(u"MX-112"_s));
+    }
+
+    // Phase 9 D: Harness panel > Copyright owner: one undo step, saved in the harness; its
+    // placeholder shows the Preferences company used when it is empty.
+    void copyrightOwnerField()
+    {
+        QSettings().remove(u"preferences/companyName"_s);
+        Document doc;
+        auto ownerOf = [](HarnessPanel &panel) {
+            QLineEdit *owner = nullptr;
+            for (QLineEdit *edit : panel.findChildren<QLineEdit *>())
+                if (edit->toolTip().startsWith(u"The business that designed"_s))
+                    owner = edit;
+            return owner;
+        };
+        {
+            HarnessPanel none(&doc);
+            QVERIFY(ownerOf(none));
+            QCOMPARE(ownerOf(none)->placeholderText(), u"None set"_s);
+        }
+        preferences::setCompanyName(u"Shop B"_s);
+        HarnessPanel panel(&doc);
+        QLineEdit *owner = ownerOf(panel);
+        QCOMPARE(owner->placeholderText(), u"Shop B (from Preferences)"_s);
+        const int before = doc.undoStack()->count();
+        owner->setText(u" Shop A "_s);
+        emit owner->editingFinished();
+        QCOMPARE(doc.model()->harness().info.copyrightOwner, u"Shop A"_s);
+        QCOMPARE(doc.undoStack()->count(), before + 1);
+        doc.undoStack()->undo();
+        QVERIFY(doc.model()->harness().info.copyrightOwner.isEmpty());
+        QVERIFY(owner->text().isEmpty()); // the panel follows the undo
+        QSettings().remove(u"preferences/companyName"_s);
     }
 
     // User report: 1.5 mm2 in a size 16 Deutsch solid contact and 0.75 mm2 in a size 20 were

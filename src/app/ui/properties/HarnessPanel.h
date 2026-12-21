@@ -36,6 +36,7 @@ private:
     QLineEdit *m_partNumber;
     QLineEdit *m_revision;
     QLineEdit *m_author;
+    QLineEdit *m_copyrightOwner = nullptr;
     QComboBox *m_units;
     CommitTextEdit *m_description;
 

@@ -21,6 +21,7 @@ constexpr auto kCheckPartsKey = "preferences/checkParts";
 constexpr auto kRememberColumnWidthsKey = "preferences/rememberColumnWidths";
 constexpr auto kTitleBlockLogoKey = "preferences/titleBlockLogo";
 constexpr auto kTitleBlockTextKey = "preferences/titleBlockText";
+constexpr auto kCompanyNameKey = "preferences/companyName";
 constexpr auto kWireColorDisplayKey = "preferences/wireColorDisplay";
 constexpr auto kBomTextSizeKey = "preferences/bomTextSize";
 constexpr auto kBomWindowTextSizeKey = "preferences/bomWindowTextSize";
@@ -170,6 +171,16 @@ QString titleBlockLogoPath()
 void setTitleBlockLogoPath(const QString &path)
 {
     QSettings().setValue(QLatin1StringView(kTitleBlockLogoKey), path.trimmed());
+}
+
+QString companyName()
+{
+    return QSettings().value(QLatin1StringView(kCompanyNameKey)).toString().trimmed();
+}
+
+void setCompanyName(const QString &name)
+{
+    QSettings().setValue(QLatin1StringView(kCompanyNameKey), name.trimmed());
 }
 
 QString titleBlockText()

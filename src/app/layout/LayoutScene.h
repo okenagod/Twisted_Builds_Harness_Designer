@@ -43,6 +43,9 @@ public:
 
     void setHighlight(const std::optional<calc::HighlightSet> &set);
     void setShowBundleDiameters(bool on);
+    // Segment lengths and the "x from y" distances under cuts and splices (default shown;
+    // printing a share-safe copy turns them off).
+    void setLengthsShown(bool on);
     // Flag notes show their text beside the symbol (on screen); off for the printed layout,
     // where the text is listed in the Notes box.
     void setFlagNoteTextShown(bool on);
@@ -87,6 +90,7 @@ private:
     bool m_syncingSelection = false;
     bool m_refreshPending = false;
     bool m_showDiameters = false;
+    bool m_showLengths = true;
     bool m_showFactory = true;
     calc::FactoryParts m_factory;
     std::optional<calc::HighlightSet> m_highlight;

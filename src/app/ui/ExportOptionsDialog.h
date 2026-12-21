@@ -12,6 +12,7 @@
 class QCheckBox;
 class QComboBox;
 class QLabel;
+class QLineEdit;
 class QPushButton;
 
 namespace tbh::app {
@@ -52,6 +53,12 @@ private:
     QCheckBox *m_cutList = nullptr;
     QCheckBox *m_pinouts = nullptr;
     QLabel *m_noSheets = nullptr;
+    // Phase 9 D: share-safe copies.
+    QCheckBox *m_hidePartNumbers = nullptr;
+    QCheckBox *m_hideManufacturers = nullptr;
+    QCheckBox *m_hideLengths = nullptr;
+    QCheckBox *m_notice = nullptr;
+    QLineEdit *m_noticeText = nullptr;
     QPushButton *m_ok = nullptr;
 };
 

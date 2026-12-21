@@ -143,6 +143,12 @@ PreferencesDialog::PreferencesDialog(QWidget *parent)
     m_titleBlockText->setTabChangesFocus(true);
     m_titleBlockText->setFixedHeight(QFontMetrics(m_titleBlockText->font()).lineSpacing() * 3 + 12);
     form->addRow(tr("Title block te&xt:"), m_titleBlockText);
+    m_companyName = new QLineEdit(preferences::companyName(), this);
+    m_companyName->setPlaceholderText(tr("e.g. your business name"));
+    m_companyName->setToolTip(tr("The copyright owner in the footer of shared copies (export options), for "
+                                 "designs that do not name their own in Harness > Copyright owner. Leave empty "
+                                 "for no copyright line."));
+    form->addRow(tr("Compan&y name (copyright):"), m_companyName);
     auto *hint = new QLabel(tr("Each harness file keeps its own units; change them in the "
                                "harness properties."),
                             this);
@@ -191,6 +197,7 @@ void PreferencesDialog::accept()
     preferences::setRememberColumnWidths(m_rememberColumnWidths->isChecked());
     preferences::setTitleBlockLogoPath(m_logo->text());
     preferences::setTitleBlockText(m_titleBlockText->toPlainText());
+    preferences::setCompanyName(m_companyName->text());
     QStringList defaults;
     for (const QString &text : m_suggestionDefaults->text().split(u','))
         if (!text.trimmed().isEmpty())

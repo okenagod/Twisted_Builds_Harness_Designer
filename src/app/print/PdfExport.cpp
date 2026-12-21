@@ -758,13 +758,102 @@ std::vector<QStringList> cutListText(const Harness &harness, const Library &libr
     return text;
 }
 
+QString defaultNoticeText()
+{
+    return Tr::tr("CONFIDENTIAL - for review only. \u00a9 {year} {company}");
+}
+
+QString noticeText(const QString &text, const QString &company, int year)
+{
+    QString result = text;
+    const QString owner = company.trimmed();
+    if (owner.isEmpty()) {
+        const qsizetype at = result.indexOf(QStringLiteral("{company}"));
+        if (at >= 0) {
+            // From the copyright sign (or the sentence start) before it to the sentence end.
+            qsizetype from = result.lastIndexOf(u'\u00a9', at);
+            if (from < 0) {
+                from = std::max(result.lastIndexOf(u'.', at), result.lastIndexOf(u'\n', at));
+                from = from < 0 ? 0 : from + 1;
+            }
+            qsizetype to = result.indexOf(u'.', at);
+            to = to < 0 ? result.size() : to + 1;
+            result.remove(from, to - from);
+        }
+    }
+    result.replace(QStringLiteral("{company}"), owner);
+    result.replace(QStringLiteral("{year}"), QString::number(year));
+    return result.simplified();
+}
+
+Harness shareSafeHarness(Harness h, const PdfExportOptions &options)
+{
+    if (options.hidePartNumbers) {
+        for (Connector &c : h.connectors) {
+            c.partNumber.clear();
+            c.backshellPartNumber.clear();
+            c.strainReliefPartNumber.clear();
+            c.bootPartNumber.clear();
+            for (Pin &p : c.pins) {
+                p.terminalPartNumber.clear();
+                p.sealPartNumber.clear();
+                p.plugPartNumber.clear();
+            }
+        }
+        for (Cable &c : h.cables) {
+            c.partNumber.clear();
+            c.shieldPartNumber.clear();
+        }
+        for (Splice &s : h.splices)
+            s.partNumber.clear();
+        for (FreeEnd &f : h.freeEnds)
+            f.terminalPartNumber.clear();
+        for (LayoutAccessory &a : h.accessories)
+            a.partNumber.clear();
+    }
+    if (options.hideManufacturers) {
+        for (Connector &c : h.connectors)
+            c.manufacturer.clear();
+    }
+    return h;
+}
+
+namespace {
+
+// Share-safe tables: the columns showing what is hidden are left out.
+void dropColumns(std::vector<TableBlock> &blocks, const PdfExportOptions &options)
+{
+    if (!options.hidePartNumbers && !options.hideLengths)
+        return;
+    const QString partNumber = Tr::tr("Part number");
+    const QString length = Tr::tr("length");
+    const QString pieces = Tr::tr("Pieces");
+    const QString twist = Tr::tr("One twist every");
+    for (TableBlock &block : blocks) {
+        for (qsizetype c = qsizetype(block.columns.size()) - 1; c >= 0; --c) {
+            const QString &header = block.columns[size_t(c)].header;
+            const bool isLength = (header.contains(length, Qt::CaseInsensitive) && !header.startsWith(pieces))
+                                  || header == twist;
+            if ((options.hidePartNumbers && header == partNumber) || (options.hideLengths && isLength)) {
+                block.columns.erase(block.columns.begin() + c);
+                for (std::vector<Cell> &row : block.rows) {
+                    if (c < qsizetype(row.size()))
+                        row.erase(row.begin() + c);
+                }
+            }
+        }
+    }
+}
+
+} // namespace
+
 int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintContent what,
                 const PdfExportOptions &options, QString *error)
 {
     // Fresh scenes on a copy of the model: nothing selected or dimmed, light colors.
     HarnessModel model;
     model.setUserLibrary(source.userLibrary());
-    model.reset(source.harness());
+    model.reset(shareSafeHarness(source.harness(), options));
     const Harness &harness = model.harness();
     SelectionModel selection(&model);
     PrintLayoutScene layout(&model, &selection);
@@ -774,6 +863,7 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
     layout.setShowBundleDiameters(options.showBundleDiameters);
     layout.setFlagNoteTextShown(false); // their text goes to the Notes box
     layout.setFlagNotesShown(options.flagNotes);
+    layout.setLengthsShown(!options.hideLengths);
     layout.refreshCaptions();
 
     QPainter painter;
@@ -791,8 +881,17 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
     const qreal inset = pt(10);
     const qreal headingHeight = pt(26);
     const qreal titleHeight = titleBlockHeight(harness.info, options);
-    const QRectF content(frame.left() + inset, frame.top() + inset + headingHeight, frame.width() - 2 * inset,
-                         frame.height() - 2 * inset - headingHeight - titleHeight - pt(8));
+    // The share-safe notice gets a strip under the heading (none by default).
+    const QString notice =
+        options.notice ? noticeText(options.noticeText,
+                                    harness.info.copyrightOwner.trimmed().isEmpty() ? options.companyName
+                                                                                    : harness.info.copyrightOwner,
+                                    QDate::currentDate().year())
+                       : QString();
+    const qreal noticeHeight = notice.isEmpty() ? 0 : pt(14);
+    const QRectF content(frame.left() + inset, frame.top() + inset + headingHeight + noticeHeight,
+                         frame.width() - 2 * inset,
+                         frame.height() - 2 * inset - headingHeight - noticeHeight - titleHeight - pt(8));
     // Notes (the description in full) on the layout sheets: in the strip left of the title
     // block, growing up into the drawing (by at most half of it) when the text is longer.
     NotesContent notes;
@@ -816,7 +915,8 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
     if (!drawings || !options.layout) {
         // Cut list only, or no layout sheets chosen.
     } else if (factory.segmentIds.isEmpty() && factory.nodeIds.isEmpty()) {
-        sheets.push_back({Tr::tr("Layout"), Tr::tr("Not to scale: build to the lengths shown."),
+        sheets.push_back({Tr::tr("Layout"),
+                          options.hideLengths ? Tr::tr("Not to scale.") : Tr::tr("Not to scale: build to the lengths shown."),
                           [&](QPainter &p, const QRectF &area) {
                               drawScene(p, layout, area, Tr::tr("Nothing is placed in the layout yet."));
                           },
@@ -830,8 +930,9 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
                           },
                           true});
         sheets.push_back({Tr::tr("Layout - Add-on Only"),
-                          Tr::tr("Not to scale: build to the lengths shown. Cuts are measured from the factory "
-                                 "connector named under them."),
+                          options.hideLengths ? Tr::tr("Not to scale.")
+                                              : Tr::tr("Not to scale: build to the lengths shown. Cuts are measured "
+                                                       "from the factory connector named under them."),
                           [&](QPainter &p, const QRectF &area) {
                               layout.setShowFactoryHarness(false);
                               drawScene(p, layout, area, Tr::tr("The layout has only factory parts."));
@@ -865,6 +966,7 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
     std::vector<TableBlock> cutList{cutListBlock(harness, model.library(), cutColumns)};
     for (TableBlock &block : cableBlocks(harness))
         cutList.push_back(std::move(block));
+    dropColumns(cutList, options);
     const std::vector<TableBlock> pinouts = pinoutBlocks(harness);
     auto addTableSheets = [&](const QString &title, const QString &subtitle, const std::vector<TableBlock> &blocks) {
         for (const std::vector<BlockSlice> &slices : paginate(blocks, content.height())) {
@@ -885,8 +987,14 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
     if (drawings && options.pinouts && !pinouts.empty())
         addTableSheets(Tr::tr("Connector Pinouts"), QString(), pinouts);
     // Kept here: the sheets point into the blocks until they are painted.
-    const std::vector<TableBlock> bomTables =
-        drawings && options.bom ? bomBlocks(harness, model.library()) : std::vector<TableBlock>{};
+    // From the harness with its part numbers (they group the lines), less the hidden columns.
+    std::vector<TableBlock> bomTables;
+    if (drawings && options.bom) {
+        PdfExportOptions makers;
+        makers.hideManufacturers = options.hideManufacturers;
+        bomTables = bomBlocks(shareSafeHarness(source.harness(), makers), model.library());
+        dropColumns(bomTables, options);
+    }
     if (!bomTables.empty()) {
         addTableSheets(Tr::tr("Bill of Materials"), Tr::tr("Lengths are cut lengths; \"with waste\" adds the harness waste factor."),
                            bomTables);
@@ -919,6 +1027,12 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
             painter.setFont(font(8));
             painter.setPen(kCaption);
             painter.drawText(heading, Qt::AlignRight | Qt::AlignTop, sheet.subtitle);
+        }
+        if (!notice.isEmpty()) {
+            painter.setFont(font(9, true));
+            painter.setPen(kInk);
+            painter.drawText(QRectF(content.left(), heading.bottom(), content.width(), noticeHeight),
+                             Qt::AlignHCenter | Qt::AlignVCenter, notice);
         }
 
         QRectF area = content;

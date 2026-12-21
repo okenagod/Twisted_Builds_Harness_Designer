@@ -41,9 +41,33 @@ struct PdfExportOptions
     bool schematic = true;
     bool cutList = true;
     bool pinouts = true;
+    // Phase 9 D, share-safe copies (all off by default): leave out part numbers (connectors,
+    // terminals, seals, plugs, backshells, boots, cables, splices, ring terminals, ties and
+    // the BOM's part number column; the harness's own part number in the title block stays),
+    // manufacturer names, and lengths (layout dimensions and distances, the cut list's cut
+    // length, cable run and lay lengths, the BOM's length columns).
+    bool hidePartNumbers = false;
+    bool hideManufacturers = false;
+    bool hideLengths = false;
+    // A notice under every sheet's heading, e.g. "CONFIDENTIAL - for review only. © {year}
+    // {company}" (see noticeText()). `companyName`: Preferences company name, used when the
+    // harness names no copyright owner. Nothing is printed when `notice` is off.
+    bool notice = false;
+    QString noticeText;
+    QString companyName;
     // At least one sheet chosen for the build package.
     bool anySheet() const { return layout || schematic || cutList || pinouts || bom; }
 };
+
+// The default notice text (translated): "CONFIDENTIAL - for review only. © {year} {company}".
+QString defaultNoticeText();
+// `text` with {year} and {company} filled in. Without a company the copyright part goes:
+// from a "©" before {company} (or {company} alone) to the end of that sentence, so the
+// default reads "CONFIDENTIAL - for review only." (REQUIREMENTS.md R2: no built-in name).
+QString noticeText(const QString &text, const QString &company, int year);
+// The harness as printed with `options`' share-safe choices: part numbers and manufacturer
+// names cleared where they are asked to be hidden.
+Harness shareSafeHarness(Harness harness, const PdfExportOptions &options);
 
 // Keys of the wire cut list's columns, in the order of the BOM's Cut List tab: cut, number,
 // circuit, wire, endA, endB, color, gauge, type, cable, length, note.

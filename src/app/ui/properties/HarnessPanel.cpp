@@ -2,6 +2,7 @@
 #include "ui/properties/HarnessPanel.h"
 
 #include "Document.h"
+#include "Preferences.h"
 #include "commands/HarnessCommands.h"
 #include "ui/Format.h"
 #include "ui/UnitsCombo.h"
@@ -42,6 +43,11 @@ HarnessPanel::HarnessPanel(Document *document, QWidget *parent)
     info->addRow(tr("&Part number:"), m_partNumber);
     info->addRow(tr("&Revision:"), m_revision);
     info->addRow(tr("&Author:"), m_author);
+    m_copyrightOwner = new QLineEdit(this);
+    m_copyrightOwner->setToolTip(tr("The business that designed this harness, for the copyright notice of shared "
+                                    "copies (export options: footer). Empty: the company name in Edit > "
+                                    "Preferences > Printing. Saved in the file, so it stays with the design."));
+    info->addRow(tr("C&opyright owner:"), m_copyrightOwner);
     info->addRow(tr("&Units:"), m_units);
     info->addRow(tr("&Description:"), m_description);
 
@@ -104,7 +110,7 @@ HarnessPanel::HarnessPanel(Document *document, QWidget *parent)
     layout->addWidget(bom);
     layout->addStretch();
 
-    for (QLineEdit *edit : {m_name, m_partNumber, m_revision, m_author})
+    for (QLineEdit *edit : {m_name, m_partNumber, m_revision, m_author, m_copyrightOwner})
         connect(edit, &QLineEdit::editingFinished, this, &HarnessPanel::commitInfo);
     connect(m_units, &QComboBox::activated, this, &HarnessPanel::commitInfo);
     m_description->onCommit = [this] { commitInfo(); };
@@ -130,6 +136,12 @@ void HarnessPanel::refresh()
     m_partNumber->setText(info.partNumber);
     m_revision->setText(info.revision);
     m_author->setText(info.author);
+    {
+        const QSignalBlocker block(m_copyrightOwner);
+        m_copyrightOwner->setText(info.copyrightOwner);
+        const QString company = preferences::companyName();
+        m_copyrightOwner->setPlaceholderText(company.isEmpty() ? tr("None set") : tr("%1 (from Preferences)").arg(company));
+    }
     setComboUnits(m_units, info.units);
     m_description->setTextIfDifferent(info.description);
 
@@ -156,6 +168,7 @@ void HarnessPanel::commitInfo()
     info.partNumber = m_partNumber->text();
     info.revision = m_revision->text();
     info.author = m_author->text();
+    info.copyrightOwner = m_copyrightOwner->text().trimmed();
     info.units = comboUnits(m_units);
     info.description = m_description->toPlainText();
     if (info != model->harness().info)

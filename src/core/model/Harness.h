@@ -83,6 +83,9 @@ struct HarnessInfo {
     QString revision;
     QString author;
     Units units = Units::Inches;
+    // Who owns the design, for the printed copyright notice (the business that designed it,
+    // also when the file is opened at another shop). Empty = Preferences company name.
+    QString copyrightOwner;
 
     bool operator==(const HarnessInfo &) const = default;
 };

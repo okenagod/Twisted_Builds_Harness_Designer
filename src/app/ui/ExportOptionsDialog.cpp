@@ -10,6 +10,7 @@
 #include <QGroupBox>
 #include <QPushButton>
 #include <QLabel>
+#include <QLineEdit>
 #include <QSettings>
 #include <QVBoxLayout>
 
@@ -25,6 +26,11 @@ constexpr auto kLayoutKey = "export/layout";
 constexpr auto kSchematicKey = "export/schematic";
 constexpr auto kCutListKey = "export/cutList";
 constexpr auto kPinoutsKey = "export/pinouts";
+constexpr auto kHidePartNumbersKey = "export/hidePartNumbers";
+constexpr auto kHideManufacturersKey = "export/hideManufacturers";
+constexpr auto kHideLengthsKey = "export/hideLengths";
+constexpr auto kNoticeKey = "export/notice";
+constexpr auto kNoticeTextKey = "export/noticeText";
 
 const QList<QPageSize::PageSizeId> &pageSizes()
 {
@@ -88,6 +94,32 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
         m_flagNotes->setChecked(saved.flagNotes);
         boxLayout->addWidget(m_flagNotes);
         layout->addWidget(box);
+
+        // Phase 9 D: copies for customers, without what it takes to build the harness.
+        auto *share = new QGroupBox(tr("Share-safe copy"), this);
+        auto *shareLayout = new QVBoxLayout(share);
+        m_hidePartNumbers = new QCheckBox(tr("Hide part &numbers (connectors, terminals, seals, cables, BOM)"), share);
+        m_hidePartNumbers->setChecked(saved.hidePartNumbers);
+        m_hidePartNumbers->setToolTip(tr("The harness's own part number in the title block still prints"));
+        shareLayout->addWidget(m_hidePartNumbers);
+        m_hideManufacturers = new QCheckBox(tr("Hide &manufacturer names"), share);
+        m_hideManufacturers->setChecked(saved.hideManufacturers);
+        shareLayout->addWidget(m_hideManufacturers);
+        m_hideLengths = new QCheckBox(tr("Hide &lengths (layout dimensions, cut lengths, BOM lengths)"), share);
+        m_hideLengths->setChecked(saved.hideLengths);
+        shareLayout->addWidget(m_hideLengths);
+        m_notice = new QCheckBox(tr("Add a n&otice under each sheet's heading:"), share);
+        m_notice->setChecked(saved.notice);
+        shareLayout->addWidget(m_notice);
+        m_noticeText = new QLineEdit(saved.noticeText, share);
+        m_noticeText->setAccessibleName(tr("Notice text"));
+        m_noticeText->setToolTip(tr("{year} is this year; {company} is the harness's copyright owner (Harness panel), "
+                                    "else the company name in Edit > Preferences > Printing. With neither, the "
+                                    "copyright part is left out."));
+        m_noticeText->setEnabled(saved.notice);
+        connect(m_notice, &QCheckBox::toggled, m_noticeText, &QWidget::setEnabled);
+        shareLayout->addWidget(m_noticeText);
+        layout->addWidget(share);
     }
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     m_ok = buttons->button(QDialogButtonBox::Ok);
@@ -120,6 +152,13 @@ void ExportOptionsDialog::applyTo(PdfExportOptions &options) const
         options.bom = m_bom->isChecked();
     if (m_flagNotes)
         options.flagNotes = m_flagNotes->isChecked();
+    if (m_hidePartNumbers) {
+        options.hidePartNumbers = m_hidePartNumbers->isChecked();
+        options.hideManufacturers = m_hideManufacturers->isChecked();
+        options.hideLengths = m_hideLengths->isChecked();
+        options.notice = m_notice->isChecked();
+        options.noticeText = m_noticeText->text().trimmed().isEmpty() ? defaultNoticeText() : m_noticeText->text();
+    }
     if (m_layout) {
         options.layout = m_layout->isChecked();
         options.schematic = m_schematic->isChecked();
@@ -139,6 +178,13 @@ void ExportOptionsDialog::save() const
         settings.setValue(QLatin1StringView(kBomKey), m_bom->isChecked());
     if (m_flagNotes)
         settings.setValue(QLatin1StringView(kFlagNotesKey), m_flagNotes->isChecked());
+    if (m_hidePartNumbers) {
+        settings.setValue(QLatin1StringView(kHidePartNumbersKey), m_hidePartNumbers->isChecked());
+        settings.setValue(QLatin1StringView(kHideManufacturersKey), m_hideManufacturers->isChecked());
+        settings.setValue(QLatin1StringView(kHideLengthsKey), m_hideLengths->isChecked());
+        settings.setValue(QLatin1StringView(kNoticeKey), m_notice->isChecked());
+        settings.setValue(QLatin1StringView(kNoticeTextKey), m_noticeText->text());
+    }
     if (m_layout) {
         settings.setValue(QLatin1StringView(kLayoutKey), m_layout->isChecked());
         settings.setValue(QLatin1StringView(kSchematicKey), m_schematic->isChecked());
@@ -160,6 +206,7 @@ void ExportOptionsDialog::applyTitleBlockPreferences(PdfExportOptions &options)
     const QString path = preferences::titleBlockLogoPath();
     options.logo = path.isEmpty() ? QImage() : QImage(path);
     options.companyText = preferences::titleBlockText();
+    options.companyName = preferences::companyName();
 }
 
 void ExportOptionsDialog::applySaved(PdfExportOptions &options)
@@ -173,6 +220,13 @@ void ExportOptionsDialog::applySaved(PdfExportOptions &options)
     options.schematic = settings.value(QLatin1StringView(kSchematicKey), PdfExportOptions{}.schematic).toBool();
     options.cutList = settings.value(QLatin1StringView(kCutListKey), PdfExportOptions{}.cutList).toBool();
     options.pinouts = settings.value(QLatin1StringView(kPinoutsKey), PdfExportOptions{}.pinouts).toBool();
+    options.hidePartNumbers = settings.value(QLatin1StringView(kHidePartNumbersKey), false).toBool();
+    options.hideManufacturers = settings.value(QLatin1StringView(kHideManufacturersKey), false).toBool();
+    options.hideLengths = settings.value(QLatin1StringView(kHideLengthsKey), false).toBool();
+    options.notice = settings.value(QLatin1StringView(kNoticeKey), false).toBool();
+    options.noticeText = settings.value(QLatin1StringView(kNoticeTextKey)).toString();
+    if (options.noticeText.trimmed().isEmpty())
+        options.noticeText = defaultNoticeText();
     // Settings left with no sheet at all (edited by hand): the full package rather than nothing.
     if (!options.anySheet()) {
         const PdfExportOptions defaults;

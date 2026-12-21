@@ -644,6 +644,26 @@ private slots:
         QCOMPARE(loaded->notes[1].canvas, NoteCanvas::Schematic);
     }
 
+    void copyrightOwnerRoundTrip()
+    {
+        // Phase 9 D: written only when set (files without it are as before), read back.
+        Harness h = sampleHarness();
+        QVERIFY(!QJsonDocument::fromJson(io::serializeHarness(h).at(u"harness.json"_s)).object()
+                     .contains(u"copyrightOwner"_s));
+        h.info.copyrightOwner = u"Shop A"_s;
+        const io::ZipEntries entries = io::serializeHarness(h);
+        QCOMPARE(QJsonDocument::fromJson(entries.at(u"harness.json"_s)).object()[u"copyrightOwner"].toString(),
+                 u"Shop A"_s);
+        const auto loaded = io::deserializeHarness(entries, nullptr);
+        QVERIFY(loaded);
+        QCOMPARE(loaded->info.copyrightOwner, u"Shop A"_s);
+        QVERIFY(loaded->extra.isEmpty() || !loaded->extra.contains(u"copyrightOwner"_s));
+        Harness cleared = *loaded;
+        cleared.info.copyrightOwner.clear();
+        QVERIFY(!QJsonDocument::fromJson(io::serializeHarness(cleared).at(u"harness.json"_s)).object()
+                     .contains(u"copyrightOwner"_s));
+    }
+
     // #12: a layout note can be a flag note: "flag": true, written only when set, and only on
     // layout notes (a schematic note never is one).
     void flagNotesRoundTrip()

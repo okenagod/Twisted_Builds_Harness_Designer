@@ -38,6 +38,7 @@ private:
     QCheckBox *m_rememberColumnWidths;
     QLineEdit *m_logo;
     QPlainTextEdit *m_titleBlockText;
+    QLineEdit *m_companyName = nullptr;
     LibraryFoldersBox *m_libraries;
     bool m_librariesChanged = false;
 

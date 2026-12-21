@@ -301,8 +301,9 @@ void LayoutScene::refreshCaptions()
             item->setNode(node, tr("Cut"));
             const auto factory = calc::nearestFactoryConnector(h, graph, item->id());
             const Connector *c = factory ? m_model->find<Connector>(factory->connectorId) : nullptr;
-            item->setSubLabel(c ? tr("%1 from %2").arg(formatLengthWords(factory->distanceMm, h.info.units), c->label)
-                                : QString());
+            item->setSubLabel(c && m_showLengths
+                                  ? tr("%1 from %2").arg(formatLengthWords(factory->distanceMm, h.info.units), c->label)
+                                  : QString());
             continue;
         }
         // Splices side by side at one point show together, e.g. "S1, S2".
@@ -313,7 +314,7 @@ void LayoutScene::refreshCaptions()
         // A splice partway along a run shows where it goes, the way a builder finds it: its
         // distance from the connector at an end of the run (else from the nearer end). The
         // segment captions beside it only show the pieces.
-        if (const auto at = calc::splicePositionInRun(h, item->id())) {
+        if (const auto at = m_showLengths ? calc::splicePositionInRun(h, item->id()) : std::nullopt) {
             const LayoutNode *from = m_model->find<LayoutNode>(at->fromNodeId);
             const QString name = !from || from->refId.isEmpty() ? tr("the branch point")
                                                                 : labels.value(from->refId);
@@ -338,8 +339,10 @@ void LayoutScene::refreshCaptions()
         const LayoutSegment &s = item->segment();
         const auto wires = usage.value(s.id); // in model order: stripes line up across segments
         QString lengthText = s.lengthMm > 0 ? formatLength(s.lengthMm, h.info.units) : tr("no length");
+        if (!m_showLengths)
+            lengthText.clear();
         if (const Sleeving *sleeving = library.sleeving(s.sleevingId))
-            lengthText += QStringLiteral(" \u00b7 ") + sleeving->sizeLabel;
+            lengthText += (lengthText.isEmpty() ? QString() : QStringLiteral(" \u00b7 ")) + sleeving->sizeLabel;
         QStringList details;
         if (!s.label.isEmpty())
             details << s.label;
@@ -439,6 +442,12 @@ void LayoutScene::setShowFactoryHarness(bool on)
 {
     m_showFactory = on;
     applyHighlight();
+}
+
+void LayoutScene::setLengthsShown(bool on)
+{
+    m_showLengths = on;
+    refreshCaptions();
 }
 
 void LayoutScene::setShowBundleDiameters(bool on)
