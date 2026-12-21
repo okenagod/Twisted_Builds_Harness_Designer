@@ -21,3 +21,6 @@ Current state, checked 2026-12-21:
 Open question for Dale:
 - The portable zip keeps preferences, the personal library and autosave files in the user's app-data folder on each computer, not on the USB stick.
 - Should there be a true "run from the stick" mode, where settings and the library live beside the program on the USB drive?
+
+## R2. No built-in company identity (hard requirement)
+The program is open source and used by many businesses. Nothing it prints or saves may name Twisted Builds, or any company, unless the user typed it in. Company name, logo, title-block text and copyright owner all come from Preferences or the harness file, and are empty by default. Copyright notices use the design's owner (the harness's *Copyright owner*, else the Preferences company name). With neither set, no © line is printed. (Credits in About/README for the project itself are fine.)
