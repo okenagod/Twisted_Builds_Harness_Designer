@@ -1,5 +1,71 @@
 # Changelog
 
+## 0.1.3
+
+### Printing and PDF export
+- **The harness description prints** ([#9](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/9)):
+  one line in every sheet's title block, and in full in a *Notes* box beside the title block on
+  the layout sheet.
+- **Choose what goes in the build package** ([#12](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/12)).
+  Before exporting or printing you pick the page size and what to include; the choices are
+  remembered. Untouched, the package prints exactly as before.
+  - **Description:** the description in the title blocks and the Notes box, or leave it off.
+  - **Flag notes:** right-click a layout note > *Flag Note* to show it as a numbered square
+    where it sits; the printed layout lists the text by number in the Notes box.
+  - **Bill of materials:** sheets after the pinouts with the parts, wire, cables, sleeving and
+    other items, the same as the BOM tab and its CSV, so a supplier gets everything in one file.
+- **Your logo and company text on every sheet.** *Edit > Preferences > Printing* takes a logo
+  (PNG or JPEG) and up to 3 lines of text (name, address, "Proprietary...") for the top of
+  each title block.
+- BOM lengths now use the same number of decimals throughout a column (52.50, not 52.5).
+
+### Splices and eyelets
+- **Connection points** ([#11](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/11)):
+  a splice, flying lead or eyelet has numbered points, like connector pins. Properties lists
+  each point with its circuit, where its wire goes and, when that is on another sheet, the
+  sheet's name. The schematic tooltip shows the circuits landed there.
+
+### Parts library
+- **Parts that fit several contact sizes** ([#5](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/5)):
+  a terminal, seal or plug can list more than one size (e.g. `12, 16`) and is offered for every
+  cavity of those sizes.
+- **Wedgelocks, TPAs, CPAs and other accessories** ([#8](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/8)):
+  a housing lists the parts every connector of it needs (e.g. `Wedgelock: W2S; TPA: 1234-567 x2`),
+  and the BOM counts them for each connector. Deutsch DT, DTM and DTP housings come with their
+  wedgelocks. Like all seed data these are **approximate until checked** against Deutsch's
+  catalog; existing libraries get them once.
+- **Shared parts libraries** ([#7](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/7)).
+  *Edit > Preferences > Parts Libraries* lists folders that each hold a `library.json`: a
+  shared or network drive, a USB stick, or a git repository the team pulls. All of them are
+  used together; *Save my edits to* picks the one *Edit > Parts Library* changes (yours by
+  default). The others are read-only: their parts are on the new *Other Libraries* tab, where
+  *Copy to* brings one over to change it. *File > Reload Parts Libraries* reads them again after
+  a teammate's change. Harness files keep a copy of the parts they use, so they still open
+  without the shared folder.
+- *Edit > Preferences* is now in tabs (General, Printing, Parts Libraries) so it fits small
+  laptop screens.
+
+### Assemblies
+- **Save a group of connectors and reuse it** ([#13](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/13)).
+  Select an ECU and its plugs on the schematic and use *Edit > Save Selection as Assembly...*
+  (or right-click). The connectors, splices and free ends, their pins and circuit text, the
+  wires between them and the parts they use are saved beside your library, or beside the shared
+  library your edits go to, so a team shares them too. *Place > Insert Assembly...* puts a copy
+  on the current sheet (change it freely; the saved one stays as it is), and *Insert from
+  File...* there takes any harness file. A label already in the drawing gets a number
+  (`ECU-2`), and parts you don't have come along with the assembly.
+
+### Works offline
+- The program needs no internet connection for anything: copy it from a USB stick onto a shop
+  computer with no network and every feature works. Shared libraries and assemblies are plain
+  folders; nothing is downloaded, and there are no accounts or update checks.
+
+### Compatibility
+- No schema change: files saved by 0.1.3 open in 0.1.2, which keeps the new information
+  (connection points, flag notes, accessories) when it saves. Older files open as before.
+- The export choices, logo, title block text and library folders are kept in your settings,
+  not in harness files.
+
 ## 0.1.2
 
 ### At the bench: cut list, colors, text size, a second screen

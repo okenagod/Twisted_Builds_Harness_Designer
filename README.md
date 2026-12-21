@@ -11,8 +11,25 @@ lengths, bundle diameters and a bill of materials.
 **Privacy:** this application makes no network connections. No cloud, no accounts, no telemetry,
 no update checks. Your designs never leave your computer.
 
-Status: v0.1.2 released. See [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) for scope and
+Status: v0.1.3 released. See [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) for scope and
 roadmap, and [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+
+## What's new in 0.1.3
+
+- **Build package options:** pick what the PDF and printout include: the harness
+  description, numbered **flag notes** from the layout, and **bill of materials** sheets.
+  Your **logo and company text** go on every title block (*Edit > Preferences > Printing*).
+- **Connection points** on splices, flying leads and eyelets, numbered like connector pins.
+- **Parts library:** parts that fit several contact sizes, and housing **accessories**
+  (wedgelocks, TPA, CPA) counted in the BOM, with Deutsch wedgelocks included (approximate).
+- **Shared parts libraries:** add library folders on a shared drive, USB stick or git
+  checkout in *Edit > Preferences > Parts Libraries*; *File > Reload Parts Libraries*.
+- **Assemblies:** save a group of connectors (an ECU and its plugs) and insert copies of it in
+  other drawings (*Edit > Save Selection as Assembly...*, *Place > Insert Assembly...*).
+- **Works fully offline**, including from a USB stick on a computer with no network.
+
+Full list: [CHANGELOG.md](CHANGELOG.md). Files saved by 0.1.3 still open in 0.1.2 (no schema
+change).
 
 ## What's new in 0.1.2
 
