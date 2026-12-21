@@ -90,6 +90,10 @@ private:
     // loadLibraries()) and uses them merged. Warnings about skipped folders are shown, after
     // the window is up when `deferWarnings` (at startup).
     void reloadLibraries(bool deferWarnings = false);
+    // #13: asks for a name and saves the schematic selection as an assembly in the library
+    // under Preferences > Save my edits to; inserts one from any library or a .tbh file.
+    void saveSelectionAsAssembly();
+    void insertAssembly();
     void showHelp(HelpDialog::Page page);
     // Offers unsaved work from sessions that ended unexpectedly. `quietIfNone` skips the
     // "nothing to recover" message (used at startup).

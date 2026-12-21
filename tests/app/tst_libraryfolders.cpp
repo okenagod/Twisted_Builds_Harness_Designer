@@ -7,6 +7,9 @@
 #include "LibraryStore.h"
 #include "io/HarnessJson.h"
 #include "model/HarnessModel.h"
+#include "SelectionModel.h"
+#include "io/TbhFile.h"
+#include "ui/AssemblyDialogs.h"
 #include "ui/LibraryDialog.h"
 #include "ui/LibraryFoldersBox.h"
 #include "ui/MainWindow.h"
@@ -370,6 +373,140 @@ private slots:
         // Saving again under a name replaces the file.
         QVERIFY(libraryStore::saveAssembly(team, assembly(u"Dash"_s, u"New dash"_s, 4), nullptr));
         QCOMPARE(libraryStore::listAssemblies()[0].description, u"New dash"_s);
+        QDir(libraryStore::assemblyFolder(QString())).removeRecursively();
+    }
+
+    // #13 step 3, through the menus: Save Selection as Assembly (name, description, the
+    // parts used embedded, replace asked), Insert Assembly (from the list and from any
+    // .tbh file): copies with numbered labels, one undo step each, selected.
+    void assembliesThroughTheMenus()
+    {
+        QTemporaryDir dir;
+        QDir(libraryStore::assemblyFolder(QString())).removeRecursively();
+        Library mine;
+        ConnectorPart dt;
+        dt.partNumber = u"DT06-2S"_s;
+        dt.cavityLabels = {u"1"_s, u"2"_s};
+        mine.connectorParts = {dt};
+        QVERIFY(libraryStore::saveUserLibrary(mine, nullptr));
+        Harness drawing;
+        drawing.info.name = u"Engine"_s;
+        auto connector = [](const QString &id, const QString &label) {
+            Connector c;
+            c.id = id;
+            c.label = label;
+            c.partNumber = u"DT06-2S"_s;
+            for (int i = 1; i <= 2; ++i) {
+                Pin pin;
+                pin.id = id + u"-%1"_s.arg(i);
+                pin.label = QString::number(i);
+                c.pins.push_back(pin);
+            }
+            return c;
+        };
+        drawing.connectors = {connector(u"a"_s, u"ECU A"_s), connector(u"b"_s, u"ECU B"_s), connector(u"x"_s, u"X1"_s)};
+        Wire w;
+        w.id = u"w1"_s;
+        w.circuitId = u"C001"_s;
+        w.endA = PinRef{u"a"_s, u"a-1"_s};
+        w.endB = PinRef{u"b"_s, u"b-1"_s};
+        drawing.wires = {w};
+        drawing.schematic.placements[u"a"_s] = SchematicPlacement{QPointF(0, 0), false, 0, {}};
+        drawing.schematic.placements[u"b"_s] = SchematicPlacement{QPointF(300, 0), false, 0, {}};
+        drawing.schematic.placements[u"x"_s] = SchematicPlacement{QPointF(0, 300), false, 0, {}};
+        const QString drawingPath = dir.filePath(u"engine.tbh"_s);
+        QVERIFY(io::writeTbhFile(drawingPath, drawing, nullptr));
+
+        Theme theme;
+        MainWindow window(&theme);
+        window.resize(1200, 800);
+        window.show();
+        QVERIFY(window.openFile(drawingPath));
+        auto *document = window.findChild<Document *>();
+        auto *selection = window.findChild<SelectionModel *>();
+        QVERIFY(document && selection);
+        const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR");
+
+        // Nothing selected: no dialog, nothing saved.
+        actionNamed(&window, u"Save Selection as Asse&mbly..."_s)->trigger();
+        QVERIFY(!QDir(libraryStore::assemblyFolder(QString())).exists());
+
+        Selection pick;
+        pick.connectors = {u"a"_s, u"b"_s};
+        selection->setSelection(pick);
+        // Answers whatever modal comes up: the name dialog, then (2nd save) the replace question.
+        int questions = 0;
+        QTimer driver;
+        driver.setInterval(10);
+        connect(&driver, &QTimer::timeout, [&] {
+            QWidget *modal = QApplication::activeModalWidget();
+            if (auto *save = qobject_cast<SaveAssemblyDialog *>(modal)) {
+                save->findChild<QLineEdit *>()->setText(u"ECU pair"_s);
+                save->findChild<QPlainTextEdit *>()->setPlainText(u"Two plugs"_s);
+                if (!out.isEmpty())
+                    save->grab().save(out + u"/save-assembly.png"_s);
+                save->accept();
+            } else if (auto *box = qobject_cast<QMessageBox *>(modal)) {
+                ++questions;
+                box->button(QMessageBox::Yes)->click();
+            }
+        });
+        driver.start();
+        actionNamed(&window, u"Save Selection as Asse&mbly..."_s)->trigger();
+        const QString saved = libraryStore::assemblyPath(QString(), u"ECU pair"_s);
+        QVERIFY(QFile::exists(saved));
+        auto assembly = io::readTbhFile(saved, nullptr);
+        QVERIFY(assembly);
+        QCOMPARE(assembly->info.name, u"ECU pair"_s);
+        QCOMPARE(assembly->info.description, u"Two plugs"_s);
+        QCOMPARE(assemblyContents(*assembly), (AssemblyContents{2, 4, 0, 1}));
+        QVERIFY(assembly->library.connectorPart(u"DT06-2S"_s)); // the part goes along
+        QCOMPARE(questions, 0);
+        actionNamed(&window, u"Save Selection as Asse&mbly..."_s)->trigger(); // same name again
+        QCOMPARE(questions, 1);
+        driver.stop();
+
+        // Insert it from the list: a copy, numbered labels, one undo step, selected.
+        const int undoBefore = document->undoStack()->count();
+        QTimer::singleShot(0, [out] {
+            auto *dialog = qobject_cast<InsertAssemblyDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            auto *table = dialog->findChild<QTableWidget *>();
+            QCOMPARE(table->rowCount(), 1);
+            QCOMPARE(table->item(0, 0)->text(), u"ECU pair"_s);
+            QCOMPARE(table->item(0, 2)->text(), u"2 connectors, 4 pins, 1 wire"_s);
+            if (!out.isEmpty()) {
+                table->selectRow(0);
+                dialog->grab().save(out + u"/insert-assembly.png"_s);
+            }
+            dialog->chooseRow(0);
+        });
+        actionNamed(&window, u"&Insert Assembly..."_s)->trigger();
+        const Harness &h = document->model()->harness();
+        QStringList labels;
+        for (const Connector &c : h.connectors)
+            labels << c.label;
+        QCOMPARE(labels, (QStringList{u"ECU A"_s, u"ECU B"_s, u"X1"_s, u"ECU A-2"_s, u"ECU B-2"_s}));
+        QCOMPARE(h.wires.size(), size_t(2));
+        QCOMPARE(document->undoStack()->count(), undoBefore + 1);
+        QCOMPARE(selection->selection().connectors, (QSet<QString>{h.connectors[3].id, h.connectors[4].id}));
+        if (!out.isEmpty()) {
+            QTest::qWait(30);
+            window.grab().save(out + u"/assembly-inserted.png"_s);
+        }
+
+        // Insert from File...: any harness file, here the drawing itself (all 3 connectors).
+        QTimer::singleShot(0, [drawingPath] {
+            auto *dialog = qobject_cast<InsertAssemblyDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            dialog->chooseFile(drawingPath);
+        });
+        actionNamed(&window, u"&Insert Assembly..."_s)->trigger();
+        QCOMPARE(document->model()->harness().connectors.size(), size_t(8));
+        QCOMPARE(document->model()->harness().connectors[7].label, u"X1-2"_s);
+        document->undoStack()->undo();
+        document->undoStack()->undo();
+        QCOMPARE(document->model()->harness().connectors.size(), size_t(3));
         QDir(libraryStore::assemblyFolder(QString())).removeRecursively();
     }
 

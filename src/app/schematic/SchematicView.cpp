@@ -7,6 +7,7 @@
 #include "calc/Highlight.h"
 #include "calc/WireLength.h"
 #include "commands/EditOps.h"
+#include "model/Library.h"
 #include "commands/EntityCommands.h"
 #include "commands/UndoBatch.h"
 #include "io/HarnessJson.h"
@@ -1226,11 +1227,9 @@ void SchematicView::selectAll()
     }
 }
 
-QByteArray SchematicView::selectionFragment() const
+Harness SchematicView::selectionHarness() const
 {
     const Selection &s = m_selection->selection();
-    if (s.connectors.isEmpty() && s.splices.isEmpty() && s.freeEnds.isEmpty())
-        return {};
     const Harness &h = m_document->model()->harness();
     Harness fragment = extractFragment(h, s.connectors, s.splices, s.freeEnds);
     // Positions as on this sheet, which is where they were copied from.
@@ -1254,7 +1253,49 @@ QByteArray SchematicView::selectionFragment() const
             fragment.schematic.placements[Schematic::wireSheetKey(w.id)] = marker;
         }
     }
-    return io::writeZip(io::serializeHarness(fragment), nullptr).value_or(QByteArray());
+    return fragment;
+}
+
+QByteArray SchematicView::selectionFragment() const
+{
+    const Selection &s = m_selection->selection();
+    if (s.connectors.isEmpty() && s.splices.isEmpty() && s.freeEnds.isEmpty())
+        return {};
+    return io::writeZip(io::serializeHarness(selectionHarness()), nullptr).value_or(QByteArray());
+}
+
+std::optional<Harness> SchematicView::selectionAssembly(const QString &name, const QString &description) const
+{
+    const Selection &s = m_selection->selection();
+    if (s.connectors.isEmpty() && s.splices.isEmpty() && s.freeEnds.isEmpty())
+        return std::nullopt;
+    Harness assembly = selectionHarness();
+    assembly.info = HarnessInfo{};
+    assembly.info.name = name.trimmed();
+    assembly.info.description = description.trimmed();
+    assembly.info.units = m_document->model()->harness().info.units;
+    // The parts it uses go along, so it can be inserted where they are not in the library.
+    assembly.library = usedLibraryEntries(assembly, m_document->model()->library());
+    return assembly;
+}
+
+void SchematicView::insertAssembly(Harness assembly)
+{
+    QSet<QString> newIds;
+    const QPointF center = mapToScene(viewport()->rect().center());
+    m_document->undoStack()->push(
+        tbh::app::insertAssembly(m_document->model(), std::move(assembly), center, &newIds, m_scene->currentSheet())
+            .release());
+    Selection selection;
+    for (const QString &id : std::as_const(newIds)) {
+        if (m_document->model()->find<Connector>(id))
+            selection.connectors.insert(id);
+        else if (m_document->model()->find<Splice>(id))
+            selection.splices.insert(id);
+        else
+            selection.freeEnds.insert(id);
+    }
+    m_selection->setSelection(selection);
 }
 
 void SchematicView::copySelection()
@@ -1556,6 +1597,10 @@ void SchematicView::contextMenuEvent(QContextMenuEvent *event)
     if (!s.connectors.isEmpty() || !s.splices.isEmpty() || !s.freeEnds.isEmpty() || !s.notes.isEmpty()) {
         addMoveToSheetActions(menu.addMenu(tr("Move to Sheet")));
     }
+    if (!s.connectors.isEmpty() || !s.splices.isEmpty() || !s.freeEnds.isEmpty())
+        menu.addAction(tr("Save as Assembly..."), this, [this] {
+            QTimer::singleShot(0, this, [this] { emit saveAsAssemblyRequested(); });
+        });
     if (!s.connectors.isEmpty() || !s.splices.isEmpty() || !s.freeEnds.isEmpty() || !s.wires.isEmpty())
         addShowOnSheetActions(menu.addMenu(tr("Also Show on Sheet")));
     addExistingItemActions(menu.addMenu(tr("Add Existing Item to This Sheet")));

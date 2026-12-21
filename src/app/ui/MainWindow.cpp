@@ -14,6 +14,8 @@
 #include "schematic/SchematicScene.h"
 #include "ui/ExportOptionsDialog.h"
 #include "ui/HelpDialog.h"
+#include "io/TbhFile.h"
+#include "ui/AssemblyDialogs.h"
 #include "ui/LibraryDialog.h"
 #include "model/Queries.h"
 #include "layout/LayoutView.h"
@@ -740,6 +742,10 @@ void MainWindow::createMenus()
     canvasAction(edit, tr("&Paste"), QKeySequence::Paste, [view] { view->paste(); }, {});
     canvasAction(edit, tr("D&uplicate"), QKeySequence(Qt::CTRL | Qt::Key_D), [view] { view->duplicateSelection(); },
                  {});
+    QAction *saveAssembly = edit->addAction(tr("Save Selection as Asse&mbly..."), this,
+                                            &MainWindow::saveSelectionAsAssembly);
+    saveAssembly->setStatusTip(tr("Save the selected connectors and the wires between them to insert in other drawings"));
+    connect(view, &SchematicView::saveAsAssemblyRequested, this, &MainWindow::saveSelectionAsAssembly);
     QAction *del = canvasAction(edit, tr("&Delete"), QKeySequence::Delete, [view] { view->deleteSelection(); },
                                 [layout] { layout->deleteSelection(); });
     del->setShortcuts({QKeySequence::Delete, QKeySequence(Qt::Key_Backspace)});
@@ -829,6 +835,8 @@ void MainWindow::createMenus()
                                      [view] { view->addOutline(); });
     place->addActions({addConnector, addSplice, addFlyingLead, addEyelet, addGround, addSchematicNote, addOutline,
                        selectTool, wireTool});
+    QAction *insertAssemblyAction = place->addAction(tr("&Insert Assembly..."), this, &MainWindow::insertAssembly);
+    insertAssemblyAction->setStatusTip(tr("Insert a copy of a saved assembly, or of another harness file, on this sheet"));
     QMenu *existing = place->addMenu(tr("Add E&xisting Item to Sheet"));
     existing->setToolTip(tr("Show a connector, splice or free end from another sheet on this one: the same item, not a copy"));
     connect(existing, &QMenu::aboutToShow, view, [view, existing] {
@@ -1088,6 +1096,61 @@ void MainWindow::editLibrary()
         return;
     }
     reloadLibraries();
+}
+
+void MainWindow::saveSelectionAsAssembly()
+{
+    if (!m_schematic->selectionAssembly(QString(), QString())) {
+        statusBar()->showMessage(tr("Select connectors, splices or free ends on the schematic to save as an assembly."),
+                                 5000);
+        return;
+    }
+    const QString folder = m_libraries.writableFolder;
+    const QString libraryName = folder.isEmpty() ? tr("your library") : QDir::toNativeSeparators(folder);
+    SaveAssemblyDialog dialog(libraryName, this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    const std::optional<Harness> assembly = m_schematic->selectionAssembly(dialog.name(), dialog.description());
+    if (!assembly)
+        return;
+    const QString path = libraryStore::assemblyPath(folder, dialog.name());
+    if (QFileInfo::exists(path)
+        && QMessageBox::question(this, tr("Save as Assembly"),
+                                 tr("%1 already has an assembly called \"%2\". Replace it?").arg(libraryName, dialog.name()))
+               != QMessageBox::Yes)
+        return;
+    QString error;
+    if (!libraryStore::saveAssembly(folder, *assembly, &error)) {
+        QMessageBox::warning(this, tr("Save as Assembly"), error);
+        return;
+    }
+    statusBar()->showMessage(tr("Saved assembly \"%1\" in %2").arg(dialog.name(), libraryName), 5000);
+}
+
+void MainWindow::insertAssembly()
+{
+    QStringList warnings;
+    InsertAssemblyDialog dialog(libraryStore::listAssemblies(&warnings), this);
+    if (!warnings.isEmpty())
+        statusBar()->showMessage(warnings.join(u' '), 8000);
+    if (dialog.exec() != QDialog::Accepted || dialog.path().isEmpty())
+        return;
+    QString error;
+    std::optional<Harness> assembly = io::readTbhFile(dialog.path(), &error);
+    if (!assembly) {
+        QMessageBox::warning(this, tr("Insert Assembly"), error);
+        return;
+    }
+    if (assembly->connectors.empty() && assembly->splices.empty() && assembly->freeEnds.empty()) {
+        QMessageBox::information(this, tr("Insert Assembly"),
+                                 tr("%1 has no connectors, splices or free ends to insert.")
+                                     .arg(QDir::toNativeSeparators(dialog.path())));
+        return;
+    }
+    if (assembly->info.name.trimmed().isEmpty())
+        assembly->info.name = QFileInfo(dialog.path()).completeBaseName();
+    showEditor(m_schematic);
+    m_schematic->insertAssembly(std::move(*assembly));
 }
 
 void MainWindow::reloadLibraries(bool deferWarnings)

@@ -61,6 +61,13 @@ public:
     void copySelection();
     void paste();
     void duplicateSelection();
+    // #13: the selected connectors, splices and free ends with the wires between them as an
+    // assembly called `name` (with the parts they use embedded), or nullopt when nothing
+    // that can go in one is selected.
+    std::optional<Harness> selectionAssembly(const QString &name, const QString &description) const;
+    // Inserts `assembly` as a copy (insertAssembly()) in the middle of the view on this
+    // sheet, as one undo step, and selects it.
+    void insertAssembly(Harness assembly);
     void selectAll();
     // Qt::AlignLeft/Right/Top/Bottom/HCenter/VCenter.
     void align(Qt::Alignment alignment);
@@ -122,6 +129,8 @@ public:
 
 signals:
     void statusMessage(const QString &message);
+    // The schematic's right-click "Save as Assembly..." (the main window asks for a name).
+    void saveAsAssemblyRequested();
 
 protected:
     void mousePressEvent(QMouseEvent *event) override;
@@ -185,6 +194,8 @@ private:
     QPointF viewCenterSnapped() const;
     QPointF unoccupiedPosition(QPointF position) const;
     QByteArray selectionFragment() const;
+    // The selection as a fragment (see extractFragment()), positioned as on this sheet.
+    Harness selectionHarness() const;
     void pasteFragmentBytes(const QByteArray &bytes, QPointF offset);
     std::vector<PlacedItem *> selectedPlacedItems() const;
 

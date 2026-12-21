@@ -44,6 +44,7 @@ add_library(tbh_app_lib STATIC
     ui/properties/PanelWidgets.h ui/properties/PanelWidgets.cpp
     ui/properties/PropertiesPanel.h ui/properties/PropertiesPanel.cpp
     ui/properties/WirePanel.h ui/properties/WirePanel.cpp
+    ui/AssemblyDialogs.h ui/AssemblyDialogs.cpp
     ui/LibraryFoldersBox.h ui/LibraryFoldersBox.cpp
     ui/PreferencesDialog.h ui/PreferencesDialog.cpp
     ui/theme/Theme.h ui/theme/Theme.cpp
