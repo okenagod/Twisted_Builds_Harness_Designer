@@ -8,6 +8,10 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QFileDialog>
+#include <QHBoxLayout>
+#include <QPlainTextEdit>
+#include <QPushButton>
 #include <QFormLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -30,6 +34,8 @@ PreferencesDialog::PreferencesDialog(QWidget *parent)
     , m_bomTextSize(new QComboBox(this))
     , m_bomWindowTextSize(new QComboBox(this))
     , m_rememberColumnWidths(new QCheckBox(tr("Remember table column &widths I drag"), this))
+    , m_logo(new QLineEdit(this))
+    , m_titleBlockText(new QPlainTextEdit(this))
 {
     setWindowTitle(tr("Preferences"));
     fillUnitsCombo(m_defaultUnits);
@@ -99,6 +105,37 @@ PreferencesDialog::PreferencesDialog(QWidget *parent)
                                           "header to reorder columns; right-click it to hide, show or "
                                           "reset them."));
     form->addRow(m_rememberColumnWidths);
+
+    // Printing: company logo and boilerplate in the title block of every printed sheet.
+    m_logo->setText(preferences::titleBlockLogoPath());
+    m_logo->setPlaceholderText(tr("No logo"));
+    m_logo->setAccessibleName(tr("Title block logo file"));
+    m_logo->setToolTip(tr("A PNG or JPEG image printed at the left of a row at the top of every sheet's title "
+                          "block, scaled to fit 0.5 in tall."));
+    auto *browse = new QPushButton(tr("&Browse..."), this);
+    connect(browse, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getOpenFileName(this, tr("Title Block Logo"), m_logo->text(),
+                                                          tr("Images (*.png *.jpg *.jpeg)"));
+        if (!path.isEmpty())
+            m_logo->setText(path);
+    });
+    auto *clear = new QPushButton(tr("Clea&r"), this);
+    connect(clear, &QPushButton::clicked, m_logo, &QLineEdit::clear);
+    auto *logoRow = new QHBoxLayout;
+    logoRow->addWidget(m_logo, 1);
+    logoRow->addWidget(browse);
+    logoRow->addWidget(clear);
+    auto *logoLabel = new QLabel(tr("Title block l&ogo:"), this);
+    logoLabel->setBuddy(m_logo); // a row holding a layout gets no buddy of its own
+    form->addRow(logoLabel, logoRow);
+    m_titleBlockText->setPlainText(preferences::titleBlockText());
+    m_titleBlockText->setAccessibleName(tr("Title block text"));
+    m_titleBlockText->setPlaceholderText(tr("e.g. company name, address, \"Proprietary\" (up to 3 lines)"));
+    m_titleBlockText->setToolTip(tr("Printed beside the logo at the top of every sheet's title block. The first 3 "
+                                    "lines are used."));
+    m_titleBlockText->setTabChangesFocus(true);
+    m_titleBlockText->setFixedHeight(QFontMetrics(m_titleBlockText->font()).lineSpacing() * 3 + 12);
+    form->addRow(tr("Title block te&xt:"), m_titleBlockText);
     auto *hint = new QLabel(tr("Each harness file keeps its own units; change them in the "
                                "harness properties."),
                             this);
@@ -129,6 +166,8 @@ void PreferencesDialog::accept()
     preferences::setBomTextSize(comboTextSize(m_bomTextSize));
     preferences::setBomWindowTextSize(comboTextSize(m_bomWindowTextSize));
     preferences::setRememberColumnWidths(m_rememberColumnWidths->isChecked());
+    preferences::setTitleBlockLogoPath(m_logo->text());
+    preferences::setTitleBlockText(m_titleBlockText->toPlainText());
     QStringList defaults;
     for (const QString &text : m_suggestionDefaults->text().split(u','))
         if (!text.trimmed().isEmpty())

@@ -6,7 +6,9 @@
 #include "print/PdfExport.h"
 #include "bom/Bom.h"
 #include "bom/BomCsv.h"
+#include "Preferences.h"
 #include "ui/ExportOptionsDialog.h"
+#include "ui/PreferencesDialog.h"
 
 #include <QFile>
 #include <QPrinter>
@@ -16,6 +18,9 @@
 #include <QComboBox>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QLineEdit>
+#include <QPainter>
+#include <QPlainTextEdit>
 #include <QTest>
 
 #include <algorithm>
@@ -594,6 +599,103 @@ private slots:
             shown.show();
             QTest::qWait(30);
             shown.grab().save(out + u"/export-options.png"_s);
+        }
+        QSettings().clear();
+    }
+
+    // #12 step 4: the company logo and text from Preferences print in a row at the top of
+    // every sheet's title block: the logo scaled into it keeping its shape, up to 3 lines of
+    // text beside it. Nothing set: no row (the defaults test checks the sheets are unchanged).
+    void titleBlockLogoAndText()
+    {
+        QSettings().clear();
+        HarnessModel model;
+        model.reset(bomSample());
+        PdfExportOptions plain;
+        RecordingPrinter before;
+        QCOMPARE(paintSheets(model, before, PrintContent::BuildPackage, plain, nullptr), 4);
+        QVERIFY(before.images().front().empty());
+
+        QImage logo(200, 100, QImage::Format_RGB32); // 2:1
+        logo.fill(Qt::red);
+        PdfExportOptions options;
+        options.logo = logo;
+        options.companyText = u"Twisted Builds LLC\n\n123 Main St\nProprietary\nA fourth line"_s;
+        RecordingPrinter printer;
+        QCOMPARE(paintSheets(model, printer, PrintContent::BuildPackage, options, nullptr), 4);
+        auto captionY = [](const std::vector<PrintedText> &page) {
+            for (const PrintedText &t : page)
+                if (t.text == u"Harness"_s)
+                    return t.position.y();
+            return -1.0;
+        };
+        for (size_t p = 0; p < 4; ++p) {
+            const QStringList text = printer.pageText(p).split(u'\n');
+            // The first 3 non-empty lines, not the fourth.
+            QVERIFY(text.contains(u"Twisted Builds LLC"_s) && text.contains(u"123 Main St"_s)
+                    && text.contains(u"Proprietary"_s));
+            QVERIFY(!text.contains(u"A fourth line"_s));
+            // The block grows up by the row: the fields below it stay where they were.
+            QVERIFY(std::abs(captionY(before.pages()[p]) - captionY(printer.pages()[p])) < 1);
+            // The logo: one image per sheet, 2:1, fitted to the row (30 pt inside its padding),
+            // left of the text, above the "Harness" caption.
+            QCOMPARE(printer.images()[p].size(), size_t(1));
+            const QRectF image = printer.images()[p].front();
+            QVERIFY2(std::abs(image.height() - pt(30)) < 1, qPrintable(QString::number(image.height())));
+            QVERIFY(std::abs(image.width() - 2 * image.height()) < 1);
+            QVERIFY(image.bottom() < captionY(printer.pages()[p]));
+            for (const PrintedText &t : printer.pages()[p])
+                if (t.text == u"Twisted Builds LLC"_s)
+                    QVERIFY(t.position.x() > image.right());
+        }
+        // Text only, or a logo only, still gets the row.
+        PdfExportOptions textOnly;
+        textOnly.companyText = u"Twisted Builds LLC"_s;
+        RecordingPrinter t;
+        paintSheets(model, t, PrintContent::CutList, textOnly, nullptr);
+        QVERIFY(t.pageText(0).contains(u"Twisted Builds LLC"_s));
+        QVERIFY(t.images().front().empty());
+
+        // From Preferences: the file is read; a missing file is skipped.
+        QTemporaryDir dir;
+        const QString file = dir.filePath(u"logo.png"_s);
+        QVERIFY(logo.save(file));
+        preferences::setTitleBlockLogoPath(file);
+        preferences::setTitleBlockText(u"Twisted Builds LLC"_s);
+        PdfExportOptions fromPrefs;
+        ExportOptionsDialog::applyTitleBlockPreferences(fromPrefs);
+        QCOMPARE(fromPrefs.logo.size(), QSize(200, 100));
+        QCOMPARE(fromPrefs.companyText, u"Twisted Builds LLC"_s);
+        preferences::setTitleBlockLogoPath(dir.filePath(u"gone.png"_s));
+        ExportOptionsDialog::applyTitleBlockPreferences(fromPrefs);
+        QVERIFY(fromPrefs.logo.isNull());
+
+        // The Preferences dialog edits both.
+        PreferencesDialog prefs;
+        for (QLineEdit *edit : prefs.findChildren<QLineEdit *>())
+            if (edit->accessibleName() == u"Title block logo file"_s)
+                edit->setText(file);
+        auto *text = prefs.findChild<QPlainTextEdit *>();
+        QVERIFY(text);
+        QCOMPARE(text->toPlainText(), u"Twisted Builds LLC"_s);
+        text->setPlainText(u"Other Co\nLine 2"_s);
+        prefs.accept();
+        QCOMPARE(preferences::titleBlockLogoPath(), file);
+        QCOMPARE(preferences::titleBlockText(), u"Other Co\nLine 2"_s);
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            QImage sample(300, 120, QImage::Format_RGB32);
+            sample.fill(QColor(0x20, 0x40, 0x80));
+            QPainter painter(&sample);
+            painter.setPen(Qt::white);
+            painter.setFont(QFont(QString(), 40, QFont::Bold));
+            painter.drawText(sample.rect(), Qt::AlignCenter, u"LOGO"_s);
+            painter.end();
+            PdfExportOptions shown = options;
+            shown.logo = sample;
+            QVERIFY(exportBuildPackage(model, out + u"/title-logo.pdf"_s, shown, nullptr) > 0);
+            prefs.show();
+            QTest::qWait(30);
+            prefs.grab().save(out + u"/preferences-printing.png"_s);
         }
         QSettings().clear();
     }

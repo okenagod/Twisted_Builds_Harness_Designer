@@ -148,9 +148,30 @@ QString titleDescription(const HarnessInfo &info)
     return info.description.simplified();
 }
 
-qreal titleBlockHeight(const HarnessInfo &info)
+// The company row (logo and boilerplate, D12-1/2/3): its height and the most text lines.
+constexpr qreal kTitleCompanyHeight = pt(36);   // 0.5 in
+constexpr qreal kLogoMaxWidth = pt(144);        // 2 in
+constexpr int kCompanyTextLines = 3;
+
+QStringList companyLines(const PdfExportOptions &options)
 {
-    return kTitleNameHeight + (titleDescription(info).isEmpty() ? 3 : 4) * kTitleRowHeight;
+    QStringList lines;
+    for (const QString &line : options.companyText.split(u'\n')) {
+        if (!line.trimmed().isEmpty() && lines.size() < kCompanyTextLines)
+            lines << line.trimmed();
+    }
+    return lines;
+}
+
+bool hasCompanyRow(const PdfExportOptions &options)
+{
+    return !options.logo.isNull() || !companyLines(options).isEmpty();
+}
+
+qreal titleBlockHeight(const HarnessInfo &info, const PdfExportOptions &options)
+{
+    return (hasCompanyRow(options) ? kTitleCompanyHeight : 0) + kTitleNameHeight
+           + (titleDescription(info).isEmpty() ? 3 : 4) * kTitleRowHeight;
 }
 
 qreal titleBlockWidth(const QRectF &frame)
@@ -549,16 +570,49 @@ void drawSheetsSideBySide(QPainter &p, SchematicScene &scene, const QRectF &area
 }
 
 // Bottom-right title block. Returns its rectangle.
-QRectF drawTitleBlock(QPainter &p, const QRectF &frame, const HarnessInfo &info, int sheet, int sheets)
+// The company row: the logo at the left, scaled to fit (keeping its shape), and the
+// boilerplate lines beside it.
+void drawCompanyRow(QPainter &p, const QRectF &row, const PdfExportOptions &options)
+{
+    p.setPen(QPen(kInk, pt(0.5)));
+    p.setBrush(Qt::NoBrush);
+    p.drawRect(row);
+    const QRectF inner = row.adjusted(pt(3), pt(3), -pt(3), -pt(3));
+    qreal textLeft = inner.left();
+    if (!options.logo.isNull()) {
+        const QSizeF fitted = QSizeF(options.logo.size()).scaled(QSizeF(kLogoMaxWidth, inner.height()), Qt::KeepAspectRatio);
+        const QRectF logo(inner.left(), inner.center().y() - fitted.height() / 2, fitted.width(), fitted.height());
+        p.drawImage(logo, options.logo);
+        textLeft = logo.right() + pt(6);
+    }
+    const QStringList lines = companyLines(options);
+    if (lines.isEmpty())
+        return;
+    const QRectF text(textLeft, inner.top(), inner.right() - textLeft, inner.height());
+    p.setFont(font(7));
+    p.setPen(kInk);
+    const QFontMetricsF metrics(p.font(), p.device());
+    QStringList elided;
+    for (const QString &line : lines)
+        elided << metrics.elidedText(line, Qt::ElideRight, text.width());
+    p.drawText(text, Qt::AlignLeft | Qt::AlignVCenter, elided.join(u'\n'));
+}
+
+QRectF drawTitleBlock(QPainter &p, const QRectF &frame, const HarnessInfo &info, const PdfExportOptions &options,
+                      int sheet, int sheets)
 {
     const qreal width = titleBlockWidth(frame);
     const qreal nameHeight = kTitleNameHeight;
     const qreal rowHeight = kTitleRowHeight;
-    const qreal height = titleBlockHeight(info);
-    const QRectF box(frame.right() - width, frame.bottom() - height, width, height);
+    const qreal height = titleBlockHeight(info, options);
+    QRectF box(frame.right() - width, frame.bottom() - height, width, height);
     p.setBrush(Qt::white);
     p.setPen(QPen(kInk, pt(0.8)));
     p.drawRect(box);
+    if (hasCompanyRow(options)) {
+        drawCompanyRow(p, QRectF(box.left(), box.top(), width, kTitleCompanyHeight), options);
+        box.setTop(box.top() + kTitleCompanyHeight);
+    }
 
     auto field = [&](const QRectF &cell, const QString &caption, const QString &value, qreal size, bool bold) {
         p.setPen(QPen(kInk, pt(0.5)));
@@ -736,7 +790,7 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
     // Content sits inside the frame, below the sheet heading and above the title block.
     const qreal inset = pt(10);
     const qreal headingHeight = pt(26);
-    const qreal titleHeight = titleBlockHeight(harness.info);
+    const qreal titleHeight = titleBlockHeight(harness.info, options);
     const QRectF content(frame.left() + inset, frame.top() + inset + headingHeight, frame.width() - 2 * inset,
                          frame.height() - 2 * inset - headingHeight - titleHeight - pt(8));
     // Notes (the description in full) on the layout sheets: in the strip left of the title
@@ -870,7 +924,7 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
         painter.restore();
         if (withNotes)
             drawNotes(painter, notesBox, notes);
-        drawTitleBlock(painter, frame, harness.info, i + 1, count);
+        drawTitleBlock(painter, frame, harness.info, options, i + 1, count);
     }
     painter.end();
     return count;

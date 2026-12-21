@@ -6,6 +6,7 @@
 class QCheckBox;
 class QComboBox;
 class QLineEdit;
+class QPlainTextEdit;
 class QSpinBox;
 
 namespace tbh::app {
@@ -33,6 +34,8 @@ private:
     QComboBox *m_bomTextSize;
     QComboBox *m_bomWindowTextSize;
     QCheckBox *m_rememberColumnWidths;
+    QLineEdit *m_logo;
+    QPlainTextEdit *m_titleBlockText;
 };
 
 } // namespace tbh::app

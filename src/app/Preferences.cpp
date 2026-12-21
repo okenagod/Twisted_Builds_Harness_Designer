@@ -19,6 +19,8 @@ constexpr auto kCircuitSuggestionDefaultsKey = "preferences/circuitSuggestionDef
 constexpr auto kAlwaysShowPanelsKey = "preferences/alwaysShowPanels";
 constexpr auto kCheckPartsKey = "preferences/checkParts";
 constexpr auto kRememberColumnWidthsKey = "preferences/rememberColumnWidths";
+constexpr auto kTitleBlockLogoKey = "preferences/titleBlockLogo";
+constexpr auto kTitleBlockTextKey = "preferences/titleBlockText";
 constexpr auto kWireColorDisplayKey = "preferences/wireColorDisplay";
 constexpr auto kBomTextSizeKey = "preferences/bomTextSize";
 constexpr auto kBomWindowTextSizeKey = "preferences/bomWindowTextSize";
@@ -158,6 +160,26 @@ bool checkParts()
 void setCheckParts(bool on)
 {
     QSettings().setValue(kCheckPartsKey, on);
+}
+
+QString titleBlockLogoPath()
+{
+    return QSettings().value(QLatin1StringView(kTitleBlockLogoKey)).toString();
+}
+
+void setTitleBlockLogoPath(const QString &path)
+{
+    QSettings().setValue(QLatin1StringView(kTitleBlockLogoKey), path.trimmed());
+}
+
+QString titleBlockText()
+{
+    return QSettings().value(QLatin1StringView(kTitleBlockTextKey)).toString();
+}
+
+void setTitleBlockText(const QString &text)
+{
+    QSettings().setValue(QLatin1StringView(kTitleBlockTextKey), text);
 }
 
 bool rememberColumnWidths()

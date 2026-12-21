@@ -28,11 +28,13 @@ public:
     RecordingPrintEngine() : QPaintEngine(QPaintEngine::AllFeatures) {}
 
     std::vector<std::vector<PrintedText>> pages;
+    std::vector<std::vector<QRectF>> images; // where images were drawn, per page (device units)
 
     // QPaintEngine
     bool begin(QPaintDevice *) override
     {
         pages.assign(1, {});
+        images.assign(1, {});
         m_state = QPrinter::Active;
         return true;
     }
@@ -43,6 +45,10 @@ public:
     }
     void updateState(const QPaintEngineState &) override {}
     void drawPixmap(const QRectF &, const QPixmap &, const QRectF &) override {}
+    void drawImage(const QRectF &r, const QImage &, const QRectF &, Qt::ImageConversionFlags) override
+    {
+        images.back().push_back(state->transform().mapRect(r));
+    }
     // The defaults turn shapes into polygons and the two polygon overloads call each other.
     void drawPolygon(const QPointF *, int, PolygonDrawMode) override {}
     void drawPolygon(const QPoint *, int, PolygonDrawMode) override {}
@@ -59,6 +65,7 @@ public:
     bool newPage() override
     {
         pages.emplace_back();
+        images.emplace_back();
         return true;
     }
     bool abort() override { return false; }
@@ -105,6 +112,7 @@ public:
     RecordingPrinter() { setEngines(&m_engine, &m_engine); }
 
     const std::vector<std::vector<PrintedText>> &pages() const { return m_engine.pages; }
+    const std::vector<std::vector<QRectF>> &images() const { return m_engine.images; }
 
     // Every text drawn on page `page`, in drawing order, joined by `separator`.
     QString pageText(size_t page, const QString &separator = QStringLiteral("\n")) const

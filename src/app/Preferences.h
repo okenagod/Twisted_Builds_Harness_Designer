@@ -64,6 +64,15 @@ void setBomWindowTextSize(int points);
 bool rememberColumnWidths();
 void setRememberColumnWidths(bool on);
 
+// Printed in a row at the top of every sheet's title block (build package, cut list, print):
+// a company logo image file (PNG or JPEG; empty = none; a file that cannot be read is
+// skipped) and up to 3 lines of boilerplate text (company name, address, "Proprietary...").
+// Default: empty (no row).
+QString titleBlockLogoPath();
+void setTitleBlockLogoPath(const QString &path);
+QString titleBlockText();
+void setTitleBlockText(const QString &text);
+
 // The quick choices offered first. Default: 12V+, 5V+, GND, Sensor GND, Unused.
 QStringList circuitSuggestionDefaults();
 void setCircuitSuggestionDefaults(const QStringList &texts);

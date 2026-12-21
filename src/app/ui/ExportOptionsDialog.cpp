@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/ExportOptionsDialog.h"
 
+#include "Preferences.h"
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -98,6 +100,13 @@ void ExportOptionsDialog::accept()
 {
     save();
     QDialog::accept();
+}
+
+void ExportOptionsDialog::applyTitleBlockPreferences(PdfExportOptions &options)
+{
+    const QString path = preferences::titleBlockLogoPath();
+    options.logo = path.isEmpty() ? QImage() : QImage(path);
+    options.companyText = preferences::titleBlockText();
 }
 
 void ExportOptionsDialog::applySaved(PdfExportOptions &options)

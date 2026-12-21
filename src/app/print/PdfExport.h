@@ -7,6 +7,7 @@
 
 #include "model/HarnessModel.h"
 
+#include <QImage>
 #include <QPageSize>
 
 class QPagedPaintDevice;
@@ -25,6 +26,10 @@ struct PdfExportOptions
     bool notes = true;
     // Flag notes: their symbols on the layout sheet and their text in the Notes box.
     bool flagNotes = true;
+    // Company logo and boilerplate text (app-wide preferences): printed in a row at the top
+    // of every sheet's title block when either is set. Up to 3 lines of text are used.
+    QImage logo;
+    QString companyText;
     // Bill of materials sheets after the pinouts (the BOM tab's tables except the cut list).
     bool bom = false;
 };

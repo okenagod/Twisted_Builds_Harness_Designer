@@ -33,6 +33,9 @@ public:
 
     // The remembered section choices into `options` (defaults: today's sheets).
     static void applySaved(PdfExportOptions &options);
+    // The title block logo and text from Preferences into `options` (a logo file that cannot
+    // be read is left out).
+    static void applyTitleBlockPreferences(PdfExportOptions &options);
 
 private:
     QComboBox *m_pageSize = nullptr;

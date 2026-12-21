@@ -1159,6 +1159,7 @@ void MainWindow::printSheets(PrintContent content)
     printer.setPageSize(QPageSize(storedPageSize(harness)));
     printer.setPageOrientation(QPageLayout::Landscape);
     PdfExportOptions options;
+    ExportOptionsDialog::applyTitleBlockPreferences(options);
     if (content == PrintContent::BuildPackage) {
         ExportOptionsDialog sections(tr("Print Build Package"), std::nullopt, true, this);
         if (sections.exec() != QDialog::Accepted)
@@ -1206,6 +1207,7 @@ void MainWindow::exportPdf(PrintContent content)
 
     PdfExportOptions options;
     choices.applyTo(options);
+    ExportOptionsDialog::applyTitleBlockPreferences(options);
     options.pageSize = QPageSize(size);
     options.showBundleDiameters = settings.value(QStringLiteral("view/bundleDiameters"), true).toBool();
     options.cutListColumns = m_bom->cutListPrintColumns();
