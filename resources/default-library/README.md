@@ -103,7 +103,9 @@ cross-section (TE: 0460-202-16141 takes "16 – 20 AWG, .5 – 1.5 mm²", while 
 is checked against the metric rating. Taken from TE's product pages and TE product sheets
 (read 2026-12-21; te.com blocks scripted access, so the values come from TE's indexed page
 text and TE-generated sheets hosted by distributors). The AWG ranges were left as they were.
-Still marked approximate: check TE's page for your part before crimping.
+Still marked approximate: check TE's page for your part before crimping. Existing personal
+libraries get these mm² ratings once (seed key `metricRating:<part number>`), only on contacts
+without a metric rating of their own; the copies inside saved drawings are not changed.
 
 | Contacts | AWG (seed) | mm² (TE) | Source |
 |---|---|---|---|

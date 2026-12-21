@@ -81,6 +81,9 @@ QStringList seedEntryKeys(const Library &library)
     for (const PinPart &p : library.pinParts) {
         const char *kind = p.kind == PinPartKind::Seal ? "seal" : p.kind == PinPartKind::Plug ? "plug" : "terminal";
         keys << QLatin1StringView(kind) + u':' + p.partNumber;
+        // TE's mm2 ratings added to contacts users may already have (v0.1.3).
+        if (p.kind == PinPartKind::Terminal && (p.wireMinMm2 || p.wireMaxMm2))
+            keys << u"metricRating:"_s + p.partNumber;
     }
     for (const BootPart &b : library.bootParts)
         keys << u"boot:"_s + b.partNumber;
@@ -126,6 +129,19 @@ Library withNewSeedEntries(const Library &library, const Library &seed)
         for (ConnectorPart &mine : merged.connectorParts) {
             if (mine.partNumber == c.partNumber && mine.accessories.empty())
                 mine.accessories = c.accessories;
+        }
+    }
+    // A seed contact's mm2 rating reaches the user's copy of it once, unless it has its own.
+    for (const PinPart &p : seed.pinParts) {
+        if (p.kind != PinPartKind::Terminal || (!p.wireMinMm2 && !p.wireMaxMm2)
+            || !isNew(u"metricRating:"_s + p.partNumber))
+            continue;
+        for (PinPart &mine : merged.pinParts) {
+            if (mine.kind == PinPartKind::Terminal && mine.partNumber == p.partNumber && !mine.wireMinMm2
+                && !mine.wireMaxMm2) {
+                mine.wireMinMm2 = p.wireMinMm2;
+                mine.wireMaxMm2 = p.wireMaxMm2;
+            }
         }
     }
     if (merged == library || saveUserLibrary(merged, nullptr)) {

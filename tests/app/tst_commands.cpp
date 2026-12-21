@@ -924,6 +924,49 @@ private slots:
         QFile::remove(libraryStore::userLibraryPath());
     }
 
+    // TE's mm2 ratings (Phase 8) reach the user's copy of a seeded contact once, only where it
+    // has no metric rating of its own; a drawing's embedded copy is not touched.
+    void seedMetricRatingsReachExistingContacts()
+    {
+        PinPart socket; // the user's copy from before: 20-16 AWG, no mm2
+        socket.partNumber = u"0462-201-16141"_s;
+        socket.wireMin = Gauge{20, GaugeSystem::Awg};
+        socket.wireMax = Gauge{16, GaugeSystem::Awg};
+        PinPart pin = socket;
+        pin.partNumber = u"0460-202-16141"_s;
+        Library older;
+        older.pinParts = {socket, pin};
+        Library seed = older;
+        for (PinPart &p : seed.pinParts) {
+            p.wireMinMm2 = 0.5;
+            p.wireMaxMm2 = 1.5;
+        }
+        Library mine = older;
+        mine.pinParts[1].wireMaxMm2 = 1.0; // typed in by the user: kept as it is
+        QSettings().setValue(u"library/seedEntriesOffered"_s, libraryStore::seedEntryKeys(older));
+        const Library got = libraryStore::withNewSeedEntries(mine, seed);
+        const PinPart *gotSocket = got.pinPart(PinPartKind::Terminal, u"0462-201-16141"_s);
+        QCOMPARE(gotSocket->wireMinMm2, std::optional<double>(0.5));
+        QCOMPARE(gotSocket->wireMaxMm2, std::optional<double>(1.5));
+        QCOMPARE(gotSocket->wireMin, socket.wireMin); // AWG as it was
+        const PinPart *gotPin = got.pinPart(PinPartKind::Terminal, u"0460-202-16141"_s);
+        QCOMPARE(gotPin->wireMinMm2, std::nullopt);
+        QCOMPARE(gotPin->wireMaxMm2, std::optional<double>(1.0));
+        // Saved, and once only: cleared by the user, it does not come back.
+        auto saved = libraryStore::loadUserLibrary(nullptr);
+        QCOMPARE(saved.pinPart(PinPartKind::Terminal, u"0462-201-16141"_s)->wireMaxMm2, std::optional<double>(1.5));
+        Library cleared = got;
+        for (PinPart &p : cleared.pinParts)
+            if (p.partNumber == u"0462-201-16141"_s)
+                p.wireMinMm2 = p.wireMaxMm2 = std::nullopt;
+        QCOMPARE(libraryStore::withNewSeedEntries(cleared, seed), cleared);
+        QFile::remove(libraryStore::userLibraryPath());
+        // The shipped seed offers it for the size 16 contacts.
+        const QStringList keys = libraryStore::seedEntryKeys(libraryStore::defaultLibrary());
+        QVERIFY(keys.contains(u"metricRating:0462-201-16141"_s));
+        QVERIFY(keys.contains(u"metricRating:0460-202-16141"_s));
+    }
+
     void seedEntriesReachOlderLibraries()
     {
         // A seed with two entries from before v0.1.2 (wire type seed-txl since v0.1.0,

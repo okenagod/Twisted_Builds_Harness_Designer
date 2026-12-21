@@ -50,7 +50,8 @@
   ratings as the datasheet gives them (*Wire from* / *Wire to*: `20 AWG / 0.5 mm²`, also in the
   parts CSV), and a metric wire is checked against the mm² rating. A part rated in one unit
   takes the other at its standard size (1.5 mm² = 16 AWG, 0.75 mm² = 18 AWG, 2.5 mm² =
-  14 AWG). The built-in Deutsch contacts carry TE's mm² ratings (still approximate).
+  14 AWG). The built-in Deutsch contacts carry TE's mm² ratings (still approximate), and your
+  existing library's copies get them once where you have not entered a metric rating.
 - **Parts that fit several contact sizes** ([#5](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/5)):
   a terminal, seal or plug can list more than one size (e.g. `12, 16`) and is offered for every
   cavity of those sizes.
