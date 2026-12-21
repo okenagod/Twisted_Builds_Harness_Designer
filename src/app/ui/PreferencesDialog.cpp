@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/PreferencesDialog.h"
 
+#include "ui/LibraryFoldersBox.h"
+
 #include "Preferences.h"
 #include "ui/TextSizeCombo.h"
 #include "ui/UnitsCombo.h"
@@ -149,6 +151,8 @@ PreferencesDialog::PreferencesDialog(QWidget *parent)
     auto *layout = new QVBoxLayout(this);
     layout->addLayout(form);
     layout->addWidget(hint);
+    m_libraries = new LibraryFoldersBox(this);
+    layout->addWidget(m_libraries);
     layout->addStretch();
     layout->addWidget(buttons);
 }
@@ -173,6 +177,7 @@ void PreferencesDialog::accept()
         if (!text.trimmed().isEmpty())
             defaults << text.trimmed();
     preferences::setCircuitSuggestionDefaults(defaults);
+    m_librariesChanged = m_libraries->save();
     QDialog::accept();
 }
 

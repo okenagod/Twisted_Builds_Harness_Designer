@@ -4,6 +4,7 @@
 #include "ui/HelpDialog.h"
 #include "ui/theme/Theme.h"
 
+#include "LibraryStore.h"
 #include "print/PdfExport.h"
 
 #include <QMainWindow>
@@ -85,6 +86,10 @@ private:
     void showAbout();
     void showSelectionStatus();
     void editLibrary();
+    // Reads every parts library again (personal + Preferences folders, libraryStore::
+    // loadLibraries()) and uses them merged. Warnings about skipped folders are shown, after
+    // the window is up when `deferWarnings` (at startup).
+    void reloadLibraries(bool deferWarnings = false);
     void showHelp(HelpDialog::Page page);
     // Offers unsaved work from sessions that ended unexpectedly. `quietIfNone` skips the
     // "nothing to recover" message (used at startup).
@@ -127,6 +132,9 @@ private:
 
     Theme *m_theme;
     Document *m_document;
+    // The parts libraries as last read (reloadLibraries()): the writable one is what Edit >
+    // Parts Library edits and saves.
+    libraryStore::LoadedLibraries m_libraries;
     SelectionModel *m_selection;
     SchematicView *m_schematic = nullptr;
     QWidget *m_schematicPage = nullptr; // sheet tabs + m_schematic

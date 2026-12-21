@@ -114,12 +114,7 @@ MainWindow::MainWindow(Theme *theme, QWidget *parent)
     , m_document(new Document(this))
     , m_selection(new SelectionModel(m_document->model(), this))
 {
-    QString libraryWarning;
-    m_document->model()->setUserLibrary(libraryStore::loadUserLibrary(&libraryWarning));
-    if (!libraryWarning.isEmpty())
-        QTimer::singleShot(0, this, [this, libraryWarning] {
-            QMessageBox::warning(this, tr("Parts Library"), libraryWarning);
-        });
+    reloadLibraries(true);
 
     m_schematic = new SchematicView(m_document, m_selection, this);
     // The schematic editor page: sheet tabs over the canvas.
@@ -699,6 +694,15 @@ void MainWindow::createMenus()
     file->addAction(tr("Print Cut &List..."), this, [this] { printSheets(PrintContent::CutList); });
     file->addSeparator();
     file->addAction(tr("Recover &Unsaved Work..."), this, [this] { offerRecovery(false); });
+    QAction *reload = file->addAction(tr("Reload Parts Li&braries"), this, [this] {
+        reloadLibraries();
+        const int count = int(m_libraries.sources.size());
+        statusBar()->showMessage(count == 1 ? tr("Parts library read again")
+                                            : tr("%1 parts libraries read again").arg(count),
+                                 4000);
+    });
+    reload->setObjectName(u"reloadLibrariesAction"_s);
+    reload->setStatusTip(tr("Read the parts library folders again, e.g. after a teammate's change or a git pull"));
     file->addSeparator();
     file->addAction(tr("&Quit"), QKeySequence(Qt::CTRL | Qt::Key_Q), this, &QWidget::close);
 
@@ -752,8 +756,11 @@ void MainWindow::createMenus()
     edit->addAction(tr("Parts &Library..."), this, &MainWindow::editLibrary);
     QAction *preferences = edit->addAction(tr("&Preferences..."), QKeySequence(Qt::CTRL | Qt::Key_Comma), this,
                                            [this] {
-                                               if (PreferencesDialog(this).exec() == QDialog::Accepted) {
+                                               PreferencesDialog dialog(this);
+                                               if (dialog.exec() == QDialog::Accepted) {
                                                    m_autosave->setIntervalMinutes(preferences::autosaveMinutes());
+                                                   if (dialog.librariesChanged())
+                                                       reloadLibraries();
                                                    m_document->partWarnings()->refresh();
                                                    m_bom->applyPreferences();
                                                }
@@ -1056,13 +1063,33 @@ void MainWindow::showHelp(HelpDialog::Page page)
 
 void MainWindow::editLibrary()
 {
-    LibraryDialog dialog(m_document->model()->userLibrary(), this);
+    // Only the writable library is edited and saved; the others are only read (#7).
+    LibraryDialog dialog(m_libraries.writable, this);
     if (dialog.exec() != QDialog::Accepted)
         return;
     QString error;
-    if (!libraryStore::saveUserLibrary(dialog.library(), &error))
+    if (!libraryStore::saveWritableLibrary(m_libraries.writableFolder, dialog.library(), &error)) {
         QMessageBox::warning(this, tr("Parts Library"), error);
-    m_document->model()->setUserLibrary(dialog.library());
+        // Not saved: keep the edits for this session on top of what was read.
+        m_libraries.writable = dialog.library();
+        m_libraries.merged = mergeLibraries(dialog.library(), m_libraries.merged);
+        m_document->model()->setUserLibrary(m_libraries.merged);
+        return;
+    }
+    reloadLibraries();
+}
+
+void MainWindow::reloadLibraries(bool deferWarnings)
+{
+    m_libraries = libraryStore::loadLibraries();
+    m_document->model()->setUserLibrary(m_libraries.merged);
+    if (m_libraries.warnings.isEmpty())
+        return;
+    const QString text = m_libraries.warnings.join(u"\n\n"_s);
+    if (deferWarnings)
+        QTimer::singleShot(0, this, [this, text] { QMessageBox::warning(this, tr("Parts Library"), text); });
+    else
+        QMessageBox::warning(this, tr("Parts Library"), text);
 }
 
 void MainWindow::showSelectionStatus()

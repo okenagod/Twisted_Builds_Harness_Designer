@@ -11,6 +11,8 @@ class QSpinBox;
 
 namespace tbh::app {
 
+class LibraryFoldersBox;
+
 // Edit > Preferences. Settings here persist across sessions.
 class PreferencesDialog : public QDialog
 {
@@ -36,6 +38,13 @@ private:
     QCheckBox *m_rememberColumnWidths;
     QLineEdit *m_logo;
     QPlainTextEdit *m_titleBlockText;
+    LibraryFoldersBox *m_libraries;
+    bool m_librariesChanged = false;
+
+public:
+    // After OK: whether the parts library list or the writable choice changed (the libraries
+    // need reading again).
+    bool librariesChanged() const { return m_librariesChanged; }
 };
 
 } // namespace tbh::app

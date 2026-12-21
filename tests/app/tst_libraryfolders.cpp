@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// #7 step 2: Preferences > Parts libraries (the list of library folders and which one gets
+// the edits), the main window reading them all, saving only to the writable one, and
+// File > Reload Parts Libraries.
+#include "Autosave.h"
+#include "Document.h"
+#include "LibraryStore.h"
+#include "io/HarnessJson.h"
+#include "model/HarnessModel.h"
+#include "ui/LibraryFoldersBox.h"
+#include "ui/MainWindow.h"
+#include "ui/PreferencesDialog.h"
+#include "ui/theme/Theme.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QComboBox>
+#include <QDialog>
+#include <QDir>
+#include <QFile>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTimer>
+
+using namespace tbh;
+using namespace tbh::app;
+using namespace Qt::StringLiterals;
+
+namespace {
+
+QAction *actionNamed(QWidget *root, const QString &text)
+{
+    for (QAction *action : root->findChildren<QAction *>()) {
+        if (action->text() == text)
+            return action;
+    }
+    return nullptr;
+}
+
+QPushButton *button(QWidget *root, const QString &text)
+{
+    for (QPushButton *b : root->findChildren<QPushButton *>()) {
+        if (b->text() == text)
+            return b;
+    }
+    return nullptr;
+}
+
+Library wireLibrary(const QStringList &idEqualsName)
+{
+    Library library;
+    for (const QString &entry : idEqualsName)
+        library.wireTypes.push_back(WireType{entry.section(u'=', 0, 0), entry.section(u'=', 1), {}, false, {}});
+    return library;
+}
+
+QStringList wireTypes(const Library &library)
+{
+    QStringList names;
+    for (const WireType &t : library.wireTypes)
+        names << t.id + u'=' + t.name;
+    return names;
+}
+
+QByteArray readAll(const QString &path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+void writeLibrary(const QString &folder, const Library &library)
+{
+    QVERIFY(QDir().mkpath(folder));
+    QFile file(folder + u"/library.json"_s);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(io::serializeLibrary(library));
+}
+
+// Accepts the next modal dialog (Parts Library) as soon as it is up.
+void acceptNextDialog()
+{
+    QTimer::singleShot(0, [] {
+        if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget()))
+            dialog->accept();
+    });
+}
+
+} // namespace
+
+class TestLibraryFolders : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QCoreApplication::setOrganizationName(u"tbh-tests"_s);
+        QCoreApplication::setApplicationName(u"tst_libraryfolders"_s);
+    }
+
+    void init()
+    {
+        QSettings().clear();
+        QDir(Autosave::recoveryDirectory()).removeRecursively();
+        QFile::remove(libraryStore::userLibraryPath());
+        // Every seed entry already offered: the personal library loads exactly as saved.
+        QSettings().setValue(u"library/seedEntriesOffered"_s, libraryStore::seedEntryKeys(libraryStore::defaultLibrary()));
+    }
+
+    void cleanup()
+    {
+        QSettings().clear();
+        QFile::remove(libraryStore::userLibraryPath());
+    }
+
+    // The list: personal library first and fixed, folders added once, moved within the
+    // folders only, removed (a removed writable folder hands the edits back to personal),
+    // and saved to the settings only on OK, reporting whether anything changed.
+    void listInPreferences()
+    {
+        QTemporaryDir dir;
+        const QString a = dir.filePath(u"a"_s), b = dir.filePath(u"b"_s), c = dir.filePath(u"c"_s);
+        libraryStore::setLibraryFolders({a});
+        PreferencesDialog dialog;
+        auto *box = dialog.findChild<LibraryFoldersBox *>();
+        QVERIFY(box);
+        auto *list = box->findChild<QListWidget *>();
+        auto *writable = box->findChild<QComboBox *>();
+        QCOMPARE(list->count(), 2);
+        QVERIFY(list->item(0)->text().startsWith(u"My library"_s));
+        QCOMPARE(box->folders(), QStringList{a});
+        QCOMPARE(box->writableFolder(), QString());
+
+        box->addFolder(b);
+        box->addFolder(c + u"/"_s);
+        box->addFolder(a); // already listed
+        QCOMPARE(box->folders(), (QStringList{a, b, c}));
+        QCOMPARE(writable->count(), 4); // personal + 3 folders
+        QPushButton *remove = button(box, u"Re&move"_s), *up = button(box, u"Mo&ve Up"_s),
+                    *down = button(box, u"Move Dow&n"_s);
+        QVERIFY(remove && up && down);
+
+        // The personal library can't be removed or moved, and nothing moves above it.
+        list->setCurrentRow(0);
+        QVERIFY(!remove->isEnabled() && !up->isEnabled() && !down->isEnabled());
+        list->setCurrentRow(1);
+        QVERIFY(!up->isEnabled() && down->isEnabled());
+        down->click();
+        QCOMPARE(box->folders(), (QStringList{b, a, c}));
+        up->click();
+        QCOMPARE(box->folders(), (QStringList{a, b, c}));
+        list->setCurrentRow(3);
+        QVERIFY(!down->isEnabled());
+
+        // Edits to b; b removed: back to the personal library.
+        writable->setCurrentIndex(writable->findData(b));
+        QCOMPARE(box->writableFolder(), b);
+        list->setCurrentRow(2);
+        remove->click();
+        QCOMPARE(box->folders(), (QStringList{a, c}));
+        QCOMPARE(box->writableFolder(), QString());
+        writable->setCurrentIndex(writable->findData(c));
+
+        // Nothing saved before OK.
+        QCOMPARE(libraryStore::libraryFolders(), QStringList{a});
+        dialog.accept();
+        QVERIFY(dialog.librariesChanged());
+        QCOMPARE(libraryStore::libraryFolders(), (QStringList{a, c}));
+        QCOMPARE(libraryStore::writableLibraryFolder(), c);
+
+        // Shown again as saved; OK without changes: nothing to read again.
+        PreferencesDialog again;
+        auto *againBox = again.findChild<LibraryFoldersBox *>();
+        QCOMPARE(againBox->folders(), (QStringList{a, c}));
+        QCOMPARE(againBox->writableFolder(), c);
+        again.accept();
+        QVERIFY(!again.librariesChanged());
+    }
+
+    // The main window uses every library merged; Reload Parts Libraries picks up a change
+    // made outside the app (a teammate, a git pull); Parts Library edits are saved to the
+    // writable library only, and a read-only folder is never written.
+    void mainWindowReadsAndReloads()
+    {
+        QTemporaryDir dir;
+        const QString team = dir.filePath(u"team"_s);
+        QVERIFY(libraryStore::saveUserLibrary(wireLibrary({u"gxl=GXL mine"_s}), nullptr));
+        writeLibrary(team, wireLibrary({u"gxl=GXL team"_s, u"txl=TXL team"_s}));
+        libraryStore::setLibraryFolders({team});
+
+        Theme theme;
+        MainWindow window(&theme);
+        auto *document = window.findChild<Document *>();
+        QVERIFY(document);
+        auto library = [&] { return wireTypes(document->model()->library()); };
+        QCOMPARE(library(), (QStringList{u"gxl=GXL mine"_s, u"txl=TXL team"_s}));
+
+        // A teammate adds SXL to the shared file; Reload reads it.
+        writeLibrary(team, wireLibrary({u"gxl=GXL team"_s, u"txl=TXL team"_s, u"sxl=SXL team"_s}));
+        const QByteArray teamChanged = readAll(team + u"/library.json"_s);
+        QAction *reload = actionNamed(&window, u"Reload Parts Li&braries"_s);
+        QVERIFY(reload);
+        reload->trigger();
+        QCOMPARE(library(), (QStringList{u"gxl=GXL mine"_s, u"txl=TXL team"_s, u"sxl=SXL team"_s}));
+
+        // Edit > Parts Library, OK: the personal library is saved; the team folder isn't touched.
+        QAction *edit = actionNamed(&window, u"Parts &Library..."_s);
+        QVERIFY(edit);
+        acceptNextDialog();
+        edit->trigger();
+        QCOMPARE(wireTypes(*io::deserializeLibrary(readAll(libraryStore::userLibraryPath()), nullptr)),
+                 QStringList{u"gxl=GXL mine"_s}); // only its own entries, not the merged ones
+        QCOMPARE(readAll(team + u"/library.json"_s), teamChanged);
+        QCOMPARE(QDir(team).entryList(QDir::Files | QDir::NoDotAndDotDot), QStringList{u"library.json"_s});
+    }
+
+    // With a shared folder as the writable one, the edits go there, as the folder's own
+    // entries (not the personal library's, nor other folders'); the personal file and the
+    // other folder stay as they were.
+    void editsGoToTheWritableFolder()
+    {
+        QTemporaryDir dir;
+        const QString team = dir.filePath(u"team"_s), vendor = dir.filePath(u"vendor"_s);
+        QVERIFY(libraryStore::saveUserLibrary(wireLibrary({u"gxl=GXL mine"_s}), nullptr));
+        writeLibrary(team, wireLibrary({u"txl=TXL team"_s}));
+        writeLibrary(vendor, wireLibrary({u"sxl=SXL vendor"_s}));
+        libraryStore::setLibraryFolders({vendor, team});
+        libraryStore::setWritableLibraryFolder(team);
+        const QByteArray personalBefore = readAll(libraryStore::userLibraryPath());
+        const QByteArray vendorBefore = readAll(vendor + u"/library.json"_s);
+        QFile::remove(team + u"/library.json"_s); // a new team folder: created on the first save
+
+        Theme theme;
+        MainWindow window(&theme);
+        auto *document = window.findChild<Document *>();
+        QCOMPARE(wireTypes(document->model()->library()), (QStringList{u"gxl=GXL mine"_s, u"sxl=SXL vendor"_s}));
+        acceptNextDialog();
+        actionNamed(&window, u"Parts &Library..."_s)->trigger();
+        QVERIFY(QFile::exists(team + u"/library.json"_s));
+        QCOMPARE(wireTypes(*io::deserializeLibrary(readAll(team + u"/library.json"_s), nullptr)), QStringList{});
+        QCOMPARE(readAll(libraryStore::userLibraryPath()), personalBefore);
+        QCOMPARE(readAll(vendor + u"/library.json"_s), vendorBefore);
+    }
+
+    // Changing the list in Preferences reads the libraries again without a restart.
+    void preferencesChangeRereads()
+    {
+        QTemporaryDir dir;
+        const QString team = dir.filePath(u"team"_s);
+        QVERIFY(libraryStore::saveUserLibrary(wireLibrary({u"gxl=GXL mine"_s}), nullptr));
+        writeLibrary(team, wireLibrary({u"txl=TXL team"_s}));
+        Theme theme;
+        MainWindow window(&theme);
+        auto *document = window.findChild<Document *>();
+        QCOMPARE(wireTypes(document->model()->library()), QStringList{u"gxl=GXL mine"_s});
+        QTimer::singleShot(0, [team] {
+            auto *dialog = qobject_cast<PreferencesDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            dialog->findChild<LibraryFoldersBox *>()->addFolder(team);
+            dialog->accept();
+        });
+        actionNamed(&window, u"&Preferences..."_s)->trigger();
+        QCOMPARE(wireTypes(document->model()->library()), (QStringList{u"gxl=GXL mine"_s, u"txl=TXL team"_s}));
+    }
+};
+
+QTEST_MAIN(TestLibraryFolders)
+#include "tst_libraryfolders.moc"
