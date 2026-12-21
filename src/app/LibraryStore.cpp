@@ -13,6 +13,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
@@ -313,6 +314,15 @@ QString assemblyPath(const QString &libraryFolder, const QString &name)
     }
     if (file.isEmpty() || file.startsWith(u'.'))
         file.prepend(u'_');
+    // Names Windows can't use for a file, kept out on every platform so a shared folder works
+    // the same everywhere: device names (CON, PRN, AUX, NUL, COM1-9, LPT1-9) in any case, also
+    // before an extension ("nul.x"), and a name ending in a dot or space.
+    static const QRegularExpression reserved(QStringLiteral("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\\..*)?$"),
+                                             QRegularExpression::CaseInsensitiveOption);
+    if (reserved.match(file).hasMatch())
+        file.prepend(u'_');
+    if (file.endsWith(u'.') || file.endsWith(u' '))
+        file.append(u'_');
     return QDir(assemblyFolder(libraryFolder)).filePath(file + QStringLiteral(".tbh"));
 }
 

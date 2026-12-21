@@ -326,6 +326,19 @@ private slots:
                  QFileInfo(libraryStore::userLibraryPath()).absolutePath() + u"/assemblies"_s);
         QCOMPARE(libraryStore::assemblyFolder(team), team + u"/assemblies"_s);
         QCOMPARE(QFileInfo(libraryStore::assemblyPath(team, u"ECU: A/B?"_s)).fileName(), u"ECU_ A_B_.tbh"_s);
+        // Names Windows cannot use as files get a "_", on every platform, so a shared folder
+        // works the same on Windows, macOS and Linux: reserved device names in any case, also
+        // before a dot, and names ending in a dot or space.
+        const std::pair<QString, QString> windowsNames[] = {
+            {u"CON"_s, u"_CON.tbh"_s},         {u"prn"_s, u"_prn.tbh"_s},     {u"Aux"_s, u"_Aux.tbh"_s},
+            {u"nul.x"_s, u"_nul.x.tbh"_s},     {u"COM1"_s, u"_COM1.tbh"_s},   {u"com9"_s, u"_com9.tbh"_s},
+            {u"LPT1"_s, u"_LPT1.tbh"_s},       {u"lpt9.old"_s, u"_lpt9.old.tbh"_s},
+            {u"ECU."_s, u"ECU._.tbh"_s},       {u"ECU. ."_s, u"ECU. ._.tbh"_s},
+            {u"CONSOLE"_s, u"CONSOLE.tbh"_s},  {u"COM10"_s, u"COM10.tbh"_s},  {u"LPT0x"_s, u"LPT0x.tbh"_s},
+            {u"My ECU"_s, u"My ECU.tbh"_s},
+        };
+        for (const auto &[name, file] : windowsNames)
+            QCOMPARE(QFileInfo(libraryStore::assemblyPath(team, name)).fileName(), file);
 
         auto assembly = [](const QString &name, const QString &description, int pins) {
             Harness h;
