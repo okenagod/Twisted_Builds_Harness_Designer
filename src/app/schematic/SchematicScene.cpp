@@ -158,6 +158,61 @@ void SchematicScene::onSheetsChanged()
         emit currentSheetChanged(m_sheet);
 }
 
+void SchematicScene::setAllPinsShown(bool on)
+{
+    if (on == m_allPins)
+        return;
+    m_allPins = on;
+    applySheet();
+}
+
+void SchematicScene::makeRoomForAllPins()
+{
+    // Notes are placed once (not per sheet): back where they are saved first.
+    for (NoteItem *note : std::as_const(m_notes))
+        note->setPos(note->note().position);
+    if (!m_allPins)
+        return;
+    // How much each connector on this sheet grew from its saved (collapsed / limited) size,
+    // and where its saved bottom edge was.
+    struct Growth {
+        qreal bottom;
+        qreal delta;
+        const ConnectorItem *item;
+    };
+    std::vector<Growth> growths;
+    for (ConnectorItem *item : std::as_const(m_connectors)) {
+        const SchematicPlacement *p = m_model->placement(item->placementKey());
+        if (!item->isVisible() || !p || (!p->collapsed && p->maxVisibleRows <= 0))
+            continue;
+        const qreal full = item->sceneBoundingRect().height();
+        item->setDisplay(p->collapsed, p->maxVisibleRows);
+        const QRectF saved = item->sceneBoundingRect();
+        item->setDisplay(false, 0);
+        if (full > saved.height())
+            growths.push_back({saved.bottom(), full - saved.height(), item});
+    }
+    // Like inserting space below each one: everything that starts below its saved bottom
+    // moves down by its growth, lowest first, so the layout keeps its order and nothing that
+    // was clear of it comes to overlap it.
+    std::sort(growths.begin(), growths.end(), [](const Growth &a, const Growth &b) { return a.bottom > b.bottom; });
+    QList<QGraphicsItem *> movable;
+    for (ConnectorItem *item : std::as_const(m_connectors))
+        movable << item;
+    for (SpliceItem *item : std::as_const(m_splices))
+        movable << item;
+    for (FreeEndItem *item : std::as_const(m_freeEnds))
+        movable << item;
+    for (NoteItem *item : std::as_const(m_notes))
+        movable << item;
+    for (const Growth &g : growths) {
+        for (QGraphicsItem *item : std::as_const(movable)) {
+            if (item != g.item && item->isVisible() && item->sceneBoundingRect().top() >= g.bottom - 0.5)
+                item->moveBy(0, g.delta);
+        }
+    }
+}
+
 void SchematicScene::applySheet()
 {
     // Items shown on several sheets sit at their position on this one.
@@ -167,6 +222,12 @@ void SchematicScene::applySheet()
     std::for_each(m_freeEnds.cbegin(), m_freeEnds.cend(), apply);
     for (NoteItem *note : std::as_const(m_notes))
         applyNoteSheet(note);
+    {
+        const bool wasBuilding = m_building;
+        m_building = true; // the wires are routed below, once
+        makeRoomForAllPins();
+        m_building = wasBuilding;
+    }
     recordObstacles();
     for (const Wire &w : m_model->harness().wires)
         updateWire(w.id);
@@ -465,7 +526,8 @@ void SchematicScene::applyPlacement(PlacedItem *item)
     if (const SchematicPlacement *p = m_model->placement(item->placementKey())) {
         item->setPos(schematic.positionOn(item->placementKey(), m_sheet).value_or(p->position));
         if (auto *connector = dynamic_cast<ConnectorItem *>(item)) {
-            connector->setDisplay(p->collapsed, p->maxVisibleRows);
+            // Printed: every pin row, whatever the screen shows (setAllPinsShown()).
+            connector->setDisplay(!m_allPins && p->collapsed, m_allPins ? 0 : p->maxVisibleRows);
             const QStringList *shown = p->shownPinsOn(m_sheet);
             connector->setShownPins(shown ? std::optional(*shown) : std::nullopt);
         }

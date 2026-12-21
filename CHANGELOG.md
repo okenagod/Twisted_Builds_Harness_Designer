@@ -27,6 +27,9 @@
   - **Presets:** *Full build package*, *Customer review* (the schematic alone, share-safe) and
     *Supplier quote* (layout and BOM) set every choice at once; *Save As...* keeps your own,
     which you can rename or delete.
+- **The printed schematic shows every pin and no on-screen buttons.** A connector collapsed or
+  scrolled on screen prints with all its pin rows (the items below it move down to make room),
+  and the collapse arrow and "− N +" pin-count buttons are no longer printed.
 - **Your logo and company text on every sheet.** *Edit > Preferences > Printing* takes a logo
   (PNG or JPEG) and up to 3 lines of text (name, address, "Proprietary...") for the top of
   each title block.

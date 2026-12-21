@@ -1143,6 +1143,78 @@ private slots:
         QCOMPARE(darkPixels(false), 0);
     }
 
+    // A connector collapsed or limited to N rows on screen still prints every pin: a build
+    // document must not quietly leave pins out. Items below it move down to make room.
+    void printedConnectorsShowEveryPin()
+    {
+        Harness h = bomSample();
+        // ECU (5 pins) collapsed at the top, SENSOR just under it (clear of the collapsed
+        // ECU, 52 tall, but not of the full one, 152), limited to 1 row of 2; LAMP to the
+        // right; the splice and ring terminal far below.
+        const QString ecu = h.connectors[0].id, sensor = h.connectors[1].id;
+        h.schematic.placements[ecu] = SchematicPlacement{QPointF(0, 0), false, 0, {}};
+        h.schematic.placements[sensor] = SchematicPlacement{QPointF(0, 80), false, 0, {}};
+        h.schematic.placements[h.connectors[2].id] = SchematicPlacement{QPointF(400, 0), false, 0, {}};
+        h.schematic.placements[h.splices[0].id] = SchematicPlacement{QPointF(400, 600), false, 0, {}};
+        // The ring terminal beside SENSOR (below the ECU's saved bottom, above SENSOR's): it
+        // moves for the ECU only. A schematic note far below moves for both.
+        h.schematic.placements[h.freeEnds[0].id] = SchematicPlacement{QPointF(450, 100), false, 0, {}};
+        Note note;
+        note.id = u"n-print"_s;
+        note.canvas = NoteCanvas::Schematic;
+        note.text = u"Route along the frame rail"_s;
+        note.position = QPointF(0, 800);
+        h.notes.push_back(note);
+        h.schematic.placements[ecu].collapsed = true;
+        h.schematic.placements[sensor].maxVisibleRows = 1;
+        HarnessModel model;
+        model.reset(h);
+        RecordingPrinter printer;
+        paintSheets(model, printer, PrintContent::BuildPackage, PdfExportOptions{}, nullptr);
+        const QStringList printed = printer.pageText(1).split(u'\n');
+        // Every pin label of the ECU and the SENSOR, and the plug row.
+        auto count = [&](const QString &text) { return int(printed.count(text)); };
+        QVERIFY2(printed.contains(u"(plug)"_s), qPrintable(printed.join(u'|'))); // ECU pin 5's row
+        QVERIFY2(count(u"5"_s) >= 1 && count(u"4"_s) >= 1 && count(u"3"_s) >= 1, qPrintable(printed.join(u'|')));
+        QVERIFY2(count(u"2"_s) >= 2, qPrintable(printed.join(u'|'))); // ECU 2 and SENSOR 2
+
+        // The screen and the file are unchanged: still collapsed / limited there.
+        SelectionModel selection(&model);
+        SchematicScene screen(&model, &selection);
+        QVERIFY(screen.connectorItem(ecu)->isCollapsed());
+        QVERIFY(model.harness().schematic.placements.at(ecu).collapsed);
+        QCOMPARE(model.harness().schematic.placements.at(sensor).maxVisibleRows, 1);
+
+        // Expanded for print, nothing overlaps: no two items' boxes intersect on the sheet.
+        screen.setAllPinsShown(true);
+        QVERIFY(!screen.connectorItem(ecu)->isCollapsed());
+        QList<QGraphicsItem *> boxes;
+        for (const Connector &c : model.harness().connectors)
+            boxes << screen.connectorItem(c.id);
+        for (const Splice &s : model.harness().splices)
+            boxes << screen.spliceItem(s.id);
+        for (int i = 0; i < boxes.size(); ++i)
+            for (int j = i + 1; j < boxes.size(); ++j)
+                QVERIFY2(!boxes[i]->sceneBoundingRect().intersects(boxes[j]->sceneBoundingRect()),
+                         qPrintable(u"%1 / %2"_s.arg(i).arg(j)));
+        // SENSOR moved down by the ECU's growth (100); LAMP, beside it, did not move.
+        QCOMPARE(screen.connectorItem(sensor)->pos(), QPointF(0, 180));
+        QCOMPARE(screen.connectorItem(h.connectors[2].id)->pos(), QPointF(400, 0));
+        QCOMPARE(screen.spliceItem(h.splices[0].id)->pos().y(), 600 + 100 + 20.0); // below both
+        QCOMPARE(screen.freeEndItem(h.freeEnds[0].id)->pos(), QPointF(450, 200));
+        QCOMPARE(screen.noteItem(u"n-print"_s)->pos(), QPointF(0, 920));
+        screen.setAllPinsShown(false); // back as saved, also positions
+        QVERIFY(screen.connectorItem(ecu)->isCollapsed());
+        QCOMPARE(screen.connectorItem(sensor)->pos(), QPointF(0, 80));
+        QCOMPARE(screen.noteItem(u"n-print"_s)->pos(), QPointF(0, 800));
+        QCOMPARE(screen.freeEndItem(h.freeEnds[0].id)->pos(), QPointF(450, 100));
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            PdfExportOptions only;
+            only.layout = only.cutList = only.pinouts = false;
+            exportBuildPackage(model, out + u"/collapsed-prints-all-pins.pdf"_s, only, nullptr);
+        }
+    }
+
     void unwritablePathFails()
     {
         HarnessModel model;

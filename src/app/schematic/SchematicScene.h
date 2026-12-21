@@ -42,6 +42,10 @@ public:
     void setSnapToGrid(bool on) { m_snap = on; }
     // On-screen controls drawn on items (a connector's collapse arrow and pin-count
     // "− N +" box). Shown by default; the printed / exported schematic turns them off.
+    // Every connector drawn with all its pin rows, whatever its saved collapsed / limited
+    // state, with items below moved down to make room (the printed schematic). The saved
+    // placements are unchanged.
+    void setAllPinsShown(bool on);
     bool editControlsShown() const { return m_editControls; }
     void setEditControlsShown(bool on)
     {
@@ -109,6 +113,7 @@ private:
     // Shows the items of the current sheet and re-routes every wire.
     void applySheet();
     void applyNoteSheet(NoteItem *item);
+    void makeRoomForAllPins();
     void syncSelectionToModel();
     void syncSelectionFromModel();
     void followSelectionSheet(const Selection &selection);
@@ -157,6 +162,7 @@ private:
     PartWarnings *m_partWarnings = nullptr;
     bool m_snap = true;
     bool m_editControls = true;
+    bool m_allPins = false;
     bool m_building = false;
     bool m_syncingSelection = false;
     QString m_search;

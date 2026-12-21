@@ -861,6 +861,7 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
     for (QGraphicsScene *scene : {static_cast<QGraphicsScene *>(&layout), static_cast<QGraphicsScene *>(&schematic)})
         scene->setPalette(lightThemePalette());
     schematic.setEditControlsShown(false); // no collapse arrows or pin-count buttons on paper
+    schematic.setAllPinsShown(true);       // every pin, also of connectors collapsed on screen
     layout.setShowBundleDiameters(options.showBundleDiameters);
     layout.setFlagNoteTextShown(false); // their text goes to the Notes box
     layout.setFlagNotesShown(options.flagNotes);
