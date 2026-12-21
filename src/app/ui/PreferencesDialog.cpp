@@ -18,6 +18,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QSpinBox>
+#include <QTabWidget>
 #include <QVBoxLayout>
 
 namespace tbh::app {
@@ -81,6 +82,10 @@ PreferencesDialog::PreferencesDialog(QWidget *parent)
                                 "insulation, or a part is not listed for its housing. Parts that are not "
                                 "in the library are never checked."));
     form->addRow(m_checkParts);
+
+    // The Printing tab: BOM tables, table columns and the printed title block.
+    QFormLayout *general = form;
+    form = new QFormLayout;
     m_wireColorDisplay->addItem(tr("Color swatch"), int(preferences::WireColorDisplay::Swatch));
     m_wireColorDisplay->addItem(tr("Color swatch and tinted rows"), int(preferences::WireColorDisplay::TintedRows));
     m_wireColorDisplay->addItem(tr("Text only"), int(preferences::WireColorDisplay::Off));
@@ -149,11 +154,25 @@ PreferencesDialog::PreferencesDialog(QWidget *parent)
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
     auto *layout = new QVBoxLayout(this);
-    layout->addLayout(form);
-    layout->addWidget(hint);
+    auto *tabs = new QTabWidget(this);
+    auto page = [&](QLayout *content, QWidget *extra, const QString &title) {
+        auto *widget = new QWidget(tabs);
+        auto *pageLayout = new QVBoxLayout(widget);
+        pageLayout->addLayout(content);
+        if (extra)
+            pageLayout->addWidget(extra);
+        pageLayout->addStretch();
+        tabs->addTab(widget, title);
+    };
+    page(general, hint, tr("General"));
+    page(form, nullptr, tr("Printing"));
     m_libraries = new LibraryFoldersBox(this);
-    layout->addWidget(m_libraries);
-    layout->addStretch();
+    m_libraries->setFlat(true);
+    m_libraries->setTitle(QString()); // the tab says it
+    auto *librariesLayout = new QVBoxLayout;
+    librariesLayout->addWidget(m_libraries);
+    page(librariesLayout, nullptr, tr("Parts Libraries"));
+    layout->addWidget(tabs, 1);
     layout->addWidget(buttons);
 }
 

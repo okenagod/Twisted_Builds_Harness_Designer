@@ -15,11 +15,16 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDir>
 #include <QFile>
+#include <QLineEdit>
 #include <QListWidget>
+#include <QMap>
+#include <QPlainTextEdit>
+#include <QSpinBox>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
@@ -249,6 +254,60 @@ private slots:
         QCOMPARE(wireTypes(*io::deserializeLibrary(readAll(team + u"/library.json"_s), nullptr)), QStringList{});
         QCOMPARE(readAll(libraryStore::userLibraryPath()), personalBefore);
         QCOMPARE(readAll(vendor + u"/library.json"_s), vendorBefore);
+    }
+
+    // Preferences in tabs (General, Printing, Parts Libraries) so it fits a 768 px laptop
+    // screen with the taskbar: under 600 px tall; every control is on a tab and still saves
+    // (each check box flipped comes back flipped, keys unchanged).
+    void preferencesTabsFitSmallScreens()
+    {
+        PreferencesDialog dialog;
+        QVERIFY2(dialog.sizeHint().height() < 600, qPrintable(QString::number(dialog.sizeHint().height())));
+        auto *tabs = dialog.findChild<QTabWidget *>();
+        QVERIFY(tabs);
+        QStringList titles;
+        for (int i = 0; i < tabs->count(); ++i)
+            titles << tabs->tabText(i);
+        QCOMPARE(titles, (QStringList{u"General"_s, u"Printing"_s, u"Parts Libraries"_s}));
+        auto onATab = [&](QWidget *w) {
+            for (int i = 0; i < tabs->count(); ++i)
+                if (tabs->widget(i)->isAncestorOf(w))
+                    return true;
+            return false;
+        };
+        const QList<QWidget *> inputs = dialog.findChildren<QWidget *>();
+        int controls = 0;
+        for (QWidget *w : inputs) {
+            if (qobject_cast<QCheckBox *>(w) || qobject_cast<QComboBox *>(w) || qobject_cast<QSpinBox *>(w)
+                || qobject_cast<QLineEdit *>(w) || qobject_cast<QPlainTextEdit *>(w) || qobject_cast<QListWidget *>(w)) {
+                if (w->parentWidget() && qobject_cast<QSpinBox *>(w->parentWidget()))
+                    continue; // a spin box's own line edit
+                if (w->parentWidget() && qobject_cast<QComboBox *>(w->parentWidget()))
+                    continue;
+                QVERIFY2(onATab(w), qPrintable(w->metaObject()->className() + u' ' + w->objectName()));
+                ++controls;
+            }
+        }
+        QVERIFY(controls >= 16);
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            dialog.show();
+            for (int i = 0; i < tabs->count(); ++i) {
+                tabs->setCurrentIndex(i);
+                QTest::qWait(30);
+                dialog.grab().save(out + u"/preferences-tab%1.png"_s.arg(i + 1));
+            }
+            qInfo("Preferences size hint: %dx%d", dialog.sizeHint().width(), dialog.sizeHint().height());
+        }
+        QMap<QString, bool> flipped;
+        for (QCheckBox *box : dialog.findChildren<QCheckBox *>()) {
+            box->setChecked(!box->isChecked());
+            flipped.insert(box->text(), box->isChecked());
+        }
+        QCOMPARE(flipped.size(), 5);
+        dialog.accept();
+        PreferencesDialog again;
+        for (QCheckBox *box : again.findChildren<QCheckBox *>())
+            QCOMPARE(box->isChecked(), flipped.value(box->text()));
     }
 
     // Changing the list in Preferences reads the libraries again without a restart.
