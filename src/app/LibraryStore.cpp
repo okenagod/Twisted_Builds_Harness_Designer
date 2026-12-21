@@ -169,6 +169,132 @@ Library loadUserLibrary(QString *warning)
     return defaultLibrary();
 }
 
+namespace {
+
+constexpr auto kFoldersKey = "library/folders";
+constexpr auto kWritableFolderKey = "library/writableFolder";
+
+bool saveLibraryTo(const QString &path, const Library &library, QString *error);
+
+} // namespace
+
+QStringList libraryFolders()
+{
+    QStringList folders;
+    for (const QString &folder : QSettings().value(QLatin1StringView(kFoldersKey)).toStringList()) {
+        const QString clean = QDir::cleanPath(folder.trimmed());
+        if (!folder.trimmed().isEmpty() && !folders.contains(clean))
+            folders << clean;
+    }
+    return folders;
+}
+
+void setLibraryFolders(const QStringList &folders)
+{
+    QStringList clean;
+    for (const QString &folder : folders) {
+        const QString path = QDir::cleanPath(folder.trimmed());
+        if (!folder.trimmed().isEmpty() && !clean.contains(path))
+            clean << path;
+    }
+    QSettings().setValue(QLatin1StringView(kFoldersKey), clean);
+}
+
+QString writableLibraryFolder()
+{
+    const QString folder = QDir::cleanPath(QSettings().value(QLatin1StringView(kWritableFolderKey)).toString());
+    return libraryFolders().contains(folder) ? folder : QString();
+}
+
+void setWritableLibraryFolder(const QString &folder)
+{
+    QSettings().setValue(QLatin1StringView(kWritableFolderKey), folder.isEmpty() ? QString() : QDir::cleanPath(folder));
+}
+
+QString libraryFilePath(const QString &folder)
+{
+    return folder.isEmpty() ? userLibraryPath() : QDir(folder).filePath(QStringLiteral("library.json"));
+}
+
+LoadedLibraries loadLibraries()
+{
+    LoadedLibraries loaded;
+    loaded.writableFolder = writableLibraryFolder();
+    // The writable library first, then the personal one, then the other folders in order.
+    QStringList order{loaded.writableFolder};
+    if (!loaded.writableFolder.isEmpty())
+        order << QString();
+    for (const QString &folder : libraryFolders()) {
+        if (folder != loaded.writableFolder)
+            order << folder;
+    }
+    for (const QString &folder : order) {
+        Library library;
+        if (folder.isEmpty()) {
+            QString warning;
+            library = loadUserLibrary(&warning);
+            if (!warning.isEmpty())
+                loaded.warnings << warning;
+        } else {
+            QFile file(libraryFilePath(folder));
+            QString error;
+            if (!file.exists()) {
+                if (folder != loaded.writableFolder) { // a new writable folder starts empty
+                    loaded.warnings << Tr::tr("Parts library folder %1 has no library.json; it was skipped.")
+                                           .arg(QDir::toNativeSeparators(folder));
+                    continue;
+                }
+            } else if (!file.open(QIODevice::ReadOnly)) {
+                error = file.errorString();
+            } else if (auto read = io::deserializeLibrary(file.readAll(), &error)) {
+                library = *read;
+            }
+            if (!error.isEmpty()) {
+                loaded.warnings << Tr::tr("The parts library in %1 could not be read: %2. It was skipped.")
+                                       .arg(QDir::toNativeSeparators(folder), error);
+                if (folder == loaded.writableFolder)
+                    loaded.writableFolder = QString(); // never overwrite a file that could not be read
+                continue;
+            }
+        }
+        if (folder == loaded.writableFolder)
+            loaded.writable = library;
+        loaded.sources.emplace_back(folder, library);
+    }
+    if (loaded.writableFolder.isEmpty()) {
+        for (const auto &[folder, library] : loaded.sources) {
+            if (folder.isEmpty())
+                loaded.writable = library;
+        }
+    }
+    for (const auto &[folder, library] : loaded.sources)
+        loaded.merged = mergeLibraries(loaded.merged, library);
+    return loaded;
+}
+
+bool saveWritableLibrary(const QString &folder, const Library &library, QString *error)
+{
+    return folder.isEmpty() ? saveUserLibrary(library, error) : saveLibraryTo(libraryFilePath(folder), library, error);
+}
+
+namespace {
+
+bool saveLibraryTo(const QString &path, const Library &library, QString *error)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile file(path);
+    const QByteArray data = io::serializeLibrary(library);
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
+        if (error)
+            *error = Tr::tr("Could not save the parts library to %1: %2")
+                         .arg(QDir::toNativeSeparators(path), file.errorString());
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
 bool saveUserLibrary(const Library &library, QString *error)
 {
     const QString path = userLibraryPath();

@@ -636,6 +636,99 @@ private slots:
         QVERIFY(!model.data(p1Terminal, Qt::DecorationRole).isNull());
     }
 
+    // #7 step 1: library folders besides the personal library, one of them writable.
+    void libraryFolders()
+    {
+        QSettings().clear();
+        QFile::remove(libraryStore::userLibraryPath());
+        QTemporaryDir dir;
+        const QString team = dir.filePath(u"team"_s), missing = dir.filePath(u"missing"_s), broken = dir.filePath(u"broken"_s),
+                      fresh = dir.filePath(u"fresh"_s);
+        auto wireTypes = [](const Library &lib) {
+            QStringList names;
+            for (const WireType &t : lib.wireTypes)
+                names << t.id + u'=' + t.name;
+            return names;
+        };
+        Library personal;
+        personal.wireTypes = {WireType{u"gxl"_s, u"GXL mine"_s, {}, false, {}}};
+        QVERIFY(libraryStore::saveUserLibrary(personal, nullptr));
+        Library shared;
+        shared.wireTypes = {WireType{u"gxl"_s, u"GXL team"_s, {}, false, {}}, WireType{u"txl"_s, u"TXL team"_s, {}, false, {}}};
+        QVERIFY(QDir().mkpath(team));
+        {
+            QFile f(team + u"/library.json"_s);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(io::serializeLibrary(shared));
+        }
+        QVERIFY(QDir().mkpath(broken));
+        {
+            QFile f(broken + u"/library.json"_s);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("{ not json");
+        }
+        // Every seed entry already offered: the personal library loads as saved.
+        QSettings().setValue(u"library/seedEntriesOffered"_s, libraryStore::seedEntryKeys(libraryStore::defaultLibrary()));
+        // The list: cleaned, duplicates and blanks dropped.
+        libraryStore::setLibraryFolders({team, missing + u"/"_s, broken, team, u"  "_s});
+        QCOMPARE(libraryStore::libraryFolders(), (QStringList{team, missing, broken}));
+        QCOMPARE(libraryStore::writableLibraryFolder(), QString()); // personal by default
+        // Hand-edited settings are cleaned on read too.
+        QSettings().setValue(u"library/folders"_s, QStringList{team, u""_s, team + u"/"_s});
+        QCOMPARE(libraryStore::libraryFolders(), QStringList{team});
+        libraryStore::setLibraryFolders({team, missing, broken});
+
+        // Personal first: its GXL wins; the team's TXL is added; missing/broken skipped, warned.
+        auto loaded = libraryStore::loadLibraries();
+        QCOMPARE(wireTypes(loaded.merged), (QStringList{u"gxl=GXL mine"_s, u"txl=TXL team"_s}));
+        QCOMPARE(wireTypes(loaded.writable), QStringList{u"gxl=GXL mine"_s});
+        QCOMPARE(loaded.writableFolder, QString());
+        QCOMPARE(loaded.sources.size(), size_t(2));
+        QCOMPARE(loaded.warnings.size(), 2);
+        QVERIFY(loaded.warnings[0].contains(QDir::toNativeSeparators(missing)));
+        QVERIFY(loaded.warnings[1].contains(QDir::toNativeSeparators(broken)));
+
+        // The team folder writable: it comes first and is what gets saved; personal untouched.
+        libraryStore::setWritableLibraryFolder(team);
+        loaded = libraryStore::loadLibraries();
+        QCOMPARE(loaded.writableFolder, team);
+        QCOMPARE(wireTypes(loaded.merged), (QStringList{u"gxl=GXL team"_s, u"txl=TXL team"_s}));
+        QCOMPARE(wireTypes(loaded.writable), (QStringList{u"gxl=GXL team"_s, u"txl=TXL team"_s}));
+        Library edited = loaded.writable;
+        edited.wireTypes.push_back(WireType{u"sxl"_s, u"SXL"_s, {}, false, {}});
+        QVERIFY(libraryStore::saveWritableLibrary(loaded.writableFolder, edited, nullptr));
+        loaded = libraryStore::loadLibraries();
+        QCOMPARE(wireTypes(loaded.writable).size(), 3);
+        {
+            QFile f(libraryStore::userLibraryPath());
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QCOMPARE(wireTypes(*io::deserializeLibrary(f.readAll(), nullptr)), QStringList{u"gxl=GXL mine"_s});
+        }
+
+        // A writable folder without a library yet starts empty (no warning) and is created on save.
+        libraryStore::setLibraryFolders({team, fresh});
+        libraryStore::setWritableLibraryFolder(fresh);
+        loaded = libraryStore::loadLibraries();
+        QCOMPARE(loaded.writableFolder, fresh);
+        QVERIFY(loaded.writable.wireTypes.empty());
+        QVERIFY(loaded.warnings.isEmpty());
+        QVERIFY(libraryStore::saveWritableLibrary(loaded.writableFolder, loaded.writable, nullptr));
+        QVERIFY(QFile::exists(fresh + u"/library.json"_s));
+
+        // An unreadable writable folder is never written: edits go to the personal library.
+        libraryStore::setLibraryFolders({broken});
+        libraryStore::setWritableLibraryFolder(broken);
+        loaded = libraryStore::loadLibraries();
+        QCOMPARE(loaded.writableFolder, QString());
+        QCOMPARE(wireTypes(loaded.writable), QStringList{u"gxl=GXL mine"_s});
+        // A writable folder no longer listed means the personal library.
+        libraryStore::setLibraryFolders({team});
+        QCOMPARE(libraryStore::writableLibraryFolder(), QString());
+
+        QSettings().clear();
+        QFile::remove(libraryStore::userLibraryPath());
+    }
+
     // #8: wedgelocks added to seed housings a user already has reach their copy once, unless
     // they gave the housing accessories of their own.
     void seedAccessoriesReachExistingHousings()
