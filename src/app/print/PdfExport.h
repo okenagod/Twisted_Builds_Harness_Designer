@@ -23,6 +23,8 @@ struct PdfExportOptions
     // The Notes box on the layout sheet (the harness description), when there is something
     // to put in it.
     bool notes = true;
+    // Flag notes: their symbols on the layout sheet and their text in the Notes box.
+    bool flagNotes = true;
     // Bill of materials sheets after the pinouts (the BOM tab's tables except the cut list).
     bool bom = false;
 };

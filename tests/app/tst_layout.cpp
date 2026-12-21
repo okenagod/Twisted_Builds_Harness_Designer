@@ -11,6 +11,7 @@
 #include "io/TbhFile.h"
 #include "layout/LayoutScene.h"
 #include "layout/LayoutView.h"
+#include "ui/NoteItem.h"
 #include "print/PdfExport.h"
 #include "schematic/SchematicScene.h"
 #include "schematic/SchematicView.h"
@@ -34,6 +35,7 @@
 #include <QTemporaryDir>
 #include <QDir>
 #include <QTest>
+#include <QStyleOptionGraphicsItem>
 
 #include <cmath>
 
@@ -169,6 +171,67 @@ private slots:
         QCoreApplication::setApplicationName(u"tst_layout"_s);
         QSettings().clear();
         QDir(Autosave::recoveryDirectory()).removeRecursively(); // no recovery prompt
+    }
+
+    // #12: right-click a layout note > Flag Note makes it a numbered flag note (one undo
+    // step); flag notes are numbered in order with no gaps, and draw as a numbered square.
+    void flagNotes()
+    {
+        Document document;
+        SelectionModel selection(document.model());
+        LayoutView view(&document, &selection);
+        view.resize(1000, 700);
+        view.show();
+        Harness h = sample();
+        for (const auto &[id, x] : {std::pair{u"n1"_s, -300.0}, std::pair{u"n2"_s, 300.0}}) {
+            Note n;
+            n.id = id;
+            n.canvas = NoteCanvas::Layout;
+            n.text = u"Tape here"_s;
+            n.position = QPointF(x, -250);
+            h.notes.push_back(n);
+        }
+        document.model()->reset(h);
+        QTest::qWait(1);
+        LayoutScene *scene = view.layoutScene();
+        NoteItem *n1 = scene->noteItem(u"n1"_s);
+        NoteItem *n2 = scene->noteItem(u"n2"_s);
+        QVERIFY(n1 && n2 && !n1->isFlag());
+        view.centerOn(n2);
+        const QPoint at = view.mapFromScene(n2->sceneBoundingRect().center());
+        const QStringList texts = canvastest::contextMenuAt(view, at, u"&Flag Note"_s);
+        QVERIFY2(texts.contains(u"&Flag Note"_s), qPrintable(texts.join(u", "_s)));
+        QVERIFY(document.model()->find<Note>(u"n2"_s)->flag);
+        QVERIFY(n2->isFlag());
+        QCOMPARE(n2->flagNumber(), 1);
+        view.setNoteFlag(u"n1"_s, true);
+        // Harness order: n1 comes first, so it is 1 and n2 becomes 2.
+        QCOMPARE(n1->flagNumber(), 1);
+        QCOMPARE(n2->flagNumber(), 2);
+        // The square: n2's item paints a closed box at its position, text dimmed beside it.
+        QImage image(200, 60, QImage::Format_ARGB32);
+        image.fill(Qt::white);
+        {
+            QPainter p(&image);
+            p.translate(10, 10);
+            QStyleOptionGraphicsItem option;
+            n2->paint(&p, &option, nullptr);
+        }
+        auto dark = [&](int x, int y) { return qGray(image.pixel(x, y)) < 128; };
+        QVERIFY(dark(10, 20) && dark(30, 20) && dark(20, 10) && dark(20, 30)); // the four sides
+        QVERIFY(!dark(14, 14));                                              // inside, off the digit
+        document.undoStack()->undo(); // n1 back to a plain note: n2 is 1 again
+        QVERIFY(!n1->isFlag());
+        QCOMPARE(n2->flagNumber(), 1);
+        document.undoStack()->undo();
+        QVERIFY(!n2->isFlag());
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            view.setNoteFlag(u"n1"_s, true);
+            view.setNoteFlag(u"n2"_s, true);
+            view.fitInView(scene->itemsBoundingRect(), Qt::KeepAspectRatio);
+            QTest::qWait(20);
+            view.grab().save(out + u"/flag-notes-canvas.png"_s);
+        }
     }
 
     // A left-click in blank layout clears the whole shared selection, including the

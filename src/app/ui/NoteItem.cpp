@@ -39,6 +39,58 @@ void NoteItem::setNote(const Note &note)
 {
     prepareGeometryChange();
     m_note = note;
+    layoutText();
+    if (pos() != note.position)
+        setPos(note.position);
+    update();
+}
+
+void NoteItem::setFlagNumber(int number)
+{
+    if (number == m_flagNumber)
+        return;
+    m_flagNumber = number;
+    update();
+}
+
+void NoteItem::setFlagTextShown(bool shown)
+{
+    if (shown == m_flagTextShown)
+        return;
+    prepareGeometryChange();
+    m_flagTextShown = shown;
+    layoutText();
+    update();
+}
+
+void NoteItem::paintFlagSymbol(QPainter *painter, const QRectF &box, int number, const QColor &color,
+                               const QFont &font)
+{
+    painter->save();
+    painter->setPen(QPen(color, std::max(1.0, box.height() / 14)));
+    painter->setBrush(Qt::NoBrush);
+    painter->drawRect(box);
+    QFont bold = font;
+    bold.setBold(true);
+    painter->setFont(bold);
+    painter->drawText(box, Qt::AlignCenter, number > 0 ? QString::number(number) : QStringLiteral("?"));
+    painter->restore();
+}
+
+void NoteItem::layoutText()
+{
+    const Note &note = m_note;
+    if (isFlag()) {
+        // The symbol at the note's position, the text (on screen) to its right.
+        if (m_flagTextShown) {
+            m_textRect = QFontMetricsF(noteFont()).boundingRect(QRectF(0, 0, kWidth, 1e6), Qt::TextWordWrap, note.text);
+            m_textRect.moveTopLeft(QPointF(kFlagSize + 6, 2));
+        } else {
+            m_textRect = QRectF(kFlagSize, 0, 0, kFlagSize);
+        }
+        setZValue(3);
+        return;
+    }
     if (note.frameSize) {
         // The title sits inside the top-left corner, on one line.
         QFont bold = noteFont();
@@ -52,9 +104,6 @@ void NoteItem::setNote(const Note &note)
         m_textRect.setWidth(std::max(m_textRect.width(), 20.0));
         setZValue(3);
     }
-    if (pos() != note.position)
-        setPos(note.position);
-    update();
 }
 
 QRectF NoteItem::frameSceneRect() const
@@ -80,6 +129,8 @@ QRectF NoteItem::boundingRect() const
 {
     if (isFrame())
         return QRectF(QPointF(0, 0), *m_note.frameSize).adjusted(-kHandleSize, -kHandleSize, kHandleSize, kHandleSize);
+    if (isFlag())
+        return QRectF(0, 0, kFlagSize, kFlagSize).united(m_textRect).adjusted(-4, -3, 4, 3);
     return m_textRect.adjusted(-4, -3, 4, 3);
 }
 
@@ -142,6 +193,17 @@ void NoteItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidge
         painter->setPen(QPen(border, isSelected() ? 1.5 : 1, isSelected() ? Qt::SolidLine : Qt::DashLine));
         painter->setBrush(Qt::NoBrush);
         painter->drawRoundedRect(boundingRect().adjusted(1, 1, -1, -1), 3, 3);
+    }
+    if (isFlag()) {
+        paintFlagSymbol(painter, QRectF(0, 0, kFlagSize, kFlagSize), m_flagNumber, text, noteFont());
+        if (m_flagTextShown) {
+            QColor dim = text;
+            dim.setAlphaF(0.6f); // the text is listed in the printed Notes box, not drawn here
+            painter->setFont(noteFont());
+            painter->setPen(dim);
+            painter->drawText(m_textRect, Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, m_note.text);
+        }
+        return;
     }
     painter->setFont(noteFont());
     painter->setPen(text);

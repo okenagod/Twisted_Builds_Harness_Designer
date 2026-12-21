@@ -30,6 +30,19 @@ public:
     static constexpr QSizeF kMinFrameSize{60, 40};
 
     bool isFrame() const { return m_note.frameSize.has_value(); }
+
+    // Flag notes (Note::flag): the number shown in the symbol (set by the scene from
+    // flagNoteNumbers()), and whether the text is shown beside it (on screen; the printed
+    // layout shows the symbol only, the text goes to the Notes box).
+    void setFlagNumber(int number);
+    int flagNumber() const { return m_flagNumber; }
+    void setFlagTextShown(bool shown);
+    bool isFlag() const { return m_note.flag && !isFrame(); }
+    static constexpr qreal kFlagSize = 20; // side of the flag symbol (scene units)
+    // The flag note symbol: `number` in a square filling `box`, in `color` with `font`. The one
+    // place that draws it (canvas, printed layout and Notes box), so the symbol can change here.
+    static void paintFlagSymbol(QPainter *painter, const QRectF &box, int number, const QColor &color,
+                                const QFont &font);
     // Outline only: its box in scene coordinates.
     QRectF frameSceneRect() const;
     // Outline only: shows a new size while the handle is dragged (the model is not changed).
@@ -51,6 +64,9 @@ private:
     std::function<QPointF(const QPointF &)> m_snap;
     QRectF m_textRect;
     bool m_hovered = false;
+    int m_flagNumber = 0;
+    bool m_flagTextShown = true;
+    void layoutText();
 };
 
 } // namespace tbh::app

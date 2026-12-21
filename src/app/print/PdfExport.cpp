@@ -9,6 +9,7 @@
 #include "model/Queries.h"
 #include "schematic/SchematicScene.h"
 #include "ui/Format.h"
+#include "ui/NoteItem.h"
 #include "ui/WireColors.h"
 #include "ui/properties/PanelWidgets.h"
 #include "ui/theme/Theme.h"
@@ -596,21 +597,51 @@ QRectF drawTitleBlock(QPainter &p, const QRectF &frame, const HarnessInfo &info,
 constexpr qreal kNotesHeadingHeight = pt(14);
 constexpr qreal kNotesPad = pt(4);
 
-QString notesText(const HarnessInfo &info)
+// What the Notes box lists: the harness description (as typed, line breaks kept), then the
+// flag notes, each after its symbol.
+struct NotesContent
 {
-    return info.description.trimmed();
-}
+    QString description;
+    std::vector<std::pair<int, QString>> flags;
 
-// Height of the notes box for `text` at `width`.
-qreal notesHeight(QPainter &p, const QString &text, qreal width)
+    bool isEmpty() const { return description.isEmpty() && flags.empty(); }
+};
+
+constexpr qreal kFlagSymbolSize = pt(11);
+constexpr qreal kParagraphGap = pt(3);
+
+// Lays the content out in `width` (inside the padding): calls `place(rect, kind, index)` for
+// the description (kind 0) and each flag note's text (kind 1, symbol left of `rect`). Returns
+// the height used below the heading.
+template<typename Place>
+qreal layoutNotes(QPainter &p, const NotesContent &content, qreal width, Place place)
 {
     const QFontMetricsF metrics(font(8), p.device());
-    const QRectF wrapped = metrics.boundingRect(QRectF(0, 0, width - 2 * kNotesPad, 1e9),
-                                              int(Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap), text);
-    return kNotesHeadingHeight + wrapped.height() + 2 * kNotesPad;
+    const int wrap = int(Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap);
+    qreal y = 0;
+    if (!content.description.isEmpty()) {
+        const QRectF r = metrics.boundingRect(QRectF(0, y, width, 1e9), wrap, content.description);
+        place(QRectF(0, y, width, r.height()), 0, size_t(0));
+        y += r.height() + kParagraphGap;
+    }
+    const qreal indent = kFlagSymbolSize + pt(4);
+    for (size_t i = 0; i < content.flags.size(); ++i) {
+        const QRectF r = metrics.boundingRect(QRectF(indent, y, width - indent, 1e9), wrap, content.flags[i].second);
+        const qreal h = std::max(r.height(), kFlagSymbolSize);
+        place(QRectF(indent, y, width - indent, h), 1, i);
+        y += h + kParagraphGap;
+    }
+    return std::max(0.0, y - kParagraphGap);
 }
 
-void drawNotes(QPainter &p, const QRectF &box, const QString &text)
+// Height of the notes box for `content` at `width`.
+qreal notesHeight(QPainter &p, const NotesContent &content, qreal width)
+{
+    const qreal body = layoutNotes(p, content, width - 2 * kNotesPad, [](const QRectF &, int, size_t) {});
+    return kNotesHeadingHeight + body + 2 * kNotesPad;
+}
+
+void drawNotes(QPainter &p, const QRectF &box, const NotesContent &content)
 {
     p.save();
     p.setBrush(Qt::white);
@@ -622,8 +653,23 @@ void drawNotes(QPainter &p, const QRectF &box, const QString &text)
     p.setPen(kInk);
     p.drawText(QRectF(inner.left(), inner.top(), inner.width(), kNotesHeadingHeight), Qt::AlignLeft | Qt::AlignTop,
                Tr::tr("Notes"));
-    p.setFont(font(8));
-    p.drawText(inner.adjusted(0, kNotesHeadingHeight, 0, 0), int(Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap), text);
+    const QPointF origin(inner.left(), inner.top() + kNotesHeadingHeight);
+    layoutNotes(p, content, inner.width(), [&](const QRectF &r, int kind, size_t index) {
+        const QRectF at = r.translated(origin);
+        p.setFont(font(8));
+        p.setPen(kInk);
+        if (kind == 0) {
+            p.drawText(at, int(Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap), content.description);
+            return;
+        }
+        const auto &[number, text] = content.flags[index];
+        NoteItem::paintFlagSymbol(&p, QRectF(origin.x(), at.top(), kFlagSymbolSize, kFlagSymbolSize), number, kInk,
+                                  font(7));
+        p.setFont(font(8));
+        p.setPen(kInk);
+        p.drawText(at.adjusted(0, (kFlagSymbolSize - QFontMetricsF(font(8), p.device()).height()) / 2, 0, 0),
+                   int(Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap), text);
+    });
     p.restore();
 }
 
@@ -672,6 +718,8 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
     for (QGraphicsScene *scene : {static_cast<QGraphicsScene *>(&layout), static_cast<QGraphicsScene *>(&schematic)})
         scene->setPalette(lightThemePalette());
     layout.setShowBundleDiameters(options.showBundleDiameters);
+    layout.setFlagNoteTextShown(false); // their text goes to the Notes box
+    layout.setFlagNotesShown(options.flagNotes);
     layout.refreshCaptions();
 
     QPainter painter;
@@ -693,7 +741,11 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
                          frame.height() - 2 * inset - headingHeight - titleHeight - pt(8));
     // Notes (the description in full) on the layout sheets: in the strip left of the title
     // block, growing up into the drawing (by at most half of it) when the text is longer.
-    const QString notes = options.notes ? notesText(harness.info) : QString();
+    NotesContent notes;
+    if (options.notes)
+        notes.description = harness.info.description.trimmed();
+    if (options.flagNotes)
+        notes.flags = flagNotesInOrder(harness);
     QRectF notesBox;
     if (!notes.isEmpty()) {
         // Flush with the frame's bottom-left corner, as the title block is with the right one.

@@ -53,6 +53,8 @@ public:
     void addNote();
     // The same at scene point `scenePos` (snapped to the grid), e.g. where the user right-clicked.
     void addNoteAt(const QPointF &scenePos);
+    // Makes the note a numbered flag note, or a plain note again (one undo step).
+    void setNoteFlag(const QString &noteId, bool flag);
     // Edits a note's text in place; clearing the text deletes the note.
     void editNote(const QString &noteId);
     void straightenSegment(const QString &segmentId);

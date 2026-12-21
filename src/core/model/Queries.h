@@ -4,6 +4,7 @@
 #include <QStringList>
 #include "model/Harness.h"
 
+#include <QHash>
 #include <QSet>
 
 #include <algorithm>
@@ -33,6 +34,12 @@ const FreeEnd *findFreeEnd(const Harness &harness, const QString &id);
 std::vector<ConnectionPoint> connectionPoints(const Harness &harness, const WireEnd &end);
 // The stored points of a splice or free end (as saved; not matched), or null.
 const std::vector<ConnectionPoint> *storedConnectionPoints(const Harness &harness, const WireEnd &end);
+// Numbers of the layout flag notes (Note::flag), from 1, in the order the notes are in the
+// harness (the order they were made), with no gaps. Other notes are not listed.
+QHash<QString, int> flagNoteNumbers(const Harness &harness);
+// The flag notes in number order: (number, text).
+std::vector<std::pair<int, QString>> flagNotesInOrder(const Harness &harness);
+
 // One connection point as shown in Properties and the schematic tooltip.
 struct ConnectionPointRow
 {

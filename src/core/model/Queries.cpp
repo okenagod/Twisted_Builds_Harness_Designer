@@ -139,6 +139,26 @@ std::vector<ConnectionPoint> connectionPoints(const Harness &harness, const Wire
     return points;
 }
 
+QHash<QString, int> flagNoteNumbers(const Harness &harness)
+{
+    QHash<QString, int> numbers;
+    for (const Note &note : harness.notes) {
+        if (note.flag && note.canvas == NoteCanvas::Layout)
+            numbers.insert(note.id, int(numbers.size()) + 1);
+    }
+    return numbers;
+}
+
+std::vector<std::pair<int, QString>> flagNotesInOrder(const Harness &harness)
+{
+    std::vector<std::pair<int, QString>> notes;
+    for (const Note &note : harness.notes) {
+        if (note.flag && note.canvas == NoteCanvas::Layout)
+            notes.emplace_back(int(notes.size()) + 1, note.text);
+    }
+    return notes;
+}
+
 std::vector<ConnectionPointRow> connectionPointRows(const Harness &harness, const WireEnd &end)
 {
     std::vector<ConnectionPointRow> rows;

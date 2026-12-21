@@ -39,6 +39,8 @@ int pageObjects(const QByteArray &pdf)
     return int(QString::fromLatin1(pdf).count(page));
 }
 
+constexpr qreal pt(qreal points) { return points * 1200 / 72.0; }
+
 } // namespace
 
 class TestPdfExport : public QObject
@@ -399,7 +401,7 @@ private slots:
         // Notes unticked: the same sheets without the Notes box (its heading and text).
         QCheckBox *notes = nullptr;
         for (QCheckBox *box : dialog.findChildren<QCheckBox *>()) {
-            if (box->text().contains(u"Notes box"_s))
+            if (box->text().startsWith(u"&Notes box"_s))
                 notes = box;
         }
         QVERIFY(notes && notes->isChecked());
@@ -495,6 +497,99 @@ private slots:
         QVERIFY(saved.bom);
         if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
             QVERIFY(exportBuildPackage(model, out + u"/bom-sheet.pdf"_s, options, nullptr) == 5);
+        }
+        QSettings().clear();
+    }
+
+    // #12 step 3: flag notes print as numbered squares on the layout sheet (without their
+    // text) and are listed by number in the Notes box after the description; the Flag notes
+    // option leaves both out.
+    void flagNotesPrint()
+    {
+        QSettings().clear();
+        HarnessModel model;
+        Harness h = bomSample();
+        h.info.description = u"General notes."_s;
+        for (const auto &[id, text, x] : {std::tuple{u"f1"_s, u"Tape here"_s, 0.0}, std::tuple{u"p"_s, u"Plain note"_s, 100.0},
+                                          std::tuple{u"f2"_s, u"Heat shrink over splice"_s, 200.0}}) {
+            Note n;
+            n.id = id;
+            n.canvas = NoteCanvas::Layout;
+            n.text = text;
+            n.position = QPointF(x, -150);
+            n.flag = id != u"p"_s;
+            h.notes.push_back(n);
+        }
+        model.reset(h);
+        RecordingPrinter printer;
+        QCOMPARE(paintSheets(model, printer, PrintContent::BuildPackage, PdfExportOptions{}, nullptr), 4);
+        const auto &layout = printer.pages().front();
+        auto all = [&](const QString &text) {
+            std::vector<QPointF> at;
+            for (const PrintedText &t : layout)
+                if (t.text == text)
+                    at.push_back(t.position);
+            return at;
+        };
+        // The text once each (in the box), the plain note on the drawing as before.
+        QCOMPARE(all(u"Tape here"_s).size(), size_t(1));
+        QCOMPARE(all(u"Heat shrink over splice"_s).size(), size_t(1));
+        QCOMPARE(all(u"Plain note"_s).size(), size_t(1));
+        const QPointF notesHeading = all(u"Notes"_s).at(0);
+        const QPointF description = all(u"General notes."_s).at(0);
+        const QPointF first = all(u"Tape here"_s).at(0);
+        const QPointF second = all(u"Heat shrink over splice"_s).at(0);
+        QVERIFY(notesHeading.y() < description.y() && description.y() < first.y() && first.y() < second.y());
+        QVERIFY(all(u"Plain note"_s).at(0).y() < notesHeading.y()); // on the drawing, above the box
+        // Numbers: each twice, once on the drawing (above the box) and once in the box.
+        for (const QString number : {u"1"_s, u"2"_s}) {
+            const std::vector<QPointF> at = all(number);
+            QVERIFY2(std::count_if(at.begin(), at.end(), [&](const QPointF &p) { return p.y() > notesHeading.y(); }) == 1,
+                     qPrintable(number));
+            QVERIFY2(std::count_if(at.begin(), at.end(), [&](const QPointF &p) { return p.y() < notesHeading.y(); }) >= 1,
+                     qPrintable(number));
+        }
+        // In the box each number sits left of its text, on its line.
+        for (const auto &[number, text] : {std::pair{u"1"_s, first}, std::pair{u"2"_s, second}}) {
+            const std::vector<QPointF> at = all(number);
+            QVERIFY(std::any_of(at.begin(), at.end(), [&](const QPointF &p) {
+                return p.x() < text.x() && std::abs(p.y() - text.y()) < pt(6);
+            }));
+        }
+
+        // Without flag notes: no list, no symbols (the plain note stays); description stays.
+        PdfExportOptions noFlags;
+        noFlags.flagNotes = false;
+        RecordingPrinter without;
+        paintSheets(model, without, PrintContent::BuildPackage, noFlags, nullptr);
+        const QStringList page = without.pageText(0).split(u'\n');
+        QVERIFY(!page.contains(u"Tape here"_s));
+        QVERIFY(!page.contains(u"1"_s) && !page.contains(u"2"_s)); // no symbols either
+        QVERIFY(page.contains(u"Plain note"_s));
+        QVERIFY(page.contains(u"General notes."_s));
+        // Flag notes alone (no description ticked) still get the box.
+        PdfExportOptions flagsOnly;
+        flagsOnly.notes = false;
+        RecordingPrinter only;
+        paintSheets(model, only, PrintContent::BuildPackage, flagsOnly, nullptr);
+        const QStringList onlyPage = only.pageText(0).split(u'\n');
+        QVERIFY(onlyPage.contains(u"Notes"_s) && onlyPage.contains(u"Tape here"_s));
+        QCOMPARE(onlyPage.count(u"General notes."_s), 1); // the title block's Description row only
+        QCOMPARE(printer.pageText(0).split(u'\n').count(u"General notes."_s), 2); // with it: box too
+        // The dialog's check box.
+        ExportOptionsDialog dialog(u"Export"_s, QPageSize::Letter, true);
+        QCheckBox *flags = nullptr;
+        for (QCheckBox *box : dialog.findChildren<QCheckBox *>())
+            if (box->text().contains(u"Flag notes"_s))
+                flags = box;
+        QVERIFY(flags && flags->isChecked());
+        flags->setChecked(false);
+        dialog.accept();
+        PdfExportOptions saved;
+        ExportOptionsDialog::applySaved(saved);
+        QVERIFY(!saved.flagNotes);
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            QVERIFY(exportBuildPackage(model, out + u"/flag-notes.pdf"_s, PdfExportOptions{}, nullptr) > 0);
             ExportOptionsDialog shown(u"Export Build Package"_s, QPageSize::Letter, true);
             shown.show();
             QTest::qWait(30);

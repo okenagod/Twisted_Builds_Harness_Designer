@@ -324,6 +324,10 @@ struct Note {
     // drawn as a dashed box of this size from `position` with the text as its title.
     // Moving the outline moves what lies inside it. Drawing only, like any note.
     std::optional<QSizeF> frameSize;
+    // Layout notes only: a numbered flag note, drawn as its number in a symbol at `position`
+    // (where it refers to) with its text listed in the printed Notes box. Numbers come from
+    // flagNoteNumbers() (Queries.h).
+    bool flag = false;
     QJsonObject extra;
 
     bool operator==(const Note &) const = default;

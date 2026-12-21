@@ -376,6 +376,29 @@ private slots:
         QCOMPARE(connectionPointLines(h, s1)[1], u"2: C002 FUEL \u2192 J1 : 2 (Engine)"_s);
     }
 
+    // #12: flag notes are numbered from 1 in harness order, layout notes only, no gaps.
+    void flagNotesAreNumbered()
+    {
+        Harness h;
+        auto note = [](const QString &id, NoteCanvas canvas, bool flag) {
+            Note n;
+            n.id = id;
+            n.canvas = canvas;
+            n.text = id.toUpper();
+            n.flag = flag;
+            return n;
+        };
+        h.notes = {note(u"a"_s, NoteCanvas::Layout, true), note(u"b"_s, NoteCanvas::Layout, false),
+                   note(u"s"_s, NoteCanvas::Schematic, true), note(u"c"_s, NoteCanvas::Layout, true)};
+        const QHash<QString, int> numbers = flagNoteNumbers(h);
+        QCOMPARE(numbers.size(), 2);
+        QCOMPARE(numbers.value(u"a"_s), 1);
+        QCOMPARE(numbers.value(u"c"_s), 2); // b is not a flag note, s is on the schematic
+        QCOMPARE(flagNotesInOrder(h), (std::vector<std::pair<int, QString>>{{1, u"A"_s}, {2, u"C"_s}}));
+        h.notes[0].flag = false; // renumbered without a gap
+        QCOMPARE(flagNoteNumbers(h).value(u"c"_s), 1);
+    }
+
     // Paste: points keep the wires that came along (with their new ids); others go spare.
     void assignNewIdsRemapsConnectionPoints()
     {

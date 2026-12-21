@@ -539,6 +539,8 @@ Note readNote(ObjectReader r, NoteCanvas canvas)
                 fail(Tr::tr("%1: an outline must be wider and taller than zero.").arg(f.context()));
             n.frameSize = size;
         }
+    } else {
+        n.flag = r.boolean("flag", false);
     }
     n.extra = r.extra();
     return n;
@@ -974,6 +976,10 @@ QJsonObject writeNote(const Note &n)
         o[u"frame"] = QJsonObject{{u"width"_s, n.frameSize->width()}, {u"height"_s, n.frameSize->height()}};
     else
         o.remove(u"frame");
+    if (n.flag && n.canvas == NoteCanvas::Layout)
+        o[u"flag"] = true;
+    else
+        o.remove(u"flag");
     return o;
 }
 

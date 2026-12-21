@@ -326,7 +326,10 @@ more wires end on it.
   (`addOnSleeving`).
 - `notes` (optional): free text on the layout canvas: `{ "id", "text", "position" }`.
   `position` is the top left of the text; drawing only. Note ids are unique across
-  `layout.json` and `schematic.json`.
+  `layout.json` and `schematic.json`. `flag` (optional, v0.1.3, layout notes only, written
+  only when `true`; no schema bump): a numbered flag note, drawn as its number in a square at
+  `position` with its text listed in the printed Notes box. Numbers are not stored: flag notes
+  are numbered 1, 2, ... in the order of this array. Older versions show it as a plain note.
 - `bend` and `notes` (here and in `schematic.json`) were added without a `schemaVersion`
   change: files without them load as before.
 - `accessories` (schema 3): things fitted along the loom and counted in the BOM. `kind`:

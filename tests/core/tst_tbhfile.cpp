@@ -644,6 +644,27 @@ private slots:
         QCOMPARE(loaded->notes[1].canvas, NoteCanvas::Schematic);
     }
 
+    // #12: a layout note can be a flag note: "flag": true, written only when set, and only on
+    // layout notes (a schematic note never is one).
+    void flagNotesRoundTrip()
+    {
+        Harness h = sampleHarness();
+        QVERIFY(!QJsonDocument::fromJson(io::serializeHarness(h).at(u"layout.json"_s)).object()[u"notes"]
+                     .toArray()[0].toObject().contains(u"flag"_s));
+        h.notes[0].flag = true; // layout note1
+        h.notes[1].flag = true; // schematic note2: not written
+        const io::ZipEntries entries = io::serializeHarness(h);
+        QCOMPARE(QJsonDocument::fromJson(entries.at(u"layout.json"_s)).object()[u"notes"].toArray()[0].toObject()[u"flag"],
+                 QJsonValue(true));
+        QVERIFY(!QJsonDocument::fromJson(entries.at(u"schematic.json"_s)).object()[u"notes"].toArray()[0].toObject()
+                     .contains(u"flag"_s));
+        const auto loaded = io::deserializeHarness(entries, nullptr);
+        QVERIFY(loaded);
+        QVERIFY(loaded->notes[0].flag);
+        QVERIFY(!loaded->notes[1].flag);
+        QVERIFY(loaded->notes[0].extra.isEmpty());
+    }
+
     void schematicSymbolsAreWrittenOnlyWhenSet()
     {
         // Sample: ring terminal fe-ring is a ground, cut end fe-cut has no symbol, splice sp1

@@ -196,6 +196,17 @@ void LayoutView::addNoteAt(const QPointF &scenePos)
     });
 }
 
+void LayoutView::setNoteFlag(const QString &noteId, bool flag)
+{
+    const Note *note = m_document->model()->find<Note>(noteId);
+    if (!note || note->flag == flag)
+        return;
+    Note updated = *note;
+    updated.flag = flag;
+    m_document->undoStack()->push(new UpdateEntityCommand<Note>(m_document->model(), updated,
+                                                                flag ? tr("Flag note") : tr("Unflag note")));
+}
+
 void LayoutView::editNote(const QString &noteId)
 {
     NoteItem *item = m_scene->noteItem(noteId);
@@ -928,6 +939,14 @@ void LayoutView::contextMenuEvent(QContextMenuEvent *event)
         if (item->type() == NoteItemType) {
             const QString id = static_cast<NoteItem *>(item)->id();
             menu.addAction(tr("Edit Note"), this, [this, id] { editNote(id); });
+            if (const Note *note = m_document->model()->find<Note>(id); note && !note->frameSize) {
+                QAction *flag = menu.addAction(tr("&Flag Note"));
+                flag->setCheckable(true);
+                flag->setChecked(note->flag);
+                flag->setToolTip(tr("Show the note as a numbered symbol where it is placed, with its text in the "
+                                    "printed Notes box"));
+                connect(flag, &QAction::toggled, this, [this, id](bool on) { setNoteFlag(id, on); });
+            }
         } else if (item->type() == LayoutAccessoryItemType) {
             const auto *accessory = static_cast<LayoutAccessoryItem *>(item);
             const QString id = accessory->id();

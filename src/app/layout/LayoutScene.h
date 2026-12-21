@@ -43,6 +43,11 @@ public:
 
     void setHighlight(const std::optional<calc::HighlightSet> &set);
     void setShowBundleDiameters(bool on);
+    // Flag notes show their text beside the symbol (on screen); off for the printed layout,
+    // where the text is listed in the Notes box.
+    void setFlagNoteTextShown(bool on);
+    // Hides flag notes (printing without them).
+    void setFlagNotesShown(bool on);
     // The existing (factory) harness (calc::factoryOnlyParts()) is drawn faded; off hides it,
     // leaving the add-on.
     void setShowFactoryHarness(bool on);
@@ -88,6 +93,9 @@ private:
     void applyHighlight();
     QHash<QString, LayoutNodeItem *> m_nodes;
     QHash<QString, LayoutSegmentItem *> m_segments;
+    void refreshFlagNumbers();
+    bool m_flagNoteText = true;
+    bool m_flagNotesShown = true;
     QHash<QString, NoteItem *> m_notes;
     QHash<QString, LayoutAccessoryItem *> m_accessories;
 };

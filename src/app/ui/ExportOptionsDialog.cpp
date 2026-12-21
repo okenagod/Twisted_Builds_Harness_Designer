@@ -16,6 +16,7 @@ namespace {
 constexpr auto kPageSizeKey = "export/pdfPageSize";
 constexpr auto kNotesKey = "export/notes";
 constexpr auto kBomKey = "export/bom";
+constexpr auto kFlagNotesKey = "export/flagNotes";
 
 const QList<QPageSize::PageSizeId> &pageSizes()
 {
@@ -51,6 +52,9 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
         m_notes = new QCheckBox(tr("&Notes box on the layout sheet (the harness description)"), box);
         m_notes->setChecked(saved.notes);
         boxLayout->addWidget(m_notes);
+        m_flagNotes = new QCheckBox(tr("&Flag notes (numbered symbols on the layout, their text in the Notes box)"), box);
+        m_flagNotes->setChecked(saved.flagNotes);
+        boxLayout->addWidget(m_flagNotes);
         m_bom = new QCheckBox(tr("&Bill of materials (parts, wire, cables, sleeving, other items)"), box);
         m_bom->setChecked(saved.bom);
         boxLayout->addWidget(m_bom);
@@ -73,6 +77,8 @@ void ExportOptionsDialog::applyTo(PdfExportOptions &options) const
         options.notes = m_notes->isChecked();
     if (m_bom)
         options.bom = m_bom->isChecked();
+    if (m_flagNotes)
+        options.flagNotes = m_flagNotes->isChecked();
 }
 
 void ExportOptionsDialog::save() const
@@ -84,6 +90,8 @@ void ExportOptionsDialog::save() const
         settings.setValue(QLatin1StringView(kNotesKey), m_notes->isChecked());
     if (m_bom)
         settings.setValue(QLatin1StringView(kBomKey), m_bom->isChecked());
+    if (m_flagNotes)
+        settings.setValue(QLatin1StringView(kFlagNotesKey), m_flagNotes->isChecked());
 }
 
 void ExportOptionsDialog::accept()
@@ -97,6 +105,7 @@ void ExportOptionsDialog::applySaved(PdfExportOptions &options)
     const QSettings settings;
     options.notes = settings.value(QLatin1StringView(kNotesKey), PdfExportOptions{}.notes).toBool();
     options.bom = settings.value(QLatin1StringView(kBomKey), PdfExportOptions{}.bom).toBool();
+    options.flagNotes = settings.value(QLatin1StringView(kFlagNotesKey), PdfExportOptions{}.flagNotes).toBool();
 }
 
 } // namespace tbh::app

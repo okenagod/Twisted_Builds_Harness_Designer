@@ -83,8 +83,32 @@ void LayoutScene::addNote(const Note &note)
     if (note.canvas != NoteCanvas::Layout)
         return;
     auto *item = new NoteItem(note, [this](const QPointF &p) { return m_snap ? snapToCanvasGrid(p) : p; });
+    item->setFlagTextShown(m_flagNoteText);
     addItem(item);
     m_notes.insert(note.id, item);
+    refreshFlagNumbers();
+}
+
+void LayoutScene::refreshFlagNumbers()
+{
+    const QHash<QString, int> numbers = flagNoteNumbers(m_model->harness());
+    for (auto it = m_notes.cbegin(); it != m_notes.cend(); ++it) {
+        it.value()->setFlagNumber(numbers.value(it.key()));
+        it.value()->setVisible(m_flagNotesShown || !it.value()->isFlag());
+    }
+}
+
+void LayoutScene::setFlagNoteTextShown(bool on)
+{
+    m_flagNoteText = on;
+    for (NoteItem *item : std::as_const(m_notes))
+        item->setFlagTextShown(on);
+}
+
+void LayoutScene::setFlagNotesShown(bool on)
+{
+    m_flagNotesShown = on;
+    refreshFlagNumbers();
 }
 
 void LayoutScene::addAccessory(const LayoutAccessory &accessory)
@@ -209,6 +233,7 @@ void LayoutScene::onChanged(EntityKind kind, const QString &id)
     } else if (kind == EntityKind::Note) {
         if (NoteItem *item = m_notes.value(id))
             item->setNote(*m_model->find<Note>(id));
+        refreshFlagNumbers();
         return; // notes do not affect captions
     } else if (kind == EntityKind::LayoutAccessory) {
         if (LayoutAccessoryItem *item = m_accessories.value(id)) {
@@ -224,6 +249,7 @@ void LayoutScene::onRemoved(EntityKind kind, const QString &id)
 {
     if (kind == EntityKind::Note) {
         delete m_notes.take(id);
+        refreshFlagNumbers();
         return;
     }
     if (kind == EntityKind::LayoutAccessory) {
