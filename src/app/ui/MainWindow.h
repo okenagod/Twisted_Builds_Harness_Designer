@@ -75,7 +75,6 @@ private:
     // Prints the build package or the cut list through the system print dialog.
     void printSheets(PrintContent content);
     // Page size picked for printing (and last used), in landscape.
-    std::optional<QPageSize::PageSizeId> askPageSize(const QString &title);
     // Offers to save unsaved changes. Returns false if the user cancels.
     bool maybeSave();
 

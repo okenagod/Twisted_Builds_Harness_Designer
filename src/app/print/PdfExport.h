@@ -20,6 +20,9 @@ struct PdfExportOptions
     // Columns of the printed wire cut list, by key (cutListColumnKeys()), in order; columns
     // left out are not printed. Empty: cutListPrintColumnKeys().
     QStringList cutListColumns;
+    // The Notes box on the layout sheet (the harness description), when there is something
+    // to put in it.
+    bool notes = true;
 };
 
 // Keys of the wire cut list's columns, in the order of the BOM's Cut List tab: cut, number,

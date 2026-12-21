@@ -12,6 +12,7 @@
 #include "SelectionModel.h"
 #include "layout/LayoutScene.h"
 #include "schematic/SchematicScene.h"
+#include "ui/ExportOptionsDialog.h"
 #include "ui/HelpDialog.h"
 #include "ui/LibraryDialog.h"
 #include "model/Queries.h"
@@ -1150,21 +1151,6 @@ QPageSize::PageSizeId storedPageSize(const Harness &harness)
 }
 } // namespace
 
-std::optional<QPageSize::PageSizeId> MainWindow::askPageSize(const QString &title)
-{
-    const QList<QPageSize::PageSizeId> sizes = {QPageSize::Letter, QPageSize::Tabloid, QPageSize::A4, QPageSize::A3};
-    const QStringList names = {tr("Letter (8.5 \u00d7 11 in)"), tr("Tabloid (11 \u00d7 17 in)"), tr("A4"), tr("A3")};
-    const auto stored = storedPageSize(m_document->model()->harness());
-    bool ok = false;
-    const QString choice = QInputDialog::getItem(this, title, tr("Page size (printed in landscape):"), names,
-                                                 int(std::max(qsizetype(0), sizes.indexOf(stored))), false, &ok);
-    if (!ok)
-        return std::nullopt;
-    const QPageSize::PageSizeId size = sizes[names.indexOf(choice)];
-    QSettings().setValue(QStringLiteral("export/pdfPageSize"), int(size));
-    return size;
-}
-
 void MainWindow::printSheets(PrintContent content)
 {
     const Harness &harness = m_document->model()->harness();
@@ -1172,11 +1158,17 @@ void MainWindow::printSheets(PrintContent content)
     printer.setDocName(harness.info.name);
     printer.setPageSize(QPageSize(storedPageSize(harness)));
     printer.setPageOrientation(QPageLayout::Landscape);
+    PdfExportOptions options;
+    if (content == PrintContent::BuildPackage) {
+        ExportOptionsDialog sections(tr("Print Build Package"), std::nullopt, true, this);
+        if (sections.exec() != QDialog::Accepted)
+            return;
+        sections.applyTo(options);
+    }
     QPrintDialog dialog(&printer, this);
     dialog.setWindowTitle(content == PrintContent::CutList ? tr("Print Cut List") : tr("Print Build Package"));
     if (dialog.exec() != QDialog::Accepted)
         return;
-    PdfExportOptions options;
     options.showBundleDiameters = QSettings().value(QStringLiteral("view/bundleDiameters"), true).toBool();
     options.cutListColumns = m_bom->cutListPrintColumns();
     QString error;
@@ -1193,9 +1185,10 @@ void MainWindow::exportPdf(PrintContent content)
     const Harness &harness = m_document->model()->harness();
     const bool cutList = content == PrintContent::CutList;
     const QString title = cutList ? tr("Export Cut List") : tr("Export Build Package");
-    const auto size = askPageSize(title);
-    if (!size)
+    ExportOptionsDialog choices(title, storedPageSize(harness), !cutList, this);
+    if (choices.exec() != QDialog::Accepted)
         return;
+    const QPageSize::PageSizeId size = choices.pageSize();
     QSettings settings;
 
     const QFileInfo file(m_document->filePath());
@@ -1212,7 +1205,8 @@ void MainWindow::exportPdf(PrintContent content)
         path += QStringLiteral(".pdf");
 
     PdfExportOptions options;
-    options.pageSize = QPageSize(*size);
+    choices.applyTo(options);
+    options.pageSize = QPageSize(size);
     options.showBundleDiameters = settings.value(QStringLiteral("view/bundleDiameters"), true).toBool();
     options.cutListColumns = m_bom->cutListPrintColumns();
     QString error;

@@ -653,7 +653,7 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
                          frame.height() - 2 * inset - headingHeight - titleHeight - pt(8));
     // Notes (the description in full) on the layout sheets: in the strip left of the title
     // block, growing up into the drawing (by at most half of it) when the text is longer.
-    const QString notes = notesText(harness.info);
+    const QString notes = options.notes ? notesText(harness.info) : QString();
     QRectF notesBox;
     if (!notes.isEmpty()) {
         // Flush with the frame's bottom-left corner, as the title block is with the right one.

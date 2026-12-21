@@ -29,6 +29,7 @@ add_library(tbh_app_lib STATIC
     ui/ConnectorEdits.h ui/ConnectorEdits.cpp
     ui/Format.h ui/Format.cpp
     ui/HelpDialog.h ui/HelpDialog.cpp
+    ui/ExportOptionsDialog.h ui/ExportOptionsDialog.cpp
     ui/LibraryDialog.h ui/LibraryDialog.cpp
     ui/LibraryPartsPages.h ui/LibraryPartsPages.cpp
     ui/MainWindow.h ui/MainWindow.cpp

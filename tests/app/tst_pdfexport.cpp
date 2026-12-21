@@ -4,11 +4,16 @@
 #include "model/HarnessModel.h"
 #include "io/TbhFile.h"
 #include "print/PdfExport.h"
+#include "ui/ExportOptionsDialog.h"
 
 #include <QFile>
 #include <QPrinter>
 #include <QRegularExpression>
 #include <QTemporaryDir>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QTest>
 
 #include <algorithm>
@@ -39,6 +44,16 @@ class TestPdfExport : public QObject
     Q_OBJECT
 
 private slots:
+    void initTestCase()
+    {
+        // Export choices are remembered in QSettings: keep tests away from the real ones.
+        QStandardPaths::setTestModeEnabled(true);
+        QCoreApplication::setOrganizationName(u"tbh-tests"_s);
+        QCoreApplication::setApplicationName(u"tst_pdfexport"_s);
+        QSettings().clear();
+    }
+    void cleanupTestCase() { QSettings().clear(); }
+
     void writesEverySheet()
     {
         QTemporaryDir dir;
@@ -347,6 +362,75 @@ private slots:
         }
         model.reset(h);
         QVERIFY(exportBuildPackage(model, out + u"/m7-build-package.pdf"_s, PdfExportOptions{}, nullptr) > 0);
+    }
+
+    // #12 step 1: the options asked before exporting or printing. Untouched, they give
+    // exactly the sheets of before (same pages, same text in the same places); unticking
+    // Notes drops only the Notes box; the choices are remembered.
+    void exportOptionsDefaultsKeepTheSheets()
+    {
+        QSettings().clear();
+        HarnessModel model;
+        Harness h = bomSample();
+        h.info.description = u"Camaro engine bay."_s;
+        model.reset(h);
+        auto record = [&](const PdfExportOptions &options, PrintContent content) {
+            RecordingPrinter printer;
+            paintSheets(model, printer, content, options, nullptr);
+            QStringList lines;
+            for (size_t p = 0; p < printer.pages().size(); ++p)
+                for (const PrintedText &t : printer.pages()[p])
+                    lines << u"%1 %2,%3 %4"_s.arg(p).arg(qRound(t.position.x())).arg(qRound(t.position.y())).arg(t.text);
+            return lines;
+        };
+        ExportOptionsDialog dialog(u"Export"_s, QPageSize::A3, true);
+        PdfExportOptions fromDialog;
+        dialog.applyTo(fromDialog);
+        PdfExportOptions saved;
+        ExportOptionsDialog::applySaved(saved);
+        for (PrintContent content : {PrintContent::BuildPackage, PrintContent::CutList}) {
+            QCOMPARE(record(fromDialog, content), record(PdfExportOptions{}, content));
+            QCOMPARE(record(saved, content), record(PdfExportOptions{}, content));
+        }
+        QCOMPARE(dialog.pageSize(), QPageSize::A3);
+
+        // Notes unticked: the same sheets without the Notes box (its heading and text).
+        auto *notes = dialog.findChild<QCheckBox *>();
+        QVERIFY(notes && notes->isChecked());
+        notes->setChecked(false);
+        PdfExportOptions noNotes;
+        dialog.applyTo(noNotes);
+        QVERIFY(!noNotes.notes);
+        const QStringList with = record(PdfExportOptions{}, PrintContent::BuildPackage);
+        const QStringList without = record(noNotes, PrintContent::BuildPackage);
+        QStringList dropped;
+        for (const QString &line : with) {
+            if (!without.contains(line))
+                dropped << line.section(u' ', 2);
+        }
+        QCOMPARE(dropped, (QStringList{u"Notes"_s, u"Camaro engine bay."_s}));
+        QCOMPARE(without.size(), with.size() - 2);
+
+        // Remembered once accepted, page size too; a dialog without sections keeps them.
+        auto *size = dialog.findChild<QComboBox *>();
+        size->setCurrentIndex(size->findData(int(QPageSize::Tabloid)));
+        dialog.accept();
+        PdfExportOptions again;
+        ExportOptionsDialog::applySaved(again);
+        QVERIFY(!again.notes);
+        QCOMPARE(QSettings().value(u"export/pdfPageSize"_s).toInt(), int(QPageSize::Tabloid));
+        ExportOptionsDialog cutList(u"Cut list"_s, QPageSize::Letter, false);
+        QVERIFY(!cutList.findChild<QCheckBox *>());
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            ExportOptionsDialog shown(u"Export Build Package"_s, QPageSize::Letter, true);
+            shown.show();
+            QTest::qWait(30);
+            shown.grab().save(out + u"/export-options.png"_s);
+        }
+        cutList.accept();
+        ExportOptionsDialog::applySaved(again);
+        QVERIFY(!again.notes);
+        QSettings().clear();
     }
 
     void unwritablePathFails()
