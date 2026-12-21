@@ -4,7 +4,9 @@
 #include "calc/WireLength.h"
 #include "commands/EntityCommands.h"
 #include "commands/HarnessCommands.h"
+#include "model/Assembly.h"
 #include "model/Fragment.h"
+#include "model/Library.h"
 #include "model/PinLabels.h"
 #include "model/Queries.h"
 
@@ -1304,6 +1306,95 @@ std::unique_ptr<QUndoCommand> removeFromSheet(HarnessModel *model, const QSet<QS
     if (placements.empty())
         return nullptr;
     return std::make_unique<SetPlacementsCommand>(model, placements, Tr::tr("Remove from sheet"));
+}
+
+namespace {
+
+// Runs commands built elsewhere as one undo step: redo in order, undo in reverse.
+class ChainCommand : public QUndoCommand
+{
+public:
+    explicit ChainCommand(const QString &text)
+        : QUndoCommand(text)
+    {
+    }
+    void add(std::unique_ptr<QUndoCommand> command)
+    {
+        if (command)
+            m_commands.push_back(std::move(command));
+    }
+    void redo() override
+    {
+        for (const auto &command : m_commands)
+            command->redo();
+    }
+    void undo() override
+    {
+        for (auto it = m_commands.rbegin(); it != m_commands.rend(); ++it)
+            (*it)->undo();
+    }
+
+private:
+    std::vector<std::unique_ptr<QUndoCommand>> m_commands;
+};
+
+// The entries of `assembly` that `library` lacks.
+Library missingParts(const Library &assembly, const Library &library)
+{
+    Library missing;
+    for (const WireType &t : assembly.wireTypes)
+        if (!library.wireType(t.id))
+            missing.wireTypes.push_back(t);
+    for (const Sleeving &s : assembly.sleevings)
+        if (!library.sleeving(s.id))
+            missing.sleevings.push_back(s);
+    for (const ConnectorPart &p : assembly.connectorParts)
+        if (!library.connectorPart(p.partNumber))
+            missing.connectorParts.push_back(p);
+    for (const PinPart &p : assembly.pinParts)
+        if (!library.pinPart(p.kind, p.partNumber))
+            missing.pinParts.push_back(p);
+    for (const BootPart &p : assembly.bootParts)
+        if (!library.bootPart(p.partNumber))
+            missing.bootParts.push_back(p);
+    return missing;
+}
+
+} // namespace
+
+std::unique_ptr<QUndoCommand> insertAssembly(HarnessModel *model, Harness assembly, QPointF center,
+                                             QSet<QString> *newItemIds, const QString &sheetId)
+{
+    const QString name = assembly.info.name;
+    prepareAssembly(assembly, model->harness());
+    // Centre the items (connectors, splices, free ends) on `center`. Min/max by hand:
+    // QRectF::united() skips the zero-size rectangles of single points.
+    QPointF low, high;
+    bool any = false;
+    auto include = [&](const QString &id) {
+        const auto it = assembly.schematic.placements.find(id);
+        if (it == assembly.schematic.placements.end())
+            return;
+        const QPointF p = it->second.position;
+        low = any ? QPointF(std::min(low.x(), p.x()), std::min(low.y(), p.y())) : p;
+        high = any ? QPointF(std::max(high.x(), p.x()), std::max(high.y(), p.y())) : p;
+        any = true;
+    };
+    for (const Connector &c : assembly.connectors)
+        include(c.id);
+    for (const Splice &s : assembly.splices)
+        include(s.id);
+    for (const FreeEnd &f : assembly.freeEnds)
+        include(f.id);
+    const QPointF offset = center - (low + high) / 2;
+    const Library missing = missingParts(assembly.library, model->library());
+
+    auto chain = std::make_unique<ChainCommand>(name.isEmpty() ? Tr::tr("Insert assembly")
+                                                               : Tr::tr("Insert assembly %1").arg(name));
+    if (!missing.isEmpty())
+        chain->add(std::make_unique<SetEmbeddedLibraryCommand>(model, mergeLibraries(model->harness().library, missing)));
+    chain->add(pasteFragment(model, std::move(assembly), offset, newItemIds, sheetId));
+    return chain;
 }
 
 } // namespace tbh::app

@@ -22,6 +22,26 @@ private:
     HarnessInfo m_new;
 };
 
+// Changes the parts embedded in the harness (#13: parts an inserted assembly brings).
+class SetEmbeddedLibraryCommand : public QUndoCommand
+{
+public:
+    SetEmbeddedLibraryCommand(HarnessModel *model, Library newLibrary, QUndoCommand *parent = nullptr)
+        : QUndoCommand(parent)
+        , m_model(model)
+        , m_old(model->harness().library)
+        , m_new(std::move(newLibrary))
+    {
+    }
+    void redo() override { m_model->setEmbeddedLibrary(m_new); }
+    void undo() override { m_model->setEmbeddedLibrary(m_old); }
+
+private:
+    HarnessModel *m_model;
+    Library m_old;
+    Library m_new;
+};
+
 // Changes harness settings (allowances, service loop, rounding, waste factors...).
 class SetHarnessSettingsCommand : public QUndoCommand
 {

@@ -729,6 +729,99 @@ private slots:
         QFile::remove(libraryStore::userLibraryPath());
     }
 
+    // #13 step 2: inserting an assembly copies it in one undo step: clashing labels numbered,
+    // fresh ids and circuit ids, centred where asked, the wires between its items, and the
+    // parts the user's libraries lack added to the drawing's embedded parts (D13-4) but not
+    // the parts the user has. Undo takes all of it back, embedded parts included.
+    void insertAssemblyIsOneCopy()
+    {
+        Document doc;
+        Library user;
+        ConnectorPart known;
+        known.partNumber = u"KNOWN-1"_s;
+        known.description = u"mine"_s;
+        user.connectorParts = {known};
+        doc.model()->setUserLibrary(user);
+        Harness h;
+        Connector existing;
+        existing.id = u"e1"_s;
+        existing.label = u"ECU"_s;
+        h.connectors = {existing};
+        doc.model()->reset(h);
+
+        Harness assembly;
+        assembly.info.name = u"MotoHawk"_s;
+        auto connector = [](const QString &id, const QString &label, const QString &part) {
+            Connector c;
+            c.id = id;
+            c.label = label;
+            c.partNumber = part;
+            Pin pin;
+            pin.id = id + u"-1"_s;
+            pin.label = u"1"_s;
+            pin.circuitText = u"CAN H"_s;
+            c.pins = {pin};
+            return c;
+        };
+        assembly.connectors = {connector(u"a"_s, u"ECU"_s, u"MX-112"_s), connector(u"b"_s, u"ECU B"_s, u"KNOWN-1"_s)};
+        Wire w;
+        w.id = u"aw"_s;
+        w.circuitId = u"C001"_s;
+        w.endA = PinRef{u"a"_s, u"a-1"_s};
+        w.endB = PinRef{u"b"_s, u"b-1"_s};
+        assembly.wires = {w};
+        assembly.schematic.placements[u"a"_s] = SchematicPlacement{QPointF(0, 0), false, 0, {}};
+        assembly.schematic.placements[u"b"_s] = SchematicPlacement{QPointF(200, 100), false, 0, {}};
+        ConnectorPart mx;
+        mx.partNumber = u"MX-112"_s;
+        mx.approximate = true;
+        ConnectorPart theirs = known;
+        theirs.description = u"theirs"_s;
+        assembly.library.connectorParts = {mx, theirs};
+
+        QSet<QString> newIds;
+        doc.undoStack()->push(insertAssembly(doc.model(), assembly, QPointF(500, 300), &newIds).release());
+        const Harness &after = doc.model()->harness();
+        QCOMPARE(after.connectors.size(), size_t(3));
+        QCOMPARE(newIds.size(), 2);
+        QStringList labels;
+        for (const Connector &c : after.connectors)
+            labels << c.label;
+        QCOMPARE(labels, (QStringList{u"ECU"_s, u"ECU-2"_s, u"ECU B"_s}));
+        const Connector &a = after.connectors[1];
+        const Connector &b = after.connectors[2];
+        QVERIFY(newIds.contains(a.id) && newIds.contains(b.id) && a.id != u"a"_s);
+        QCOMPARE(a.pins[0].circuitText, u"CAN H"_s);
+        QCOMPARE(after.wires.size(), size_t(1));
+        QCOMPARE(std::get<PinRef>(after.wires[0].endA).connectorId, a.id);
+        QCOMPARE(std::get<PinRef>(after.wires[0].endB).connectorId, b.id);
+        // Centred on (500, 300): the items spanned (0,0)-(200,100), centre (100, 50).
+        QCOMPARE(doc.model()->placement(a.id)->position, QPointF(400, 250));
+        QCOMPARE(doc.model()->placement(b.id)->position, QPointF(600, 350));
+        // MX-112 came along (still approximate); the user's KNOWN-1 is used, not theirs.
+        QVERIFY(doc.model()->library().connectorPart(u"MX-112"_s));
+        QVERIFY(doc.model()->library().connectorPart(u"MX-112"_s)->approximate);
+        QCOMPARE(after.library.connectorParts.size(), size_t(1));
+        QCOMPARE(doc.model()->library().connectorPart(u"KNOWN-1"_s)->description, u"mine"_s);
+        QCOMPARE(doc.undoStack()->count(), 1);
+        QCOMPARE(doc.undoStack()->undoText(), u"Insert assembly MotoHawk"_s);
+
+        // Inserted again: the next free label.
+        doc.undoStack()->push(insertAssembly(doc.model(), assembly, QPointF(0, 0), nullptr).release());
+        QCOMPARE(doc.model()->harness().connectors[3].label, u"ECU-3"_s);
+        QCOMPARE(doc.model()->harness().connectors[4].label, u"ECU B-2"_s);
+        QVERIFY(doc.model()->harness().wires[0].circuitId != doc.model()->harness().wires[1].circuitId);
+        doc.undoStack()->undo();
+        doc.undoStack()->undo();
+        QCOMPARE(doc.model()->harness().connectors.size(), size_t(1));
+        QVERIFY(doc.model()->harness().wires.empty());
+        QVERIFY(doc.model()->harness().library.isEmpty());
+        QVERIFY(!doc.model()->library().connectorPart(u"MX-112"_s));
+        doc.undoStack()->redo();
+        QCOMPARE(doc.model()->harness().connectors.size(), size_t(3));
+        QVERIFY(doc.model()->library().connectorPart(u"MX-112"_s));
+    }
+
     // #8: wedgelocks added to seed housings a user already has reach their copy once, unless
     // they gave the housing accessories of their own.
     void seedAccessoriesReachExistingHousings()

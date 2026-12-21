@@ -68,6 +68,15 @@ void HarnessModel::setUserLibrary(Library library)
     emit libraryChanged();
 }
 
+void HarnessModel::setEmbeddedLibrary(Library library)
+{
+    if (m_harness.library == library)
+        return;
+    m_harness.library = std::move(library);
+    m_library = mergeLibraries(m_userLibrary, m_harness.library);
+    emit libraryChanged();
+}
+
 void HarnessModel::setInfo(const HarnessInfo &info)
 {
     if (m_harness.info == info)

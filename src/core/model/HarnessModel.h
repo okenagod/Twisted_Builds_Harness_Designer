@@ -53,6 +53,10 @@ public:
     const Library &library() const { return m_library; }
     const Library &userLibrary() const { return m_userLibrary; }
     void setUserLibrary(Library library);
+    // The parts embedded in the harness (Harness::library), used under the user's library.
+    // Inserting an assembly brings the parts the user's libraries lack (#13); undoable
+    // through SetEmbeddedLibraryCommand.
+    void setEmbeddedLibrary(Library library);
 
     void setInfo(const HarnessInfo &info);
     void setSettings(const Settings &settings);
