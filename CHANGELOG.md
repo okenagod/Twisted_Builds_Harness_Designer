@@ -24,6 +24,9 @@
     owner* (Harness panel, saved with the design, so it stays with the shop that designed it)
     or else *Edit > Preferences > Printing > Company name*; the program never fills in a name
     of its own.
+  - **Presets:** *Full build package*, *Customer review* (the schematic alone, share-safe) and
+    *Supplier quote* (layout and BOM) set every choice at once; *Save As...* keeps your own,
+    which you can rename or delete.
 - **Your logo and company text on every sheet.** *Edit > Preferences > Printing* takes a logo
   (PNG or JPEG) and up to 3 lines of text (name, address, "Proprietary...") for the top of
   each title block.

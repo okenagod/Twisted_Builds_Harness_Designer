@@ -10,11 +10,19 @@
 #include <QGroupBox>
 #include <QPushButton>
 #include <QLabel>
+#include <QSignalBlocker>
+#include <QMessageBox>
+#include <QInputDialog>
+#include <QHBoxLayout>
 #include <QLineEdit>
 #include <QSettings>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace tbh::app {
+
+using namespace Qt::StringLiterals;
 
 namespace {
 
@@ -31,6 +39,16 @@ constexpr auto kHideManufacturersKey = "export/hideManufacturers";
 constexpr auto kHideLengthsKey = "export/hideLengths";
 constexpr auto kNoticeKey = "export/notice";
 constexpr auto kNoticeTextKey = "export/noticeText";
+constexpr auto kPresetsKey = "export/presets";
+
+// The choice keys a preset holds (PdfExportOptions fields).
+const QStringList &choiceKeys()
+{
+    static const QStringList keys = {u"layout"_s, u"schematic"_s, u"cutList"_s, u"pinouts"_s, u"bom"_s,
+                                     u"description"_s, u"flagNotes"_s, u"hidePartNumbers"_s,
+                                     u"hideManufacturers"_s, u"hideLengths"_s, u"notice"_s, u"noticeText"_s};
+    return keys;
+}
 
 const QList<QPageSize::PageSizeId> &pageSizes()
 {
@@ -61,6 +79,58 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
     if (sections) {
         PdfExportOptions saved;
         applySaved(saved);
+        // Phase 9 C: presets.
+        m_preset = new QComboBox(this);
+        m_preset->setAccessibleName(tr("Preset"));
+        auto *savePreset = new QPushButton(tr("Sa&ve As..."), this);
+        savePreset->setToolTip(tr("Save these choices as a preset of your own"));
+        m_renamePreset = new QPushButton(tr("&Rename..."), this);
+        m_deletePreset = new QPushButton(tr("Dele&te"), this);
+        auto *presetRow = new QHBoxLayout;
+        auto *presetLabel = new QLabel(tr("Pr&eset:"), this);
+        presetLabel->setBuddy(m_preset);
+        presetRow->addWidget(presetLabel);
+        presetRow->addWidget(m_preset, 1);
+        presetRow->addWidget(savePreset);
+        presetRow->addWidget(m_renamePreset);
+        presetRow->addWidget(m_deletePreset);
+        layout->addLayout(presetRow);
+        connect(m_preset, &QComboBox::activated, this, [this] {
+            const QString name = m_preset->currentData().toString();
+            if (!name.isEmpty())
+                selectPreset(name);
+        });
+        connect(savePreset, &QPushButton::clicked, this, [this] {
+            bool ok = false;
+            const QString name = QInputDialog::getText(this, tr("Save Preset"), tr("Preset name:"), QLineEdit::Normal,
+                                                       currentPreset(), &ok);
+            if (!ok)
+                return;
+            const auto all = presets();
+            const bool exists = std::any_of(all.begin(), all.end(), [&](const Preset &p) {
+                return !p.builtIn && p.name == name.trimmed();
+            });
+            if (exists && QMessageBox::question(this, tr("Save Preset"), tr("Replace the preset \"%1\"?").arg(name.trimmed()))
+                              != QMessageBox::Yes)
+                return;
+            QString error;
+            if (!savePresetAs(name, &error))
+                QMessageBox::warning(this, tr("Save Preset"), error);
+        });
+        connect(m_renamePreset, &QPushButton::clicked, this, [this] {
+            const QString from = currentPreset();
+            bool ok = false;
+            const QString to = QInputDialog::getText(this, tr("Rename Preset"), tr("New name:"), QLineEdit::Normal, from, &ok);
+            QString error;
+            if (ok && !renamePreset(from, to, &error))
+                QMessageBox::warning(this, tr("Rename Preset"), error);
+        });
+        connect(m_deletePreset, &QPushButton::clicked, this, [this] {
+            const QString name = currentPreset();
+            if (QMessageBox::question(this, tr("Delete Preset"), tr("Delete the preset \"%1\"?").arg(name))
+                == QMessageBox::Yes)
+                deletePreset(name);
+        });
         // Phase 9 A: the sheets, e.g. the schematic alone for a customer.
         auto *sheetsBox = new QGroupBox(tr("Sheets"), this);
         auto *sheetsLayout = new QVBoxLayout(sheetsBox);
@@ -120,6 +190,10 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
         connect(m_notice, &QCheckBox::toggled, m_noticeText, &QWidget::setEnabled);
         shareLayout->addWidget(m_noticeText);
         layout->addWidget(share);
+        for (QCheckBox *box : choiceBoxes())
+            connect(box, &QCheckBox::toggled, this, &ExportOptionsDialog::refreshPresets);
+        connect(m_noticeText, &QLineEdit::textChanged, this, &ExportOptionsDialog::refreshPresets);
+        refreshPresets();
     }
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     m_ok = buttons->button(QDialogButtonBox::Ok);
@@ -127,6 +201,198 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     layout->addWidget(buttons);
     updateOk();
+}
+
+QList<QCheckBox *> ExportOptionsDialog::choiceBoxes() const
+{
+    return {m_layout, m_schematic, m_cutList, m_pinouts, m_bom, m_notes, m_flagNotes,
+            m_hidePartNumbers, m_hideManufacturers, m_hideLengths, m_notice};
+}
+
+std::vector<ExportOptionsDialog::Preset> ExportOptionsDialog::presets()
+{
+    std::vector<Preset> result;
+    const PdfExportOptions full;
+    result.push_back({tr("Full build package"), choicesOf(full), true});
+    PdfExportOptions review;
+    review.layout = review.cutList = review.pinouts = review.bom = false;
+    review.hidePartNumbers = review.hideManufacturers = review.hideLengths = review.notice = true;
+    result.push_back({tr("Customer review"), choicesOf(review), true});
+    PdfExportOptions quote;
+    quote.schematic = quote.cutList = quote.pinouts = false;
+    quote.bom = true;
+    result.push_back({tr("Supplier quote"), choicesOf(quote), true});
+    const QVariantMap mine = QSettings().value(QLatin1StringView(kPresetsKey)).toMap();
+    for (auto it = mine.begin(); it != mine.end(); ++it) // QVariantMap: sorted by name
+        result.push_back({it.key(), it.value().toMap(), false});
+    return result;
+}
+
+QVariantMap ExportOptionsDialog::choicesOf(const PdfExportOptions &o)
+{
+    return {{u"layout"_s, o.layout},
+            {u"schematic"_s, o.schematic},
+            {u"cutList"_s, o.cutList},
+            {u"pinouts"_s, o.pinouts},
+            {u"bom"_s, o.bom},
+            {u"description"_s, o.description},
+            {u"flagNotes"_s, o.flagNotes},
+            {u"hidePartNumbers"_s, o.hidePartNumbers},
+            {u"hideManufacturers"_s, o.hideManufacturers},
+            {u"hideLengths"_s, o.hideLengths},
+            {u"notice"_s, o.notice},
+            {u"noticeText"_s, o.noticeText.trimmed().isEmpty() ? defaultNoticeText() : o.noticeText}};
+}
+
+void ExportOptionsDialog::applyChoices(const QVariantMap &c, PdfExportOptions &o)
+{
+    auto flag = [&](const QString &key, bool &field) {
+        if (c.contains(key))
+            field = c.value(key).toBool();
+    };
+    flag(u"layout"_s, o.layout);
+    flag(u"schematic"_s, o.schematic);
+    flag(u"cutList"_s, o.cutList);
+    flag(u"pinouts"_s, o.pinouts);
+    flag(u"bom"_s, o.bom);
+    flag(u"description"_s, o.description);
+    flag(u"flagNotes"_s, o.flagNotes);
+    flag(u"hidePartNumbers"_s, o.hidePartNumbers);
+    flag(u"hideManufacturers"_s, o.hideManufacturers);
+    flag(u"hideLengths"_s, o.hideLengths);
+    flag(u"notice"_s, o.notice);
+    if (c.contains(u"noticeText"_s))
+        o.noticeText = c.value(u"noticeText"_s).toString();
+}
+
+void ExportOptionsDialog::setChoices(const PdfExportOptions &o)
+{
+    m_settingChoices = true;
+    m_layout->setChecked(o.layout);
+    m_schematic->setChecked(o.schematic);
+    m_cutList->setChecked(o.cutList);
+    m_pinouts->setChecked(o.pinouts);
+    m_bom->setChecked(o.bom);
+    m_notes->setChecked(o.description);
+    m_flagNotes->setChecked(o.flagNotes);
+    m_hidePartNumbers->setChecked(o.hidePartNumbers);
+    m_hideManufacturers->setChecked(o.hideManufacturers);
+    m_hideLengths->setChecked(o.hideLengths);
+    m_notice->setChecked(o.notice);
+    m_noticeText->setText(o.noticeText.trimmed().isEmpty() ? defaultNoticeText() : o.noticeText);
+    m_settingChoices = false;
+    refreshPresets();
+    updateOk();
+}
+
+QString ExportOptionsDialog::currentPreset() const
+{
+    if (!m_layout)
+        return {};
+    PdfExportOptions now;
+    applyTo(now);
+    const QVariantMap mine = choicesOf(now);
+    for (const Preset &p : presets()) {
+        PdfExportOptions theirs;
+        applyChoices(p.choices, theirs);
+        if (choicesOf(theirs) == mine)
+            return p.name;
+    }
+    return {};
+}
+
+bool ExportOptionsDialog::selectPreset(const QString &name)
+{
+    for (const Preset &p : presets()) {
+        if (p.name == name) {
+            PdfExportOptions o;
+            applyChoices(p.choices, o);
+            setChoices(o);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ExportOptionsDialog::savePresetAs(const QString &rawName, QString *error)
+{
+    const QString name = rawName.trimmed();
+    for (const Preset &p : presets()) {
+        if (p.builtIn && p.name.compare(name, Qt::CaseInsensitive) == 0) {
+            *error = tr("\"%1\" is a built-in preset. Choose another name.").arg(name);
+            return false;
+        }
+    }
+    if (name.isEmpty()) {
+        *error = tr("Enter a name for the preset.");
+        return false;
+    }
+    PdfExportOptions now;
+    applyTo(now);
+    QSettings settings;
+    QVariantMap mine = settings.value(QLatin1StringView(kPresetsKey)).toMap();
+    mine.insert(name, choicesOf(now));
+    settings.setValue(QLatin1StringView(kPresetsKey), mine);
+    refreshPresets();
+    return true;
+}
+
+bool ExportOptionsDialog::renamePreset(const QString &from, const QString &rawTo, QString *error)
+{
+    QSettings settings;
+    QVariantMap mine = settings.value(QLatin1StringView(kPresetsKey)).toMap();
+    if (!mine.contains(from)) {
+        *error = tr("Only your own presets can be renamed.");
+        return false;
+    }
+    const QString to = rawTo.trimmed();
+    if (to == from)
+        return true;
+    for (const Preset &p : presets()) {
+        if (p.name.compare(to, Qt::CaseInsensitive) == 0 && p.name != from) {
+            *error = tr("There is already a preset called \"%1\".").arg(to);
+            return false;
+        }
+    }
+    if (to.isEmpty()) {
+        *error = tr("Enter a name for the preset.");
+        return false;
+    }
+    mine.insert(to, mine.take(from));
+    settings.setValue(QLatin1StringView(kPresetsKey), mine);
+    refreshPresets();
+    return true;
+}
+
+bool ExportOptionsDialog::deletePreset(const QString &name)
+{
+    QSettings settings;
+    QVariantMap mine = settings.value(QLatin1StringView(kPresetsKey)).toMap();
+    if (!mine.remove(name))
+        return false; // built-in or unknown
+    settings.setValue(QLatin1StringView(kPresetsKey), mine);
+    refreshPresets();
+    return true;
+}
+
+void ExportOptionsDialog::refreshPresets()
+{
+    if (!m_preset || m_settingChoices)
+        return;
+    const QString current = currentPreset();
+    const QSignalBlocker block(m_preset);
+    m_preset->clear();
+    if (current.isEmpty())
+        m_preset->addItem(tr("Custom"), QString());
+    bool own = false;
+    for (const Preset &p : presets()) {
+        m_preset->addItem(p.name, p.name);
+        if (p.name == current)
+            own = !p.builtIn;
+    }
+    m_preset->setCurrentIndex(std::max(0, m_preset->findData(current)));
+    m_renamePreset->setEnabled(own);
+    m_deletePreset->setEnabled(own);
 }
 
 void ExportOptionsDialog::updateOk()

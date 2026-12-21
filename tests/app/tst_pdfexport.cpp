@@ -739,6 +739,107 @@ private slots:
         QSettings().clear();
     }
 
+    // Phase 9 C: presets. Built in: Full build package (the defaults), Customer review (the
+    // schematic alone, every share-safe option), Supplier quote (layout and BOM); the
+    // user's own are saved, renamed and deleted in the app settings. The drop-down names the
+    // preset matching the boxes, else Custom.
+    void exportPresets()
+    {
+        QSettings().clear();
+        ExportOptionsDialog dialog(u"Export"_s, QPageSize::Letter, true);
+        QVERIFY2(dialog.sizeHint().height() < 600, // fits a 768 px laptop screen
+                  qPrintable(QString::number(dialog.sizeHint().height())));
+        QComboBox *preset = nullptr;
+        for (QComboBox *combo : dialog.findChildren<QComboBox *>())
+            if (combo->accessibleName() == u"Preset"_s)
+                preset = combo;
+        QVERIFY(preset);
+        QPushButton *rename = nullptr, *remove = nullptr;
+        for (QPushButton *b : dialog.findChildren<QPushButton *>()) {
+            if (b->text() == u"&Rename..."_s)
+                rename = b;
+            if (b->text() == u"Dele&te"_s)
+                remove = b;
+        }
+        QVERIFY(rename && remove);
+        QCOMPARE(dialog.currentPreset(), u"Full build package"_s);
+        QCOMPARE(preset->currentText(), u"Full build package"_s);
+        QVERIFY(!rename->isEnabled() && !remove->isEnabled()); // built-in
+        const auto builtIn = ExportOptionsDialog::presets();
+        QCOMPARE(builtIn.size(), size_t(3));
+
+        QVERIFY(dialog.selectPreset(u"Customer review"_s));
+        PdfExportOptions review;
+        dialog.applyTo(review);
+        QVERIFY(review.schematic && !review.layout && !review.cutList && !review.pinouts && !review.bom);
+        QVERIFY(review.hidePartNumbers && review.hideManufacturers && review.hideLengths && review.notice);
+        QCOMPARE(review.noticeText, defaultNoticeText());
+        QCOMPARE(preset->currentText(), u"Customer review"_s);
+        HarnessModel model;
+        model.reset(bomSample());
+        RecordingPrinter printer;
+        QCOMPARE(paintSheets(model, printer, PrintContent::BuildPackage, review, nullptr), 1);
+        QVERIFY(!printer.pageText(0).contains(u"ECU-PN"_s));
+        QVERIFY(printer.pageText(0).contains(u"CONFIDENTIAL - for review only."_s));
+
+        QVERIFY(dialog.selectPreset(u"Supplier quote"_s));
+        PdfExportOptions quote;
+        dialog.applyTo(quote);
+        QVERIFY(quote.layout && quote.bom && !quote.schematic && !quote.cutList && !quote.pinouts);
+        QVERIFY(!quote.hidePartNumbers && !quote.notice);
+        QVERIFY(dialog.selectPreset(u"Full build package"_s));
+        PdfExportOptions full;
+        dialog.applyTo(full);
+        QCOMPARE(ExportOptionsDialog::choicesOf(full), ExportOptionsDialog::choicesOf(PdfExportOptions{}));
+        QVERIFY(!dialog.selectPreset(u"Nope"_s));
+
+        // A change of a box: Custom. Saved as the user's own: named, then renamed, deleted.
+        QCheckBox *pinouts = nullptr, *layout = nullptr;
+        for (QCheckBox *box : dialog.findChildren<QCheckBox *>()) {
+            if (box->text().startsWith(u"P&inouts"_s))
+                pinouts = box;
+            if (box->text().startsWith(u"&Layout"_s))
+                layout = box;
+        }
+        layout->setChecked(false);
+        QCOMPARE(dialog.currentPreset(), QString());
+        QCOMPARE(preset->currentText(), u"Custom"_s);
+        QString error;
+        QVERIFY(!dialog.savePresetAs(u" customer REVIEW "_s, &error)); // a built-in name
+        QVERIFY(error.contains(u"built-in"_s));
+        QVERIFY(!dialog.savePresetAs(u"  "_s, &error));
+        QVERIFY(dialog.savePresetAs(u" Ford review "_s, &error));
+        QCOMPARE(dialog.currentPreset(), u"Ford review"_s);
+        QCOMPARE(preset->currentText(), u"Ford review"_s);
+        QVERIFY(rename->isEnabled() && remove->isEnabled());
+        QVERIFY(preset->findText(u"Custom"_s) < 0);
+        // Remembered for the next dialog, with its choices.
+        {
+            ExportOptionsDialog next(u"Export"_s, QPageSize::Letter, true);
+            QVERIFY(next.selectPreset(u"Ford review"_s));
+            PdfExportOptions ford;
+            next.applyTo(ford);
+            QVERIFY(!ford.layout && ford.schematic && ford.cutList && ford.pinouts);
+        }
+        QVERIFY(!dialog.renamePreset(u"Customer review"_s, u"Mine"_s, &error)); // built-in
+        QVERIFY(!dialog.renamePreset(u"Ford review"_s, u"Supplier Quote"_s, &error)); // taken
+        QVERIFY(dialog.renamePreset(u"Ford review"_s, u"Ford"_s, &error));
+        QCOMPARE(dialog.currentPreset(), u"Ford"_s);
+        pinouts->setChecked(false); // Custom again, Ford stays saved
+        QCOMPARE(dialog.currentPreset(), QString());
+        QVERIFY(dialog.selectPreset(u"Ford"_s));
+        QVERIFY(pinouts->isChecked() && !layout->isChecked());
+        QVERIFY(!dialog.deletePreset(u"Supplier quote"_s));
+        QVERIFY(dialog.deletePreset(u"Ford"_s));
+        QCOMPARE(ExportOptionsDialog::presets().size(), size_t(3));
+        QCOMPARE(dialog.currentPreset(), QString()); // the boxes stay as they were
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            dialog.selectPreset(u"Customer review"_s);
+            dialog.grab().save(out + u"/export-presets.png"_s);
+        }
+        QSettings().clear();
+    }
+
     // #12 step 2: Bill of materials sheets after the pinouts, only when ticked; the other
     // sheets do not change.
     void bomSheetsWhenTicked()

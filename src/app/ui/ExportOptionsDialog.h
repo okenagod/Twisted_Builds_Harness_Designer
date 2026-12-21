@@ -8,6 +8,9 @@
 
 #include <QDialog>
 #include <QPageSize>
+#include <QVariantMap>
+
+#include <vector>
 
 class QCheckBox;
 class QComboBox;
@@ -40,9 +43,34 @@ public:
     // be read is left out).
     static void applyTitleBlockPreferences(PdfExportOptions &options);
 
+    // Phase 9 C: presets, named sets of the dialog's choices (sheets, On the sheets,
+    // Share-safe copy; not the page size). Built in: Full build package (the defaults),
+    // Customer review (the schematic alone, every share-safe option), Supplier quote (layout
+    // and BOM). The user's own are kept in the app settings ("export/presets"), never in a
+    // harness file.
+    struct Preset {
+        QString name;
+        QVariantMap choices;
+        bool builtIn = false;
+    };
+    static std::vector<Preset> presets(); // built-in first, then the user's by name
+    static QVariantMap choicesOf(const PdfExportOptions &options);
+    static void applyChoices(const QVariantMap &choices, PdfExportOptions &options);
+    // The preset whose choices are the dialog's now ("" = none: Custom).
+    QString currentPreset() const;
+    // Sets the boxes to preset `name`; false if there is none.
+    bool selectPreset(const QString &name);
+    // The user's presets. False with `*error` set for an empty name or a built-in one.
+    bool savePresetAs(const QString &name, QString *error);
+    bool renamePreset(const QString &from, const QString &to, QString *error);
+    bool deletePreset(const QString &name);
+
 private:
     QComboBox *m_pageSize = nullptr;
     void updateOk();
+    void setChoices(const PdfExportOptions &options);
+    void refreshPresets();
+    QList<QCheckBox *> choiceBoxes() const;
 
     QCheckBox *m_notes = nullptr;
     QCheckBox *m_bom = nullptr;
@@ -59,6 +87,10 @@ private:
     QCheckBox *m_hideLengths = nullptr;
     QCheckBox *m_notice = nullptr;
     QLineEdit *m_noticeText = nullptr;
+    QComboBox *m_preset = nullptr;
+    QPushButton *m_renamePreset = nullptr;
+    QPushButton *m_deletePreset = nullptr;
+    bool m_settingChoices = false;
     QPushButton *m_ok = nullptr;
 };
 
