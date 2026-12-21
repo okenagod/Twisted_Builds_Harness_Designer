@@ -410,6 +410,15 @@ the folder list and that choice are app settings, not stored in `.tbh` files. A 
 can be a git checkout: the app never runs git, so pull and commit outside it, then use
 File > Reload Parts Libraries.
 
+**Assemblies (v0.1.3, #13).** An assembly is an ordinary `.tbh` file in this format, kept in
+an `assemblies` folder beside a parts library (`<app data>/assemblies/` for the personal
+library, `<folder>/assemblies/` for a shared one), named after the assembly. It holds only the
+saved connectors, splices and free ends, the wires between them, their cables and schematic
+placements; `harness.json` `info.name` and `info.description` name and describe it, and its
+`library.json` embeds the parts it uses. No new keys, no schema change. Inserting copies it
+with new ids; embedded parts the user's libraries lack are added to the drawing's own
+`library.json`.
+
 ```json
 {
   "sleevings": [

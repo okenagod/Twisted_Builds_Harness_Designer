@@ -156,6 +156,16 @@ change or a `git pull`. The app never runs git or goes online: commit and pull w
 usual tools. Harness files keep a copy of the parts they use, so they still open on a
 machine without the shared folder.
 
+**Assemblies (0.1.3).** Select a group of connectors on the schematic (an ECU with its
+plugs) and use **Edit > Save Selection as Assembly...** (or right-click). The connectors,
+splices and free ends, their pins and circuit text, the wires between them and the parts they
+use are saved as a `.tbh` file in an `assemblies` folder beside your library (or beside the
+shared library your edits go to, so a team shares them the same way). **Place > Insert
+Assembly...** puts a copy on the current sheet: change it freely, the saved assembly stays as
+it is. **Insert from File...** there inserts the items of any harness file. A label already
+in the drawing gets a number (`ECU-2`), and parts you don't have in your libraries come along
+with the assembly.
+
 ## Bill of materials
 
 The **BOM** tab is generated live from the design:
