@@ -725,6 +725,21 @@ private slots:
         QVERIFY(!storedPins[0].insulationMinMm);
         table->item(0, PinPartsPage::WireMin)->setText(u"thick"_s);
         QVERIFY(!pins.store(&storedPins, &error));
+        // A dual rating in one cell: "AWG / mm²", shown the same way when loaded.
+        table->item(0, PinPartsPage::WireMin)->setText(u"20 AWG / 0.5 mm2"_s);
+        table->item(0, PinPartsPage::WireMax)->setText(u"16 / 1.5 mm²"_s);
+        QVERIFY2(pins.store(&storedPins, &error), qPrintable(error));
+        QCOMPARE(storedPins[0].wireMin, std::optional<Gauge>(Gauge{20, GaugeSystem::Awg}));
+        QCOMPARE(storedPins[0].wireMinMm2, std::optional<double>(0.5));
+        QCOMPARE(storedPins[0].wireMax, std::optional<Gauge>(Gauge{16, GaugeSystem::Awg}));
+        QCOMPARE(storedPins[0].wireMaxMm2, std::optional<double>(1.5));
+        PinPartsPage reloaded;
+        reloaded.load(storedPins);
+        QCOMPARE(reloaded.findChild<QTableWidget *>()->item(0, PinPartsPage::WireMax)->text(), u"16 AWG / 1.5 mm²"_s);
+        table->item(0, PinPartsPage::WireMax)->setText(u"16 AWG / 14 AWG"_s);
+        QVERIFY(!pins.store(&storedPins, &error));
+        QVERIFY2(error.contains(u"16 AWG / 1.5 mm²"_s), qPrintable(error));
+        table->item(0, PinPartsPage::WireMax)->setText(u"0.5 mm2"_s);
         table->item(0, PinPartsPage::WireMin)->setText(u"18"_s); // no unit: AWG
         table->item(0, PinPartsPage::InsulationMin)->setText(u"-1"_s);
         QVERIFY(!pins.store(&storedPins, &error));

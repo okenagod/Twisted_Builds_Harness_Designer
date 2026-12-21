@@ -14,7 +14,8 @@
 //   Contacts        housings: male | female | none (also pins / sockets)
 //   Cavities        housings: label pattern, e.g. "1-12" or "A1-A8, B1-B8" (required)
 //   Terminals, Seals, Plugs   housings: compatible part numbers, separated by ";" or ","
-//   Wire from, Wire to        terminals: e.g. "20 AWG", "0.5 mm2" (no unit = AWG)
+//   Wire from, Wire to        terminals: e.g. "20 AWG", "0.5 mm2" (no unit = AWG), or both
+//                             ratings of a dual-rated part: "20 AWG / 0.5 mm2"
 //   Insulation min, Insulation max   terminals and seals: outer diameter in mm
 //   Boot kind       boots: straight | 45 | 90 | t | y | multi-leg | inline (default straight)
 //   Material, Adhesive   boots

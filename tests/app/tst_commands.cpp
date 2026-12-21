@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "calc/PartFit.h"
 #include "Document.h"
 #include "LibraryStore.h"
 #include "Preferences.h"
@@ -820,6 +821,40 @@ private slots:
         doc.undoStack()->redo();
         QCOMPARE(doc.model()->harness().connectors.size(), size_t(3));
         QVERIFY(doc.model()->library().connectorPart(u"MX-112"_s));
+    }
+
+    // User report: 1.5 mm2 in a size 16 Deutsch solid contact and 0.75 mm2 in a size 20 were
+    // flagged. The shipped contacts carry TE's mm2 ratings (resources/default-library/README.md).
+    void seededDeutschContactsTakeMetricWire()
+    {
+        const Library shipped = libraryStore::defaultLibrary();
+        auto fit = [&](const QString &partNumber, Gauge gauge) {
+            const PinPart *part = shipped.pinPart(PinPartKind::Terminal, partNumber);
+            return part ? calc::wireSizeFit(*part, gauge) : calc::Fit::Unknown;
+        };
+        const Gauge mm2_150{1.5, GaugeSystem::Mm2}, mm2_250{2.5, GaugeSystem::Mm2}, mm2_075{0.75, GaugeSystem::Mm2};
+        for (const QString &pn : {u"0460-202-16141"_s, u"0462-201-16141"_s}) {
+            QCOMPARE(fit(pn, mm2_150), calc::Fit::Fits);     // TE: 0.5-1.5 mm2
+            QCOMPARE(fit(pn, mm2_075), calc::Fit::Fits);
+            QCOMPARE(fit(pn, mm2_250), calc::Fit::TooLarge);
+            QCOMPARE(fit(pn, Gauge{14, GaugeSystem::Awg}), calc::Fit::TooLarge);
+            QCOMPARE(fit(pn, Gauge{16, GaugeSystem::Awg}), calc::Fit::Fits);
+        }
+        // Size 20: TE rates it 24-20 AWG / up to 0.5 mm2, so 0.75 mm2 is still flagged.
+        QCOMPARE(fit(u"0460-202-20141"_s, Gauge{0.5, GaugeSystem::Mm2}), calc::Fit::Fits);
+        QCOMPARE(fit(u"0460-202-20141"_s, mm2_075), calc::Fit::TooLarge);
+        QCOMPARE(fit(u"0462-203-12141"_s, mm2_250), calc::Fit::Fits);   // size 12: 2-3 mm2
+        QCOMPARE(fit(u"1062-16-0122"_s, mm2_150), calc::Fit::Fits);     // 0.75-2 mm2
+        // Every seeded TE Deutsch contact has a mm2 rating, and it stays approximate.
+        int deutsch = 0;
+        for (const PinPart &p : shipped.pinParts) {
+            if (p.kind != PinPartKind::Terminal || !p.manufacturer.contains(u"Deutsch"_s))
+                continue;
+            ++deutsch;
+            QVERIFY2(p.wireMinMm2 && p.wireMaxMm2, qPrintable(p.partNumber));
+            QVERIFY(p.approximate);
+        }
+        QCOMPARE(deutsch, 10);
     }
 
     // #8: wedgelocks added to seed housings a user already has reach their copy once, unless

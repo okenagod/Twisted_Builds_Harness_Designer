@@ -95,3 +95,26 @@ Existing user libraries get these once on the first start of v0.1.3 (seed key
   catalog or distributor listing. Color and suffix variants (e.g. `W2S-P012`) are not listed.
   **Check them against the Deutsch drawing for your housing before ordering.**
 
+### Metric ratings of the Deutsch solid contacts (v0.1.3)
+
+Makers rate these contacts separately in AWG and mm², and the two ranges are not the same
+cross-section (TE: 0460-202-16141 takes "16 – 20 AWG, .5 – 1.5 mm²", while 16 AWG is only
+1.31 mm²). The seeded contacts now carry both (`wireMinMm2` / `wireMaxMm2`), so a metric wire
+is checked against the metric rating. Taken from TE's product pages and TE product sheets
+(read 2026-12-21; te.com blocks scripted access, so the values come from TE's indexed page
+text and TE-generated sheets hosted by distributors). The AWG ranges were left as they were.
+Still marked approximate: check TE's page for your part before crimping.
+
+| Contacts | AWG (seed) | mm² (TE) | Source |
+|---|---|---|---|
+| 0460-202-16141 pin, 0462-201-16141 socket (size 16) | 20 – 16 | 0.5 – 1.5 | te.com/en/product-0460-202-16141.html, te.com/en/product-0462-201-16141.html ("16–20 AWG (0.5–1.5 mm²)"); TE sheet megastar.com/content/pdfs/0460-202-16141.pdf. An older TE sheet (farnell.com/datasheets/3760305.pdf) gave .52 – 1.31 mm², the AWG range converted; TE has since changed it. |
+| 0460-215-16141 pin, 0462-209-16141 socket (size 16, 14 AWG) | 14 | 2.0 | te.com/en/product-0460-215-16141.html, te.com/en/product-0462-209-16141.html ("14 AWG (2 mm²)") |
+| 0460-204-12141 pin, 0462-203-12141 socket (size 12) | 14 – 12 | 2.0 – 3.0 | te.com/en/product-0462-203-12141.html ("12-14 AWG (2-3 mm²)"); te.com/en/product-0460-204-12141.html |
+| 1060-16-0122 pin, 1062-16-0122 socket (stamped, size 16) | 18 – 14 | 0.75 – 2.0 | te.com/en/product-1062-16-0122.html ("18 – 14 AWG, .75 – 2 mm²") |
+| 0460-202-20141 pin, 0462-201-20141 socket (size 20) | 24 – 20 | 0.2 – 0.5 | TE sheet 100y.com.tw/pdf_file/10-TE-0460-202-20141.pdf ("24 – 20 AWG, .204 – .518 mm²"); TE's current page says "20 AWG, .5 mm²" (te.com/en/product-0460-202-20141.html, farnell.com/datasheets/3667880.pdf for the socket). |
+
+**Size 20 is not 20 – 18 AWG.** No TE source lists 18 AWG or 0.75 mm² for 0460-202-20141 /
+0462-201-20141, so 0.75 mm² in these contacts is still flagged. TE's ICT connector selector
+lists separate size 20 contacts for 16 – 18 AWG wire; which one a shop uses is for them to
+choose, so none was added here.
+

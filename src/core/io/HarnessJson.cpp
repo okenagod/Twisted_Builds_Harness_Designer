@@ -1193,6 +1193,8 @@ Library readLibrary(ObjectReader r)
         p.description = pr.string("description");
         p.wireMin = optionalGauge(pr, "wireMin");
         p.wireMax = optionalGauge(pr, "wireMax");
+        p.wireMinMm2 = pr.optionalNumber("wireMinMm2");
+        p.wireMaxMm2 = pr.optionalNumber("wireMaxMm2");
         p.insulationMinMm = pr.optionalNumber("insulationMinMm");
         p.insulationMaxMm = pr.optionalNumber("insulationMaxMm");
         p.contactSize = pr.string("contactSize").trimmed();
@@ -1333,6 +1335,8 @@ QJsonObject writeLibrary(const Library &library)
         };
         setOptional(u"wireMin", p.wireMin, writeGauge);
         setOptional(u"wireMax", p.wireMax, writeGauge);
+        setOptional(u"wireMinMm2", p.wireMinMm2, [](double v) { return QJsonValue(v); });
+        setOptional(u"wireMaxMm2", p.wireMaxMm2, [](double v) { return QJsonValue(v); });
         setOptional(u"insulationMinMm", p.insulationMinMm, [](double v) { return QJsonValue(v); });
         setOptional(u"insulationMaxMm", p.insulationMaxMm, [](double v) { return QJsonValue(v); });
         if (p.contactSize.isEmpty())

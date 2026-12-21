@@ -136,6 +136,12 @@ QString gaugeText(const Gauge &gauge);
 // Reads a wire size as gaugeText() shows it: "18 AWG", "18", "0.5 mm²", "0.5 mm2", "0.5mm"
 // (locale or C decimal point). No unit means AWG. Empty or unreadable text gives nullopt.
 std::optional<Gauge> parseGauge(const QString &text);
+// One end of a terminal's wire rating as the parts table and parts CSV show it: one size
+// ("20 AWG", "0.5 mm²"), or an AWG and a mm2 size for a dual-rated part, separated by "/"
+// ("20 AWG / 0.5 mm²", either order). Parsed: `gauge` gets the AWG (or the only size),
+// `mm2` the mm2 of a pair. Empty text clears both and is valid; false = unreadable.
+QString wireRatingText(const std::optional<Gauge> &gauge, const std::optional<double> &mm2);
+bool parseWireRating(const QString &text, std::optional<Gauge> *gauge, std::optional<double> *mm2);
 
 // Circuit ids: "C" + a number of at least three digits. The next one is one more than the
 // highest such id in use (ids typed in another form are ignored), e.g. C001 for none.

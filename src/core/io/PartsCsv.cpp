@@ -309,12 +309,11 @@ PartsCsv readPartsCsv(const QByteArray &data)
         part.description = cell("description");
         part.contactSize = cell("contactsize");
         bool ok = true;
-        for (const auto &[key, gauge] : {std::pair{"wirefrom", &part.wireMin}, std::pair{"wireto", &part.wireMax}}) {
-            if (cell(key).isEmpty())
-                continue;
-            *gauge = parseGauge(cell(key));
-            if (!*gauge) {
-                problem(Tr::tr("%1: \"%2\" is not a wire size such as 18 AWG or 0.75 mm2.").arg(partNumber, cell(key)));
+        for (const auto &[key, gauge, mm2] : {std::tuple{"wirefrom", &part.wireMin, &part.wireMinMm2},
+                                              std::tuple{"wireto", &part.wireMax, &part.wireMaxMm2}}) {
+            if (!parseWireRating(cell(key), gauge, mm2)) {
+                problem(Tr::tr("%1: \"%2\" is not a wire size such as 18 AWG, 0.75 mm2 or 16 AWG / 1.5 mm2.")
+                            .arg(partNumber, cell(key)));
                 ok = false;
                 break;
             }
@@ -341,7 +340,7 @@ QByteArray partsCsvTemplate()
         "Fits connectors,Contact size,Accessories\r\n"
         "housing,EXAMPLE-H4,Example Co,4-way plug,Example series,female,1-4,EXAMPLE-T1;EXAMPLE-T2,"
         "EXAMPLE-S1,EXAMPLE-P1,,,,,,,,,,16: 1-2; 12: 3-4,Wedgelock: EXAMPLE-W4; TPA: EXAMPLE-TPA x2\r\n"
-        "terminal,EXAMPLE-T1,Example Co,Socket,,,,,,,20 AWG,16 AWG,1.4,3.0,,,,,,16\r\n"
+        "terminal,EXAMPLE-T1,Example Co,Socket,,,,,,,20 AWG / 0.5 mm2,16 AWG / 1.5 mm2,1.4,3.0,,,,,,16\r\n"
         "terminal,EXAMPLE-T2,Example Co,Socket,,,,,,,0.75 mm2,1.5 mm2,,,,,,,,12\r\n"
         "seal,EXAMPLE-S1,Example Co,Wire seal,,,,,,,,,1.4,2.1,,,,,,\r\n"
         "plug,EXAMPLE-P1,Example Co,Cavity plug,,,,,,,,,,,,,,,,\r\n"

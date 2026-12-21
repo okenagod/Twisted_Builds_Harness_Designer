@@ -15,9 +15,22 @@ double gaugeAreaMm2(const Gauge &gauge);
 // Bounds allow 2 % for rounding in datasheets (e.g. 0.5 mm2 against 20 AWG = 0.518 mm2).
 enum class Fit { Unknown, Fits, TooSmall, TooLarge };
 
-// Conductor size against the part's wireMin / wireMax, compared by cross-section. A missing
-// bound does not limit that side.
+// Conductor size against the part's rating. Each unit is checked against the rating in that
+// unit, as datasheets give them (e.g. 0460-202-16141: "16-20 AWG (0.5-1.5 mm2)"):
+// - an AWG wire against wireMin / wireMax when they are AWG, by cross-section;
+// - a mm2 wire against wireMinMm2 / wireMaxMm2, or wireMin / wireMax when they are mm2.
+// When the part is rated in the other unit only, the wire (AWG rating) or the bounds (mm2
+// rating) are taken at their standard equivalent: the nearest even AWG by cross-section
+// (standardAwg()), which gives the usual ISO 6722 / SAE J1128 pairs 0.5 = 20, 0.75 and
+// 1.0 = 18, 1.5 = 16, 2.5 = 14, 4 = 12 AWG. So 1.5 mm2 fits a 20-16 AWG contact and 2.5 mm2
+// does not. A missing bound does not limit that side.
 Fit wireSizeFit(const PinPart &part, const Gauge &gauge);
+// Several wires in one terminal: their total cross-section (mm2) against the rating in the
+// wires' unit (`wiresSystem`), or the other one strictly by cross-section when it is the
+// only one.
+Fit wireTotalFit(const PinPart &part, double totalMm2, GaugeSystem wiresSystem);
+// The even AWG whose cross-section is nearest to `mm2` (by ratio), e.g. 1.5 -> 16.
+int standardAwg(double mm2);
 // Insulation outer diameter against insulationMinMm / insulationMaxMm.
 Fit insulationFit(const PinPart &part, double outerDiameterMm);
 

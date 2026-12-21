@@ -502,9 +502,16 @@ with new ids; embedded parts the user's libraries lack are added to the drawing'
   housing's parts of its size (or of no stated size), and a part of another size is reported
   as a part problem. Both keys were added without a `schemaVersion` change; older versions
   keep them.
-- `wireMin` / `wireMax`: conductor sizes the terminal takes (AWG or mm2, compared by
-  cross-section; either order). `insulationMinMm` / `insulationMaxMm`: insulation outer
-  diameter range. Each is omitted when not specified.
+- `wireMin` / `wireMax`: conductor sizes the terminal takes (AWG or mm2; either order).
+  `insulationMinMm` / `insulationMaxMm`: insulation outer diameter range. Each is omitted
+  when not specified.
+- `wireMinMm2` / `wireMaxMm2` (numbers, v0.1.3, optional): the mm2 rating of a terminal
+  rated in both units, when `wireMin` / `wireMax` are AWG (e.g. TE 0460-202-16141:
+  20-16 AWG and 0.5-1.5 mm2; the two ranges are not the same cross-section). Written only
+  when given. An AWG wire is checked against the AWG range and a mm2 wire against the mm2
+  range; a part rated in one unit only takes wires of the other at their standard
+  equivalent (nearest even AWG: 0.75 and 1.0 mm2 = 18, 1.5 = 16, 2.5 = 14 AWG). No
+  `schemaVersion` change; older versions keep the keys and check by cross-section.
 - Older readers ignore these keys; files using them are schema 3.
 
 ### Boots (`bootParts`; v0.1.2)

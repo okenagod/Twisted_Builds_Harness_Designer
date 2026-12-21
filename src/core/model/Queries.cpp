@@ -466,6 +466,40 @@ std::optional<Gauge> parseGauge(const QString &text)
     return Gauge{value, system};
 }
 
+QString wireRatingText(const std::optional<Gauge> &gauge, const std::optional<double> &mm2)
+{
+    const QString metric = mm2 ? gaugeText(Gauge{*mm2, GaugeSystem::Mm2}) : QString();
+    if (!gauge)
+        return metric;
+    if (metric.isEmpty() || gauge->system == GaugeSystem::Mm2)
+        return gaugeText(*gauge);
+    return gaugeText(*gauge) + QStringLiteral(" / ") + metric;
+}
+
+bool parseWireRating(const QString &text, std::optional<Gauge> *gauge, std::optional<double> *mm2)
+{
+    gauge->reset();
+    mm2->reset();
+    const QStringList parts = text.split(u'/', Qt::SkipEmptyParts);
+    if (text.trimmed().isEmpty())
+        return true;
+    if (parts.size() == 1) {
+        *gauge = parseGauge(parts[0]);
+        return gauge->has_value();
+    }
+    if (parts.size() != 2)
+        return false;
+    std::optional<Gauge> a = parseGauge(parts[0]);
+    std::optional<Gauge> b = parseGauge(parts[1]);
+    if (!a || !b || a->system == b->system)
+        return false;
+    if (a->system == GaugeSystem::Mm2)
+        std::swap(a, b);
+    *gauge = a;
+    *mm2 = b->value;
+    return true;
+}
+
 QString circuitIdForNumber(int number)
 {
     return QStringLiteral("C%1").arg(number, 3, 10, QLatin1Char('0'));

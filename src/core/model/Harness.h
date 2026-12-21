@@ -472,10 +472,15 @@ struct PinPart {
     QString partNumber;
     QString manufacturer;
     QString description;
-    // Terminals: accepted conductor size, smallest and largest (each may be AWG or mm2,
-    // compared by cross-section). Empty = not specified.
+    // Terminals: accepted conductor size, smallest and largest (each may be AWG or mm2).
+    // Empty = not specified.
     std::optional<Gauge> wireMin;
     std::optional<Gauge> wireMax;
+    // Terminals rated in both units (datasheets often give "16-20 AWG (0.5-1.5 mm2)", and
+    // the two ranges are not the same area): the mm2 rating, when wireMin / wireMax are AWG.
+    // A metric wire is checked against these. Empty = not given (see calc::wireSizeFit).
+    std::optional<double> wireMinMm2;
+    std::optional<double> wireMaxMm2;
     // Terminals and seals: accepted insulation outer diameter.
     std::optional<double> insulationMinMm;
     std::optional<double> insulationMaxMm;

@@ -367,7 +367,8 @@ PinPartsPage::PinPartsPage(QWidget *parent)
            "Leave empty if it fits any cavity of its housings."));
     m_table->horizontalHeaderItem(WireMin)->setToolTip(
         tr("Smallest and largest conductor the terminal takes, e.g. \"20 AWG\" and \"16 AWG\", or "
-           "\"0.5 mm²\". A number without a unit is AWG."));
+           "\"0.5 mm²\". A number without a unit is AWG. A part rated in both units takes both, "
+           "e.g. \"20 AWG / 0.5 mm²\": metric wire is then checked against the mm² rating."));
     m_table->horizontalHeaderItem(WireMax)->setToolTip(m_table->horizontalHeaderItem(WireMin)->toolTip());
     m_table->horizontalHeaderItem(InsulationMin)->setToolTip(tr("Insulation outer diameter range the "
                                                                 "terminal or seal takes."));
@@ -439,8 +440,8 @@ void PinPartsPage::addRow(const PinPart &p, int loaded)
     m_table->setItem(row, Manufacturer, new QTableWidgetItem(p.manufacturer));
     m_table->setItem(row, Description, new QTableWidgetItem(p.description));
     m_table->setItem(row, ContactSize, new QTableWidgetItem(p.contactSize));
-    m_table->setItem(row, WireMin, new QTableWidgetItem(p.wireMin ? gaugeText(*p.wireMin) : QString()));
-    m_table->setItem(row, WireMax, new QTableWidgetItem(p.wireMax ? gaugeText(*p.wireMax) : QString()));
+    m_table->setItem(row, WireMin, new QTableWidgetItem(wireRatingText(p.wireMin, p.wireMinMm2)));
+    m_table->setItem(row, WireMax, new QTableWidgetItem(wireRatingText(p.wireMax, p.wireMaxMm2)));
     m_table->setItem(row, InsulationMin, new QTableWidgetItem(number(p.insulationMinMm)));
     m_table->setItem(row, InsulationMax, new QTableWidgetItem(number(p.insulationMaxMm)));
     auto *approx = new QTableWidgetItem(p.approximate ? tr("approx.") : QString());
@@ -486,12 +487,11 @@ bool PinPartsPage::store(std::vector<PinPart> *parts, QString *error)
             return false;
         }
         seen.insert(key);
-        for (const auto &[column, gauge] : {std::pair{WireMin, &p.wireMin}, std::pair{WireMax, &p.wireMax}}) {
-            if (text(column).isEmpty())
-                continue;
-            *gauge = parseGauge(text(column));
-            if (!*gauge) {
-                *error = tr("%1: \"%2\" is not a wire size such as 18 AWG or 0.75 mm².").arg(p.partNumber, text(column));
+        for (const auto &[column, gauge, mm2] :
+             {std::tuple{WireMin, &p.wireMin, &p.wireMinMm2}, std::tuple{WireMax, &p.wireMax, &p.wireMaxMm2}}) {
+            if (!parseWireRating(text(column), gauge, mm2)) {
+                *error = tr("%1: \"%2\" is not a wire size such as 18 AWG, 0.75 mm² or 16 AWG / 1.5 mm².")
+                             .arg(p.partNumber, text(column));
                 return false;
             }
         }

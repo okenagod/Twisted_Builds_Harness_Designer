@@ -3,6 +3,7 @@
 #include "calc/WireLength.h"
 #include "io/HarnessJson.h"
 #include "model/Library.h"
+#include "model/Queries.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -89,13 +90,30 @@ private slots:
         QCOMPARE(wireSizeFit(t, awg(16)), Fit::Fits);
         QCOMPARE(wireSizeFit(t, awg(14)), Fit::Fits);
         QCOMPARE(wireSizeFit(t, awg(12)), Fit::TooLarge); // 3.30877 mm2
+        // Metric wires on this AWG-only part go by their standard AWG (nearest even AWG by
+        // cross-section ratio): 1.5 and 1.25 mm2 = 16 AWG (1.309), 1.0 = 18 (0.823 vs 1.309:
+        // ln 0.195 < ln 0.270), 2.2 and 2.5 = 14 (2.081), 4.0 = 12 (3.309).
         QCOMPARE(wireSizeFit(t, mm2(1.5)), Fit::Fits);
-        // 1.30 mm2 is inside the allowance: 1.30870 * 0.98 = 1.28253.
-        QCOMPARE(wireSizeFit(t, mm2(1.30)), Fit::Fits);
-        QCOMPARE(wireSizeFit(t, mm2(1.25)), Fit::TooSmall);
-        // 2.1 mm2 is inside it too: 2.08091 * 1.02 = 2.12253.
-        QCOMPARE(wireSizeFit(t, mm2(2.1)), Fit::Fits);
-        QCOMPARE(wireSizeFit(t, mm2(2.2)), Fit::TooLarge);
+        QCOMPARE(wireSizeFit(t, mm2(1.25)), Fit::Fits);
+        QCOMPARE(wireSizeFit(t, mm2(1.0)), Fit::TooSmall);
+        QCOMPARE(wireSizeFit(t, mm2(2.5)), Fit::Fits);
+        QCOMPARE(wireSizeFit(t, mm2(4.0)), Fit::TooLarge);
+        QCOMPARE(standardAwg(0.5), 20);
+        QCOMPARE(standardAwg(0.75), 18);
+        QCOMPARE(standardAwg(1.0), 18);
+        QCOMPARE(standardAwg(1.5), 16);
+        QCOMPARE(standardAwg(2.5), 14);
+        QCOMPARE(standardAwg(4.0), 12);
+        QCOMPARE(standardAwg(6.0), 10);
+        // The 2 % allowance still applies within one unit: 1.30 mm2 against a 1.30-2.10 mm2
+        // rating (1.30 * 0.98 = 1.274; 2.10 * 1.02 = 2.142).
+        PinPart metric = t;
+        metric.wireMinMm2 = 1.30;
+        metric.wireMaxMm2 = 2.10;
+        QCOMPARE(wireSizeFit(metric, mm2(1.28)), Fit::Fits);
+        QCOMPARE(wireSizeFit(metric, mm2(1.25)), Fit::TooSmall);
+        QCOMPARE(wireSizeFit(metric, mm2(2.14)), Fit::Fits);
+        QCOMPARE(wireSizeFit(metric, mm2(2.2)), Fit::TooLarge);
 
         PinPart swapped = t; // "14-16 AWG": largest first gives the same range
         std::swap(swapped.wireMin, swapped.wireMax);
@@ -107,6 +125,179 @@ private slots:
         QCOMPARE(wireSizeFit(maxOnly, awg(24)), Fit::Fits);
         PinPart none;
         QCOMPARE(wireSizeFit(none, awg(18)), Fit::Unknown);
+    }
+
+    // User report: 1.5 mm2 in a size 16 Deutsch contact rated 20-16 AWG, and 0.75 mm2 in a
+    // size 20, were flagged as too large. A part rated in AWG only takes a metric wire by its
+    // standard equivalent (the nearest even AWG by cross-section, as in ISO 6722 / SAE J1128
+    // tables): 0.5 = 20, 0.75 = 18, 1.0 = 18, 1.5 = 16, 2.5 = 14, 4 = 12 AWG.
+    void metricWireOnAwgRatedTerminal()
+    {
+        PinPart size16; // 0460-202-16141 as rated in AWG: 20-16 AWG (0.519-1.309 mm2)
+        size16.wireMin = awg(20);
+        size16.wireMax = awg(16);
+        QCOMPARE(wireSizeFit(size16, mm2(1.5)), Fit::Fits); // = 16 AWG (was TooLarge: 1.5 > 1.335)
+        QCOMPARE(wireSizeFit(size16, mm2(1.0)), Fit::Fits);  // = 18 AWG
+        QCOMPARE(wireSizeFit(size16, mm2(0.75)), Fit::Fits); // = 18 AWG
+        QCOMPARE(wireSizeFit(size16, mm2(0.5)), Fit::Fits);  // = 20 AWG (0.5 < 0.519 * 0.98)
+        QCOMPARE(wireSizeFit(size16, mm2(2.5)), Fit::TooLarge); // = 14 AWG: real mistakes still caught
+        QCOMPARE(wireSizeFit(size16, mm2(0.35)), Fit::TooSmall); // = 22 AWG
+        QCOMPARE(wireSizeFit(size16, awg(14)), Fit::TooLarge);   // AWG on AWG: unchanged
+        QCOMPARE(wireSizeFit(size16, awg(22)), Fit::TooSmall);
+
+        PinPart size20; // 0460-202-20141, TE: 24-20 AWG (0.204-0.518 mm2), now "20 AWG, 0.5 mm2"
+        size20.wireMin = awg(24);
+        size20.wireMax = awg(20);
+        QCOMPARE(wireSizeFit(size20, mm2(0.5)), Fit::Fits);
+        QCOMPARE(wireSizeFit(size20, mm2(0.35)), Fit::Fits);
+        // 0.75 mm2 = 18 AWG, above TE's rating for this contact: still flagged.
+        QCOMPARE(wireSizeFit(size20, mm2(0.75)), Fit::TooLarge);
+    }
+
+    // The other way: an AWG wire on a part rated in mm2 only compares with the even AWG
+    // equivalents of its bounds. Molex 64323-1029, 0.5-1.0 mm2 = 20-18 AWG.
+    void awgWireOnMetricRatedTerminal()
+    {
+        PinPart molex;
+        molex.wireMin = mm2(0.5);
+        molex.wireMax = mm2(1.0);
+        QCOMPARE(wireSizeFit(molex, awg(18)), Fit::Fits);
+        QCOMPARE(wireSizeFit(molex, awg(20)), Fit::Fits);
+        QCOMPARE(wireSizeFit(molex, awg(16)), Fit::TooLarge);
+        QCOMPARE(wireSizeFit(molex, awg(22)), Fit::TooSmall);
+        QCOMPARE(wireSizeFit(molex, mm2(1.0)), Fit::Fits);       // mm2 on mm2: by value
+        QCOMPARE(wireSizeFit(molex, mm2(1.5)), Fit::TooLarge);
+        // Where it matters: TE 282110-1 style 1.0-1.5 mm2 = 18-16 AWG. 18 AWG (0.823 mm2)
+        // is below 1.0 mm2 by area but is its standard equivalent, so it fits.
+        PinPart larger;
+        larger.wireMin = mm2(1.0);
+        larger.wireMax = mm2(1.5);
+        QCOMPARE(wireSizeFit(larger, awg(18)), Fit::Fits);
+        QCOMPARE(wireSizeFit(larger, awg(20)), Fit::TooSmall);
+        QCOMPARE(wireSizeFit(larger, awg(14)), Fit::TooLarge);
+    }
+
+    // Dual-rated (TE 0460-202-16141: 20-16 AWG and 0.5-1.5 mm2): each unit against its own
+    // rating, and the mm2 rating wins over the equivalence.
+    void dualRatedTerminal()
+    {
+        PinPart dual;
+        dual.wireMin = awg(20);
+        dual.wireMax = awg(16);
+        dual.wireMinMm2 = 0.5;
+        dual.wireMaxMm2 = 1.5;
+        QCOMPARE(wireSizeFit(dual, mm2(1.5)), Fit::Fits);
+        QCOMPARE(wireSizeFit(dual, mm2(1.6)), Fit::TooLarge); // > 1.53; = 16 AWG would have fitted
+        QCOMPARE(wireSizeFit(dual, mm2(0.5)), Fit::Fits);
+        QCOMPARE(wireSizeFit(dual, mm2(0.35)), Fit::TooSmall);
+        QCOMPARE(wireSizeFit(dual, mm2(2.5)), Fit::TooLarge);
+        QCOMPARE(wireSizeFit(dual, awg(16)), Fit::Fits);
+        QCOMPARE(wireSizeFit(dual, awg(14)), Fit::TooLarge);
+        PinPart largestFirst = dual; // "1.5-0.5 mm2"
+        std::swap(largestFirst.wireMinMm2, largestFirst.wireMaxMm2);
+        QCOMPARE(wireSizeFit(largestFirst, mm2(1.0)), Fit::Fits);
+
+        // Two wires in it: total cross-section against the rating in their unit.
+        // 2 x 0.75 mm2 = 1.5 mm2 fits 0.5-1.5 mm2; 2 x 18 AWG = 1.646 mm2 is over 16 AWG
+        // (1.309 * 1.02 = 1.335).
+        QCOMPARE(wireTotalFit(dual, 1.5, GaugeSystem::Mm2), Fit::Fits);
+        QCOMPARE(wireTotalFit(dual, 2 * 0.82305, GaugeSystem::Awg), Fit::TooLarge);
+        PinPart awgOnly = dual;
+        awgOnly.wireMinMm2.reset();
+        awgOnly.wireMaxMm2.reset();
+        // No mm2 rating: a metric total goes strictly by cross-section (1.5 > 1.335).
+        QCOMPARE(wireTotalFit(awgOnly, 1.5, GaugeSystem::Mm2), Fit::TooLarge);
+        QCOMPARE(wireTotalFit(awgOnly, 1.2, GaugeSystem::Mm2), Fit::Fits);
+    }
+
+    // The mm2 rating is saved only when given, read back, shown with the AWG one in the
+    // parts table / CSV cell form, and named in the problem message.
+    void dualRatingStoredAndShown()
+    {
+        PinPart dual;
+        dual.partNumber = u"D16"_s;
+        dual.wireMin = awg(20);
+        dual.wireMax = awg(16);
+        dual.wireMinMm2 = 0.5;
+        dual.wireMaxMm2 = 1.5;
+        Library lib;
+        lib.pinParts = {dual, terminal16()};
+        const QJsonArray parts = QJsonDocument::fromJson(io::serializeLibrary(lib)).object()[u"pinParts"].toArray();
+        QCOMPARE(parts[0].toObject()[u"wireMinMm2"].toDouble(), 0.5);
+        QCOMPARE(parts[0].toObject()[u"wireMaxMm2"].toDouble(), 1.5);
+        QVERIFY(!parts[1].toObject().contains(u"wireMinMm2"_s)); // AWG-only: as before
+        QVERIFY(!parts[1].toObject().contains(u"wireMaxMm2"_s));
+        QString error;
+        const auto back = io::deserializeLibrary(io::serializeLibrary(lib), &error);
+        QVERIFY2(back, qPrintable(error));
+        QVERIFY(*back == lib);
+
+        QCOMPARE(wireRatingText(dual.wireMin, dual.wireMinMm2), u"20 AWG / 0.5 mm²"_s);
+        QCOMPARE(wireRatingText(awg(16), std::nullopt), u"16 AWG"_s);
+        QCOMPARE(wireRatingText(std::nullopt, 1.5), u"1.5 mm²"_s);
+        QCOMPARE(wireRatingText(std::nullopt, std::nullopt), QString());
+        std::optional<Gauge> gauge;
+        std::optional<double> metric;
+        QVERIFY(parseWireRating(u"16 AWG / 1.5 mm2"_s, &gauge, &metric));
+        QCOMPARE(gauge, std::optional<Gauge>(awg(16)));
+        QCOMPARE(metric, std::optional<double>(1.5));
+        QVERIFY(parseWireRating(u"1.5mm²/16"_s, &gauge, &metric)); // either order, no unit = AWG
+        QCOMPARE(gauge, std::optional<Gauge>(awg(16)));
+        QCOMPARE(metric, std::optional<double>(1.5));
+        QVERIFY(parseWireRating(u"0.75 mm2"_s, &gauge, &metric)); // one size: as before
+        QCOMPARE(gauge, std::optional<Gauge>(mm2(0.75)));
+        QCOMPARE(metric, std::nullopt);
+        QVERIFY(parseWireRating(u"  "_s, &gauge, &metric));
+        QVERIFY(!gauge && !metric);
+        QVERIFY(!parseWireRating(u"16 AWG / 14 AWG"_s, &gauge, &metric)); // two of one unit
+        QVERIFY(!parseWireRating(u"16 / 1.5 mm2 / 2"_s, &gauge, &metric));
+        QVERIFY(!parseWireRating(u"big"_s, &gauge, &metric));
+
+        Harness h;
+        Connector c;
+        c.id = u"c1"_s;
+        c.label = u"X1"_s;
+        c.pins = {Pin{u"p1"_s, u"1"_s, {}, u"D16"_s, {}, false, {}, {}, {}}};
+        h.connectors = {c};
+        Wire w;
+        w.id = u"wa"_s;
+        w.circuitId = u"WA"_s;
+        w.endA = PinRef{u"c1"_s, u"p1"_s};
+        w.endB = SpliceRef{};
+        w.gauge = mm2(1.5); // the user's case: fits the mm2 rating
+        h.wires = {w};
+        std::vector<Problem> found;
+        addPartProblems(h, lib, found);
+        QVERIFY(found.empty());
+        h.wires[0].gauge = mm2(2.5);
+        addPartProblems(h, lib, found);
+        QCOMPARE(found.size(), size_t(1));
+        QCOMPARE(found[0].message,
+                 u"X1 : 1: terminal D16 takes 20 AWG to 16 AWG (0.5 mm² to 1.5 mm²); its wire WA is 2.5 mm²."_s);
+
+        // Two 0.75 mm2 wires in one terminal: 1.5 mm2 in total. The dual-rated D16 takes it
+        // (0.5-1.5 mm2); an AWG-only 20-16 AWG part does not (by area: 1.5 > 1.309 * 1.02 =
+        // 1.335; a total is not a standard wire size, so no equivalence).
+        PinPart awgOnly = dual;
+        awgOnly.partNumber = u"A16"_s;
+        awgOnly.wireMinMm2.reset();
+        awgOnly.wireMaxMm2.reset();
+        lib.pinParts.push_back(awgOnly);
+        h.connectors[0].pins.push_back(Pin{u"p2"_s, u"2"_s, {}, u"D16"_s, {}, false, {}, {}, {}});
+        Wire w2 = w;
+        w2.gauge = mm2(0.75);
+        w2.endA = PinRef{u"c1"_s, u"p2"_s};
+        Wire w3 = w2;
+        w2.id = u"wb"_s;
+        w3.id = u"wc"_s;
+        h.wires = {w2, w3};
+        found.clear();
+        addPartProblems(h, lib, found);
+        QVERIFY(found.empty());
+        h.connectors[0].pins[1].terminalPartNumber = u"A16"_s;
+        addPartProblems(h, lib, found);
+        QCOMPARE(found.size(), size_t(1));
+        QCOMPARE(found[0].message, u"X1 : 2: terminal A16 takes 20 AWG to 16 AWG; its wires total 1.5 mm²."_s);
     }
 
     void insulation()

@@ -11,6 +11,7 @@
 #include <QHash>
 
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 namespace tbh::calc {
@@ -41,7 +42,84 @@ std::optional<double> area(const std::optional<Gauge> &gauge)
     return gauge ? std::optional<double>(gaugeAreaMm2(*gauge)) : std::nullopt;
 }
 
+// A part's rating in one unit, as cross-sections (mm2), smallest first.
+struct Range {
+    std::optional<double> min;
+    std::optional<double> max;
+    bool given() const { return min || max; }
+};
+
+Range ordered(std::optional<double> min, std::optional<double> max)
+{
+    if (min && max && *min > *max)
+        std::swap(min, max); // entered largest first, e.g. "14-16 AWG"
+    return {min, max};
+}
+
+std::optional<Gauge> inSystem(const std::optional<Gauge> &gauge, GaugeSystem system)
+{
+    return gauge && gauge->system == system ? gauge : std::nullopt;
+}
+
+Range awgRange(const PinPart &part)
+{
+    return ordered(area(inSystem(part.wireMin, GaugeSystem::Awg)), area(inSystem(part.wireMax, GaugeSystem::Awg)));
+}
+
+Range mm2Range(const PinPart &part)
+{
+    if (part.wireMinMm2 || part.wireMaxMm2)
+        return ordered(part.wireMinMm2, part.wireMaxMm2);
+    return ordered(area(inSystem(part.wireMin, GaugeSystem::Mm2)), area(inSystem(part.wireMax, GaugeSystem::Mm2)));
+}
+
+std::optional<double> standardAwgArea(std::optional<double> mm2)
+{
+    return mm2 ? std::optional<double>(gaugeAreaMm2(Gauge{double(standardAwg(*mm2)), GaugeSystem::Awg}))
+               : std::nullopt;
+}
+
 } // namespace
+
+int standardAwg(double mm2)
+{
+    int best = 0;
+    double bestDistance = std::numeric_limits<double>::max();
+    for (int n = 40; n >= 0; n -= 2) { // the even sizes, 40 to 0 AWG
+        const double d = std::abs(std::log(gaugeAreaMm2(Gauge{double(n), GaugeSystem::Awg}) / mm2));
+        if (d < bestDistance) {
+            bestDistance = d;
+            best = n;
+        }
+    }
+    return best;
+}
+
+Fit wireSizeFit(const PinPart &part, const Gauge &gauge)
+{
+    const Range awg = awgRange(part);
+    const Range metric = mm2Range(part);
+    const double wireArea = gaugeAreaMm2(gauge);
+    if (gauge.system == GaugeSystem::Awg) {
+        if (awg.given())
+            return rangeFit(wireArea, awg.min, awg.max);
+        // mm2 rating only: its bounds at their standard AWG.
+        return rangeFit(wireArea, standardAwgArea(metric.min), standardAwgArea(metric.max));
+    }
+    if (metric.given())
+        return rangeFit(wireArea, metric.min, metric.max);
+    // AWG rating only: the wire at its standard AWG.
+    return rangeFit(*standardAwgArea(wireArea), awg.min, awg.max);
+}
+
+Fit wireTotalFit(const PinPart &part, double totalMm2, GaugeSystem wiresSystem)
+{
+    const Range awg = awgRange(part);
+    const Range metric = mm2Range(part);
+    const Range &own = wiresSystem == GaugeSystem::Awg ? awg : metric;
+    const Range &range = own.given() ? own : (wiresSystem == GaugeSystem::Awg ? metric : awg);
+    return rangeFit(totalMm2, range.min, range.max);
+}
 
 double gaugeAreaMm2(const Gauge &gauge)
 {
@@ -49,15 +127,6 @@ double gaugeAreaMm2(const Gauge &gauge)
         return gauge.value;
     const double diameter = 0.127 * std::pow(92.0, (36.0 - gauge.value) / 39.0);
     return std::numbers::pi * diameter * diameter / 4.0;
-}
-
-Fit wireSizeFit(const PinPart &part, const Gauge &gauge)
-{
-    std::optional<double> min = area(part.wireMin);
-    std::optional<double> max = area(part.wireMax);
-    if (min && max && *min > *max)
-        std::swap(min, max); // entered largest first, e.g. "14-16 AWG"
-    return rangeFit(gaugeAreaMm2(gauge), min, max);
 }
 
 Fit insulationFit(const PinPart &part, double outerDiameterMm)
@@ -90,9 +159,20 @@ QString sizeRangeText(const PinPart &part)
 {
     std::optional<Gauge> min = part.wireMin;
     std::optional<Gauge> max = part.wireMax;
+    std::optional<double> minMm2 = part.wireMinMm2;
+    std::optional<double> maxMm2 = part.wireMaxMm2;
     if (min && max && gaugeAreaMm2(*min) > gaugeAreaMm2(*max))
         std::swap(min, max);
-    return rangeText(min ? gaugeText(*min) : QString(), max ? gaugeText(*max) : QString());
+    if (minMm2 && maxMm2 && *minMm2 > *maxMm2)
+        std::swap(minMm2, maxMm2);
+    const QString main =
+        min || max ? rangeText(min ? gaugeText(*min) : QString(), max ? gaugeText(*max) : QString()) : QString();
+    if (!minMm2 && !maxMm2)
+        return main;
+    // Dual-rated: "20 AWG to 16 AWG (0.5 mm² to 1.5 mm²)".
+    const QString metric = rangeText(minMm2 ? gaugeText(Gauge{*minMm2, GaugeSystem::Mm2}) : QString(),
+                                     maxMm2 ? gaugeText(Gauge{*maxMm2, GaugeSystem::Mm2}) : QString());
+    return main.isEmpty() ? metric : QStringLiteral("%1 (%2)").arg(main, metric);
 }
 
 QString millimeters(double value)
@@ -150,13 +230,19 @@ void addPartProblems(const Harness &harness, const Library &library, std::vector
         if (wires.empty())
             return;
         Gauge gauge = wires.front()->gauge;
+        Fit fit = Fit::Unknown;
         if (wires.size() > 1) {
             double total = 0;
-            for (const Wire *w : wires)
+            bool allAwg = true;
+            for (const Wire *w : wires) {
                 total += gaugeAreaMm2(w->gauge);
+                allAwg = allAwg && w->gauge.system == GaugeSystem::Awg;
+            }
             gauge = Gauge{std::round(total * 100) / 100, GaugeSystem::Mm2};
+            fit = wireTotalFit(part, total, allAwg ? GaugeSystem::Awg : GaugeSystem::Mm2);
+        } else {
+            fit = wireSizeFit(part, gauge);
         }
-        const Fit fit = wireSizeFit(part, gauge);
         if (fit != Fit::TooSmall && fit != Fit::TooLarge)
             return;
         report(itemId, wires.size() == 1
