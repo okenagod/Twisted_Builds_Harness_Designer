@@ -51,8 +51,9 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
         applySaved(saved);
         auto *box = new QGroupBox(tr("Include"), this);
         auto *boxLayout = new QVBoxLayout(box);
-        m_notes = new QCheckBox(tr("&Notes box on the layout sheet (the harness description)"), box);
-        m_notes->setChecked(saved.notes);
+        m_notes = new QCheckBox(tr("&Description (title block row and the layout sheet's Notes box)"), box);
+        m_notes->setToolTip(tr("Print the harness description from the Harness panel"));
+        m_notes->setChecked(saved.description);
         boxLayout->addWidget(m_notes);
         m_flagNotes = new QCheckBox(tr("&Flag notes (numbered symbols on the layout, their text in the Notes box)"), box);
         m_flagNotes->setChecked(saved.flagNotes);
@@ -76,7 +77,7 @@ QPageSize::PageSizeId ExportOptionsDialog::pageSize() const
 void ExportOptionsDialog::applyTo(PdfExportOptions &options) const
 {
     if (m_notes)
-        options.notes = m_notes->isChecked();
+        options.description = m_notes->isChecked();
     if (m_bom)
         options.bom = m_bom->isChecked();
     if (m_flagNotes)
@@ -112,7 +113,8 @@ void ExportOptionsDialog::applyTitleBlockPreferences(PdfExportOptions &options)
 void ExportOptionsDialog::applySaved(PdfExportOptions &options)
 {
     const QSettings settings;
-    options.notes = settings.value(QLatin1StringView(kNotesKey), PdfExportOptions{}.notes).toBool();
+    // The key of 0.1.3's first "Notes box" check box: a choice made then carries over.
+    options.description = settings.value(QLatin1StringView(kNotesKey), PdfExportOptions{}.description).toBool();
     options.bom = settings.value(QLatin1StringView(kBomKey), PdfExportOptions{}.bom).toBool();
     options.flagNotes = settings.value(QLatin1StringView(kFlagNotesKey), PdfExportOptions{}.flagNotes).toBool();
 }

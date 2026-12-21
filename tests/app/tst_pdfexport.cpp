@@ -403,26 +403,34 @@ private slots:
         }
         QCOMPARE(dialog.pageSize(), QPageSize::A3);
 
-        // Notes unticked: the same sheets without the Notes box (its heading and text).
+        // Description unticked (Dale's decision 1): the title block row and the Notes box
+        // description are both gone, on every sheet: the sheets print exactly as for the
+        // same harness with no description (same pages, same text in the same places).
         QCheckBox *notes = nullptr;
         for (QCheckBox *box : dialog.findChildren<QCheckBox *>()) {
-            if (box->text().startsWith(u"&Notes box"_s))
+            if (box->text().startsWith(u"&Description"_s))
                 notes = box;
         }
         QVERIFY(notes && notes->isChecked());
         notes->setChecked(false);
         PdfExportOptions noNotes;
         dialog.applyTo(noNotes);
-        QVERIFY(!noNotes.notes);
+        QVERIFY(!noNotes.description);
         const QStringList with = record(PdfExportOptions{}, PrintContent::BuildPackage);
-        const QStringList without = record(noNotes, PrintContent::BuildPackage);
-        QStringList dropped;
-        for (const QString &line : with) {
-            if (!without.contains(line))
-                dropped << line.section(u' ', 2);
+        QVERIFY(with.filter(u" Camaro engine bay."_s).size() >= 5); // 4 title blocks + the Notes box
+        QVERIFY(with.filter(u" Description"_s).size() >= 4);
+        for (PrintContent content : {PrintContent::BuildPackage, PrintContent::CutList}) {
+            const QStringList without = record(noNotes, content);
+            QVERIFY(without.filter(u"Camaro engine bay."_s).isEmpty());
+            QVERIFY(without.filter(u" Description"_s).isEmpty());
+            QVERIFY(without.filter(u" Notes"_s).isEmpty()); // nothing else for the box: no box
+            Harness plain = h;
+            plain.info.description.clear();
+            model.reset(plain);
+            const QStringList noDescription = record(PdfExportOptions{}, content);
+            model.reset(h);
+            QCOMPARE(without, noDescription);
         }
-        QCOMPARE(dropped, (QStringList{u"Notes"_s, u"Camaro engine bay."_s}));
-        QCOMPARE(without.size(), with.size() - 2);
 
         // Remembered once accepted, page size too; a dialog without sections keeps them.
         auto *size = dialog.findChild<QComboBox *>();
@@ -430,14 +438,14 @@ private slots:
         dialog.accept();
         PdfExportOptions again;
         ExportOptionsDialog::applySaved(again);
-        QVERIFY(!again.notes);
+        QVERIFY(!again.description);
         QCOMPARE(QSettings().value(u"export/pdfPageSize"_s).toInt(), int(QPageSize::Tabloid));
         ExportOptionsDialog cutList(u"Cut list"_s, QPageSize::Letter, false);
         QVERIFY(!cutList.findChild<QCheckBox *>());
 
         cutList.accept();
         ExportOptionsDialog::applySaved(again);
-        QVERIFY(!again.notes);
+        QVERIFY(!again.description);
         QSettings().clear();
     }
 
@@ -574,12 +582,12 @@ private slots:
         QVERIFY(page.contains(u"General notes."_s));
         // Flag notes alone (no description ticked) still get the box.
         PdfExportOptions flagsOnly;
-        flagsOnly.notes = false;
+        flagsOnly.description = false;
         RecordingPrinter only;
         paintSheets(model, only, PrintContent::BuildPackage, flagsOnly, nullptr);
         const QStringList onlyPage = only.pageText(0).split(u'\n');
         QVERIFY(onlyPage.contains(u"Notes"_s) && onlyPage.contains(u"Tape here"_s));
-        QCOMPARE(onlyPage.count(u"General notes."_s), 1); // the title block's Description row only
+        QCOMPARE(onlyPage.count(u"General notes."_s), 0); // description off: neither title block nor box
         QCOMPARE(printer.pageText(0).split(u'\n').count(u"General notes."_s), 2); // with it: box too
         // The dialog's check box.
         ExportOptionsDialog dialog(u"Export"_s, QPageSize::Letter, true);

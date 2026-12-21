@@ -171,7 +171,7 @@ bool hasCompanyRow(const PdfExportOptions &options)
 qreal titleBlockHeight(const HarnessInfo &info, const PdfExportOptions &options)
 {
     return (hasCompanyRow(options) ? kTitleCompanyHeight : 0) + kTitleNameHeight
-           + (titleDescription(info).isEmpty() ? 3 : 4) * kTitleRowHeight;
+           + (!options.description || titleDescription(info).isEmpty() ? 3 : 4) * kTitleRowHeight;
 }
 
 qreal titleBlockWidth(const QRectF &frame)
@@ -630,7 +630,7 @@ QRectF drawTitleBlock(QPainter &p, const QRectF &frame, const HarnessInfo &info,
     const qreal half = width / 2;
     field(QRectF(box.left(), box.top(), width, nameHeight), Tr::tr("Harness"), info.name, 11, true);
     qreal top = box.top() + nameHeight;
-    if (const QString description = titleDescription(info); !description.isEmpty()) {
+    if (const QString description = options.description ? titleDescription(info) : QString(); !description.isEmpty()) {
         field(QRectF(box.left(), top, width, rowHeight), Tr::tr("Description"), description, 8, false);
         top += rowHeight;
     }
@@ -796,7 +796,7 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
     // Notes (the description in full) on the layout sheets: in the strip left of the title
     // block, growing up into the drawing (by at most half of it) when the text is longer.
     NotesContent notes;
-    if (options.notes)
+    if (options.description)
         notes.description = harness.info.description.trimmed();
     if (options.flagNotes)
         notes.flags = flagNotesInOrder(harness);

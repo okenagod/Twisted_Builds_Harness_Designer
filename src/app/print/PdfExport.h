@@ -21,9 +21,10 @@ struct PdfExportOptions
     // Columns of the printed wire cut list, by key (cutListColumnKeys()), in order; columns
     // left out are not printed. Empty: cutListPrintColumnKeys().
     QStringList cutListColumns;
-    // The Notes box on the layout sheet (the harness description), when there is something
-    // to put in it.
-    bool notes = true;
+    // The harness description: the Description row of every title block and the full text
+    // in the layout sheet's Notes box (Dale's decision 1: one switch for both). Off prints
+    // the sheets as for a harness without a description.
+    bool description = true;
     // Flag notes: their symbols on the layout sheet and their text in the Notes box.
     bool flagNotes = true;
     // Company logo and boilerplate text (app-wide preferences): printed in a row at the top
