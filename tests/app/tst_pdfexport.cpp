@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../core/SampleHarness.h"
+#include "PrintRecorder.h"
 #include "model/HarnessModel.h"
 #include "io/TbhFile.h"
 #include "print/PdfExport.h"
@@ -9,6 +10,8 @@
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <algorithm>
 
 using namespace tbh;
 using namespace tbh::app;
@@ -192,6 +195,130 @@ private slots:
                 QFile::remove(out + u'/' + name);
                 QFile::copy(dir.filePath(name), out + u'/' + name);
             }
+        }
+    }
+
+    // #9: the harness description prints on one line in every sheet's title block, and in
+    // full (line breaks kept) as Notes beside the title block on the layout sheet only.
+    void descriptionPrints()
+    {
+        HarnessModel model;
+        Harness h = bomSample();
+        h.info.name = u"Engine harness"_s;
+        h.info.description = u"Camaro engine bay.\nRoute along the left frame rail."_s;
+        model.reset(h);
+        RecordingPrinter printer;
+        // Layout, schematic, cut list, pinouts (as writesEverySheet).
+        QCOMPARE(paintSheets(model, printer, PrintContent::BuildPackage, PdfExportOptions{}, nullptr), 4);
+        QCOMPARE(printer.pages().size(), size_t(4));
+        auto texts = [&](size_t page) { return printer.pageText(page).split(u'\n'); };
+        for (size_t i = 0; i < 4; ++i) {
+            const QStringList page = texts(i);
+            QVERIFY2(page.contains(u"Description"_s), qPrintable(u"sheet %1"_s.arg(i + 1)));
+            QVERIFY2(page.contains(u"Camaro engine bay. Route along the left frame rail."_s),
+                     qPrintable(u"sheet %1"_s.arg(i + 1)));
+            QCOMPARE(page.contains(u"Notes"_s), i == 0);
+        }
+        // The notes lines sit left of the title block (its "Harness" caption) and below the
+        // drawing, which ends above them.
+        const auto &layout = printer.pages().front();
+        auto find = [&](const QString &text) {
+            const auto it = std::find_if(layout.begin(), layout.end(), [&](const PrintedText &t) { return t.text == text; });
+            return it == layout.end() ? QPointF(-1, -1) : it->position;
+        };
+        const QPointF caption = find(u"Harness"_s);
+        const QPointF notes = find(u"Notes"_s);
+        const QPointF line1 = find(u"Camaro engine bay."_s);
+        const QPointF line2 = find(u"Route along the left frame rail."_s);
+        QVERIFY(caption.x() > 0 && notes.x() > 0 && line1.x() > 0 && line2.x() > 0);
+        QVERIFY(notes.x() < caption.x() && line1.x() < caption.x());
+        QVERIFY(notes.y() < line1.y() && line1.y() < line2.y());
+
+        // The cut list printed alone has the description in its title block too, no notes.
+        QCOMPARE(paintSheets(model, printer, PrintContent::CutList, PdfExportOptions{}, nullptr), 1);
+        QVERIFY(texts(0).contains(u"Camaro engine bay. Route along the left frame rail."_s));
+        QVERIFY(!texts(0).contains(u"Notes"_s));
+
+        // Without a description: no description row, no notes.
+        h.info.description = u"  \n "_s;
+        model.reset(h);
+        QCOMPARE(paintSheets(model, printer, PrintContent::BuildPackage, PdfExportOptions{}, nullptr), 4);
+        for (size_t i = 0; i < 4; ++i) {
+            QVERIFY(!texts(i).contains(u"Description"_s));
+            QVERIFY(!texts(i).contains(u"Notes"_s));
+        }
+    }
+
+    // A description too long for the strip beside the title block grows the notes up into
+    // the layout sheet, and the drawing shrinks to stay above them.
+    void longDescriptionShrinksTheLayout()
+    {
+        HarnessModel model;
+        Harness h = bomSample();
+        // Stack the layout's points in a column so the drawing is tall: its height, not its
+        // width, decides how big it prints, so the space the notes take shows.
+        for (size_t i = 0; i < h.layoutNodes.size(); ++i)
+            h.layoutNodes[i].position = QPointF(0, 300.0 * qreal(i));
+        QStringList lines;
+        for (int i = 1; i <= 12; ++i)
+            lines << u"Note line %1."_s.arg(i);
+        h.info.description = lines.join(u'\n');
+        model.reset(h);
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            QVERIFY(exportBuildPackage(model, out + u"/notes-long.pdf"_s, PdfExportOptions{}, nullptr) > 0);
+            Harness shortNotes = bomSample();
+            shortNotes.info.name = u"Engine harness"_s;
+            shortNotes.info.description = u"Camaro engine bay.\nRoute along the left frame rail."_s;
+            HarnessModel shortModel;
+            shortModel.reset(shortNotes);
+            QVERIFY(exportBuildPackage(shortModel, out + u"/notes-short.pdf"_s, PdfExportOptions{}, nullptr) > 0);
+        }
+        RecordingPrinter printer;
+        QCOMPARE(paintSheets(model, printer, PrintContent::BuildPackage, PdfExportOptions{}, nullptr), 4);
+        const auto &layout = printer.pages().front();
+        qreal notesY = -1, titleY = -1, titleX = -1;
+        for (const PrintedText &t : layout) {
+            if (t.text == u"Notes"_s)
+                notesY = t.position.y();
+            if (t.text == u"Harness"_s) {
+                titleY = t.position.y();
+                titleX = t.position.x();
+            }
+        }
+        QVERIFY(notesY > 0 && titleY > 0);
+        // 12 lines of 8 pt text (~9 pt each: ~110 pt, plus a 14 pt heading) do not fit beside
+        // the title block (name row 26 pt + 4 rows of 20 pt = 106 pt): the notes start above it.
+        QVERIFY2(notesY < titleY, qPrintable(u"notes %1, title %2"_s.arg(notesY).arg(titleY)));
+        for (int i = 1; i <= 12; ++i) {
+            QVERIFY(std::any_of(layout.begin(), layout.end(),
+                                [&](const PrintedText &t) { return t.text == u"Note line %1."_s.arg(i); }));
+        }
+        // The drawing is fitted in what is left above the notes, so it prints smaller: its
+        // lowest label ends higher than with a one-line description (same title block, notes
+        // that fit beside it).
+        auto lowestLabel = [](const std::vector<PrintedText> &page) {
+            qreal y = -1;
+            for (const PrintedText &t : page) {
+                if (QStringList{u"ECU"_s, u"SENSOR"_s, u"S1"_s, u"Ring terminal (S1)"_s}.contains(t.text))
+                    y = std::max(y, t.position.y());
+            }
+            return y;
+        };
+        const qreal withNotes = lowestLabel(layout);
+        Harness plain = h;
+        plain.info.description = u"One line."_s;
+        HarnessModel plainModel;
+        plainModel.reset(plain);
+        RecordingPrinter plainPrinter;
+        QCOMPARE(paintSheets(plainModel, plainPrinter, PrintContent::BuildPackage, PdfExportOptions{}, nullptr), 4);
+        const qreal withoutNotes = lowestLabel(plainPrinter.pages().front());
+        QVERIFY(withNotes > 0 && withoutNotes > 0);
+        QVERIFY2(withNotes < withoutNotes, qPrintable(u"label at %1 with long notes, %2 with one line"_s.arg(withNotes).arg(withoutNotes)));
+        // Nothing else (the drawing's labels) is drawn in the notes' column below their top.
+        for (const PrintedText &t : layout) {
+            if (t.position.x() < titleX && t.position.y() > notesY - 200 && t.text != u"Notes"_s
+                && !t.text.startsWith(u"Note line"_s))
+                QFAIL(qPrintable(u"\"%1\" drawn over the notes at %2,%3"_s.arg(t.text).arg(t.position.x()).arg(t.position.y())));
         }
     }
 

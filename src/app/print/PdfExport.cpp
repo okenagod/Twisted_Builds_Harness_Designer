@@ -136,10 +136,26 @@ struct BlockSlice
     bool continued; // the block started on an earlier sheet
 };
 
-// Title block: a name row and three rows of two fields.
+// Title block: a name row, a description row when the harness has a description, and
+// three rows of two fields.
 constexpr qreal kTitleNameHeight = pt(26);
 constexpr qreal kTitleRowHeight = pt(20);
-constexpr qreal kTitleBlockHeight = kTitleNameHeight + 3 * kTitleRowHeight;
+
+// The harness description on one line, for the title block ("" = no description row).
+QString titleDescription(const HarnessInfo &info)
+{
+    return info.description.simplified();
+}
+
+qreal titleBlockHeight(const HarnessInfo &info)
+{
+    return kTitleNameHeight + (titleDescription(info).isEmpty() ? 3 : 4) * kTitleRowHeight;
+}
+
+qreal titleBlockWidth(const QRectF &frame)
+{
+    return std::min(pt(320), frame.width() * 0.6);
+}
 
 constexpr qreal kRowHeight = pt(14);
 constexpr qreal kHeadingHeight = pt(20);
@@ -416,6 +432,7 @@ struct Sheet
     QString title;
     QString subtitle;
     std::function<void(QPainter &, const QRectF &)> paint;
+    bool notes = false; // prints the harness description as notes, left of the title block
 };
 
 // Bounds of the shown items (itemsBoundingRect() counts hidden ones, e.g. other sheets).
@@ -493,11 +510,11 @@ void drawSheetsSideBySide(QPainter &p, SchematicScene &scene, const QRectF &area
 // Bottom-right title block. Returns its rectangle.
 QRectF drawTitleBlock(QPainter &p, const QRectF &frame, const HarnessInfo &info, int sheet, int sheets)
 {
-    const qreal width = std::min(pt(320), frame.width() * 0.6);
+    const qreal width = titleBlockWidth(frame);
     const qreal nameHeight = kTitleNameHeight;
     const qreal rowHeight = kTitleRowHeight;
-    const QRectF box(frame.right() - width, frame.bottom() - nameHeight - 3 * rowHeight, width,
-                     nameHeight + 3 * rowHeight);
+    const qreal height = titleBlockHeight(info);
+    const QRectF box(frame.right() - width, frame.bottom() - height, width, height);
     p.setBrush(Qt::white);
     p.setPen(QPen(kInk, pt(0.8)));
     p.drawRect(box);
@@ -517,17 +534,57 @@ QRectF drawTitleBlock(QPainter &p, const QRectF &frame, const HarnessInfo &info,
     };
     const qreal half = width / 2;
     field(QRectF(box.left(), box.top(), width, nameHeight), Tr::tr("Harness"), info.name, 11, true);
+    qreal top = box.top() + nameHeight;
+    if (const QString description = titleDescription(info); !description.isEmpty()) {
+        field(QRectF(box.left(), top, width, rowHeight), Tr::tr("Description"), description, 8, false);
+        top += rowHeight;
+    }
     const QString rows[3][4] = {
         {Tr::tr("Part number"), info.partNumber, Tr::tr("Revision"), info.revision},
         {Tr::tr("Drawn by"), info.author, Tr::tr("Date"), QLocale().toString(QDate::currentDate(), QLocale::ShortFormat)},
         {Tr::tr("Units"), unitsName(info.units), Tr::tr("Sheet"), Tr::tr("%1 of %2").arg(sheet).arg(sheets)},
     };
     for (int r = 0; r < 3; ++r) {
-        const qreal top = box.top() + nameHeight + r * rowHeight;
         field(QRectF(box.left(), top, half, rowHeight), rows[r][0], rows[r][1], 8, false);
         field(QRectF(box.left() + half, top, half, rowHeight), rows[r][2], rows[r][3], 8, false);
+        top += rowHeight;
     }
     return box;
+}
+
+// The harness description in full, word wrapped under a "Notes" heading.
+constexpr qreal kNotesHeadingHeight = pt(14);
+constexpr qreal kNotesPad = pt(4);
+
+QString notesText(const HarnessInfo &info)
+{
+    return info.description.trimmed();
+}
+
+// Height of the notes box for `text` at `width`.
+qreal notesHeight(QPainter &p, const QString &text, qreal width)
+{
+    const QFontMetricsF metrics(font(8), p.device());
+    const QRectF wrapped = metrics.boundingRect(QRectF(0, 0, width - 2 * kNotesPad, 1e9),
+                                              int(Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap), text);
+    return kNotesHeadingHeight + wrapped.height() + 2 * kNotesPad;
+}
+
+void drawNotes(QPainter &p, const QRectF &box, const QString &text)
+{
+    p.save();
+    p.setBrush(Qt::white);
+    p.setPen(QPen(kInk, pt(0.5)));
+    p.drawRect(box);
+    p.setClipRect(box);
+    const QRectF inner = box.adjusted(kNotesPad, kNotesPad, -kNotesPad, -kNotesPad);
+    p.setFont(font(9, true));
+    p.setPen(kInk);
+    p.drawText(QRectF(inner.left(), inner.top(), inner.width(), kNotesHeadingHeight), Qt::AlignLeft | Qt::AlignTop,
+               Tr::tr("Notes"));
+    p.setFont(font(8));
+    p.drawText(inner.adjusted(0, kNotesHeadingHeight, 0, 0), int(Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap), text);
+    p.restore();
 }
 
 } // namespace
@@ -591,8 +648,19 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
     // Content sits inside the frame, below the sheet heading and above the title block.
     const qreal inset = pt(10);
     const qreal headingHeight = pt(26);
+    const qreal titleHeight = titleBlockHeight(harness.info);
     const QRectF content(frame.left() + inset, frame.top() + inset + headingHeight, frame.width() - 2 * inset,
-                         frame.height() - 2 * inset - headingHeight - kTitleBlockHeight - pt(8));
+                         frame.height() - 2 * inset - headingHeight - titleHeight - pt(8));
+    // Notes (the description in full) on the layout sheets: in the strip left of the title
+    // block, growing up into the drawing (by at most half of it) when the text is longer.
+    const QString notes = notesText(harness.info);
+    QRectF notesBox;
+    if (!notes.isEmpty()) {
+        // Flush with the frame's bottom-left corner, as the title block is with the right one.
+        const qreal width = frame.width() - titleBlockWidth(frame) - inset;
+        const qreal height = std::min(notesHeight(painter, notes, width), titleHeight + content.height() / 2);
+        notesBox = QRectF(frame.left(), frame.bottom() - height, width, height);
+    }
 
     std::vector<Sheet> sheets;
     const bool drawings = what == PrintContent::BuildPackage;
@@ -605,21 +673,24 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
         sheets.push_back({Tr::tr("Layout"), Tr::tr("Not to scale: build to the lengths shown."),
                           [&](QPainter &p, const QRectF &area) {
                               drawScene(p, layout, area, Tr::tr("Nothing is placed in the layout yet."));
-                          }});
+                          },
+                          true});
     } else {
         sheets.push_back({Tr::tr("Layout - With Factory Harness"),
                           Tr::tr("Not to scale. The existing (factory) harness is faded; build the rest."),
                           [&](QPainter &p, const QRectF &area) {
                               layout.setShowFactoryHarness(true);
                               drawScene(p, layout, area, Tr::tr("Nothing is placed in the layout yet."));
-                          }});
+                          },
+                          true});
         sheets.push_back({Tr::tr("Layout - Add-on Only"),
                           Tr::tr("Not to scale: build to the lengths shown. Cuts are measured from the factory "
                                  "connector named under them."),
                           [&](QPainter &p, const QRectF &area) {
                               layout.setShowFactoryHarness(false);
                               drawScene(p, layout, area, Tr::tr("The layout has only factory parts."));
-                          }});
+                          },
+                          true});
     }
     // One schematic sheet prints as before. Several print side by side on one page first,
     // then one page each.
@@ -690,10 +761,16 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
             painter.drawText(heading, Qt::AlignRight | Qt::AlignTop, sheet.subtitle);
         }
 
+        QRectF area = content;
+        const bool withNotes = sheet.notes && !notesBox.isEmpty();
+        if (withNotes)
+            area.setBottom(std::min(area.bottom(), notesBox.top() - pt(8)));
         painter.save();
-        painter.setClipRect(content);
-        sheet.paint(painter, content);
+        painter.setClipRect(area);
+        sheet.paint(painter, area);
         painter.restore();
+        if (withNotes)
+            drawNotes(painter, notesBox, notes);
         drawTitleBlock(painter, frame, harness.info, i + 1, count);
     }
     painter.end();

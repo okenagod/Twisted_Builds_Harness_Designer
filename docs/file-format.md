@@ -92,6 +92,8 @@ Loading fails with a message if:
 - `partNumber`: the harness part number, printed in the PDF title block. Added after schema 2
   without a version bump: it is optional (absent = `""`), and older builds keep it on save
   because unknown `harness.json` keys are preserved.
+- `description`: free text. Printed on one line in the PDF title block and in full as Notes on
+  the layout sheet (display only; no schema change).
 - `units`: `in` | `mm` | `cm` (display unit only; default `in` when absent).
 - `twistTakeUpPercent` (schema 4, default 5): extra length for the twist of a built twisted
   cable's conductors, as a percentage of each conductor's run (an approximate default).
