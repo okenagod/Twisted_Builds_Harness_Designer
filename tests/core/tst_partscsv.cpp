@@ -107,6 +107,14 @@ private slots:
         QCOMPARE(parts.connectorParts.size(), size_t(1));
         QCOMPARE(parts.connectorParts[0].cavityLabels.size(), 4);
         QCOMPARE(parts.connectorParts[0].terminals, (QStringList{u"EXAMPLE-T1"_s, u"EXAMPLE-T2"_s}));
+        QCOMPARE(parts.connectorParts[0].accessories,
+                 (std::vector<HousingAccessory>{HousingAccessory{u"Wedgelock"_s, u"EXAMPLE-W4"_s, 1},
+                                                HousingAccessory{u"TPA"_s, u"EXAMPLE-TPA"_s, 2}}));
+        // A housing whose accessories cannot be read is skipped with the reason.
+        const PartsCsv bad = readPartsCsv("Type,Part number,Cavities,Accessories\r\nhousing,H2,1-2,W2S\r\n");
+        QVERIFY(bad.connectorParts.empty());
+        QCOMPARE(bad.problems.size(), 1);
+        QVERIFY2(bad.problems[0].contains(u"H2: accessories"_s), qPrintable(bad.problems[0]));
         QCOMPARE(parts.pinParts.size(), size_t(4));
         QCOMPARE(parts.pinParts[1].wireMax, std::optional<Gauge>(Gauge{1.5, GaugeSystem::Mm2}));
         QCOMPARE(parts.bootParts.size(), size_t(1));

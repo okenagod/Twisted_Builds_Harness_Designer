@@ -314,6 +314,49 @@ std::optional<QStringList> parseCavitySizes(const QString &text, const QStringLi
     return any ? sizes : QStringList{};
 }
 
+QString housingAccessoriesText(const std::vector<HousingAccessory> &accessories)
+{
+    QStringList entries;
+    for (const HousingAccessory &a : accessories) {
+        QString entry = a.name + QStringLiteral(": ") + a.partNumber;
+        if (a.quantity != 1)
+            entry += QStringLiteral(" x%1").arg(a.quantity);
+        entries << entry;
+    }
+    return entries.join(QStringLiteral("; "));
+}
+
+std::optional<std::vector<HousingAccessory>> parseHousingAccessories(const QString &text, QString *error)
+{
+    std::vector<HousingAccessory> accessories;
+    static const QRegularExpression separator(QStringLiteral("[;\\n]"));
+    // "part number x2" / "part number X 2" / "part number ×2": the quantity at the end.
+    static const QRegularExpression quantity(QStringLiteral("^(.*\\S)\\s+[xX\u00d7]\\s*(\\d+)$"));
+    for (const QString &entry : text.split(separator, Qt::SkipEmptyParts)) {
+        if (entry.trimmed().isEmpty())
+            continue;
+        const qsizetype colon = entry.indexOf(u':');
+        HousingAccessory a;
+        a.name = colon < 0 ? QString() : entry.left(colon).trimmed();
+        QString rest = colon < 0 ? entry.trimmed() : entry.mid(colon + 1).trimmed();
+        if (const QRegularExpressionMatch m = quantity.match(rest); m.hasMatch()) {
+            rest = m.captured(1).trimmed();
+            a.quantity = m.captured(2).toInt();
+        }
+        if (a.name.isEmpty() || rest.isEmpty()) {
+            *error = Tr::tr("\"%1\" needs a name and a part number, e.g. \"Wedgelock: W2S\".").arg(entry.trimmed());
+            return std::nullopt;
+        }
+        if (a.quantity < 1 || a.quantity > 999) {
+            *error = Tr::tr("%1: the quantity must be 1 to 999.").arg(a.name);
+            return std::nullopt;
+        }
+        a.partNumber = rest;
+        accessories.push_back(a);
+    }
+    return accessories;
+}
+
 Library usedLibraryEntries(const Harness &harness, const Library &library)
 {
     QSet<QString> wireTypes;

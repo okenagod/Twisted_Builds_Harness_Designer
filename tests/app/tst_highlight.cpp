@@ -495,6 +495,54 @@ private slots:
         QCOMPARE(bad.result(), int(QDialog::Rejected));
     }
 
+    // #8: the housing editor's Accessories field reads and writes the housing's accessories;
+    // text it cannot read keeps the dialog open.
+    void libraryDialogHousingAccessories()
+    {
+        Library lib = testLibrary();
+        ConnectorPart housing;
+        housing.partNumber = u"DT06-2S"_s;
+        housing.cavityLabels = {u"1"_s, u"2"_s};
+        housing.accessories = {HousingAccessory{u"Wedgelock"_s, u"W2S"_s, 1}};
+        lib.connectorParts = {housing};
+        auto field = [](QWidget *dialog) {
+            for (QLineEdit *edit : dialog->findChildren<QLineEdit *>()) {
+                if (edit->accessibleName() == u"Housing accessories"_s)
+                    return edit;
+            }
+            return static_cast<QLineEdit *>(nullptr);
+        };
+        auto selectHousing = [](QWidget *dialog) {
+            for (QListWidget *list : dialog->findChildren<QListWidget *>()) {
+                if (list->accessibleName() == u"Connector housings"_s)
+                    list->setCurrentRow(0);
+            }
+        };
+        LibraryDialog dialog(lib);
+        selectHousing(&dialog);
+        QLineEdit *accessories = field(&dialog);
+        QVERIFY(accessories);
+        QCOMPARE(accessories->text(), u"Wedgelock: W2S"_s);
+        accessories->setText(u"Wedgelock: W2S; TPA: T1 x2"_s);
+        dialog.accept();
+        QCOMPARE(dialog.result(), int(QDialog::Accepted));
+        QCOMPARE(dialog.library().connectorPart(u"DT06-2S"_s)->accessories,
+                 (std::vector<HousingAccessory>{HousingAccessory{u"Wedgelock"_s, u"W2S"_s, 1},
+                                                HousingAccessory{u"TPA"_s, u"T1"_s, 2}}));
+
+        LibraryDialog bad(lib);
+        selectHousing(&bad);
+        field(&bad)->setText(u"just a part number"_s);
+        QTimer::singleShot(0, [] {
+            for (QWidget *w : QApplication::topLevelWidgets()) {
+                if (auto *box = qobject_cast<QMessageBox *>(w))
+                    box->accept();
+            }
+        });
+        bad.accept();
+        QCOMPARE(bad.result(), int(QDialog::Rejected));
+    }
+
     // Hands-on request: fixed-size braid (nylon multifilament) is a choice in the sleeving
     // kind list, next to expandable braid.
     void libraryDialogNonExpandingBraid()

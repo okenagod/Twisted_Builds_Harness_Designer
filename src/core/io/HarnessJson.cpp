@@ -1160,6 +1160,16 @@ Library readLibrary(ObjectReader r)
         p.terminals = strings(pr, "terminals");
         p.seals = strings(pr, "seals");
         p.plugs = strings(pr, "plugs");
+        const QJsonArray accessories = pr.array("accessories");
+        for (qsizetype a = 0; a < accessories.size(); ++a) {
+            const QString accessoryContext = indexed(context + QStringLiteral(".accessories"), a);
+            ObjectReader ar(requireObject(accessories[a], accessoryContext), accessoryContext);
+            HousingAccessory accessory;
+            accessory.name = ar.string("name");
+            accessory.partNumber = ar.string("partNumber").trimmed();
+            accessory.quantity = std::max(1, int(ar.number("quantity", 1)));
+            p.accessories.push_back(accessory);
+        }
         p.approximate = pr.boolean("approximate", false);
         p.extra = pr.extra();
         if (library.connectorPart(p.partNumber))
@@ -1288,6 +1298,17 @@ QJsonObject writeLibrary(const Library &library)
         o[u"terminals"] = QJsonArray::fromStringList(p.terminals);
         o[u"seals"] = QJsonArray::fromStringList(p.seals);
         o[u"plugs"] = QJsonArray::fromStringList(p.plugs);
+        o.remove(u"accessories");
+        if (!p.accessories.empty()) {
+            QJsonArray accessories;
+            for (const HousingAccessory &a : p.accessories) {
+                QJsonObject ao{{u"name"_s, a.name}, {u"partNumber"_s, a.partNumber}};
+                if (a.quantity != 1)
+                    ao[u"quantity"_s] = a.quantity;
+                accessories.append(ao);
+            }
+            o[u"accessories"] = accessories;
+        }
         o[u"approximate"] = p.approximate;
         connectorParts.append(o);
     }

@@ -4,6 +4,9 @@
 #include "io/HarnessJson.h"
 #include "model/Library.h"
 
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTest>
 
 using namespace tbh;
@@ -535,9 +538,32 @@ private slots:
         QVERIFY(error.contains(u"B3"_s));
     }
 
+    // #8: a housing's accessories as text, for the library dialog and the CSV column.
+    void housingAccessoriesAsText()
+    {
+        QString error;
+        const auto read = parseHousingAccessories(u"Wedgelock: W2S;  TPA : 1234-567 x2\nCover: C 1 X3"_s, &error);
+        QVERIFY2(read, qPrintable(error));
+        QCOMPARE(read->size(), size_t(3));
+        QCOMPARE((*read)[0], (HousingAccessory{u"Wedgelock"_s, u"W2S"_s, 1}));
+        QCOMPARE((*read)[1], (HousingAccessory{u"TPA"_s, u"1234-567"_s, 2}));
+        QCOMPARE((*read)[2], (HousingAccessory{u"Cover"_s, u"C 1"_s, 3})); // part numbers may hold spaces
+        QCOMPARE(housingAccessoriesText(*read), u"Wedgelock: W2S; TPA: 1234-567 x2; Cover: C 1 x3"_s);
+        QCOMPARE(parseHousingAccessories(housingAccessoriesText(*read), &error), read); // reads back
+        QVERIFY(parseHousingAccessories(u"  ; "_s, &error)->empty());
+        QCOMPARE(housingAccessoriesText({}), QString());
+        QVERIFY(!parseHousingAccessories(u"W2S"_s, &error)); // no name
+        QVERIFY2(error.contains(u"W2S"_s), qPrintable(error));
+        QVERIFY(!parseHousingAccessories(u"Wedgelock:"_s, &error)); // no part number
+        QVERIFY(!parseHousingAccessories(u"TPA: T1 x0"_s, &error));
+        QVERIFY2(error.contains(u"TPA"_s), qPrintable(error));
+    }
+
     void jsonRoundTrip()
     {
         Library lib = sampleLibrary();
+        lib.connectorParts[0].accessories = {HousingAccessory{u"Wedgelock"_s, u"W2S"_s, 1},
+                                             HousingAccessory{u"TPA"_s, u"T1"_s, 2}};
         lib.connectorParts[0].extra[u"future"_s] = 1;
         lib.connectorParts[0].cavitySizes = {u"16"_s, u""_s};
         lib.pinParts[0].contactSize = u"16"_s;
@@ -549,6 +575,13 @@ private slots:
         const QByteArray plain = io::serializeLibrary(sampleLibrary());
         QVERIFY(!plain.contains("cavitySizes"));
         QVERIFY(!plain.contains("contactSize"));
+        QVERIFY(!plain.contains("accessories")); // none: no key (older libraries open as before)
+        // A quantity of 1 is not written.
+        const QJsonArray accessories = QJsonDocument::fromJson(io::serializeLibrary(lib))
+                                           .object()[u"connectorParts"].toArray()[0].toObject()[u"accessories"].toArray();
+        QCOMPARE(accessories.size(), 2);
+        QCOMPARE(accessories[0].toObject(), (QJsonObject{{u"name"_s, u"Wedgelock"_s}, {u"partNumber"_s, u"W2S"_s}}));
+        QCOMPARE(accessories[1].toObject()[u"quantity"].toInt(), 2);
         // Sizes for cavities the housing lacks are dropped on load.
         Library extra = sampleLibrary();
         extra.connectorParts[0].cavitySizes = {u"16"_s, u"16"_s, u"12"_s};

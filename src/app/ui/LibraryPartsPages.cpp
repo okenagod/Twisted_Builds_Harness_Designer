@@ -110,6 +110,7 @@ ConnectorPartsPage::ConnectorPartsPage(QWidget *parent)
     , m_terminals(new QLineEdit(m_form))
     , m_seals(new QLineEdit(m_form))
     , m_plugs(new QLineEdit(m_form))
+    , m_accessories(new QLineEdit(m_form))
 {
     m_filter->setPlaceholderText(tr("Filter by part number, family, maker..."));
     m_filter->setClearButtonEnabled(true);
@@ -136,6 +137,12 @@ ConnectorPartsPage::ConnectorPartsPage(QWidget *parent)
                                  "cavities take the same contacts."));
     for (QLineEdit *edit : {m_terminals, m_seals, m_plugs})
         edit->setToolTip(tr("Part numbers made for this housing, separated by commas."));
+    m_accessories->setAccessibleName(tr("Housing accessories"));
+    m_accessories->setPlaceholderText(tr("e.g. Wedgelock: W2S; TPA: 1234-567 x2"));
+    m_accessories->setToolTip(tr("Parts every connector of this housing needs besides its cavity parts, such as "
+                                 "a wedgelock, TPA, CPA or cover: each as \"name: part number\", separated by "
+                                 "\";\", with \"x2\" after the part number for more than one. Counted in the BOM "
+                                 "for each connector."));
 
     auto *add = new QPushButton(tr("Add"), this);
     auto *duplicate = new QPushButton(tr("Duplicate"), this);
@@ -166,6 +173,7 @@ ConnectorPartsPage::ConnectorPartsPage(QWidget *parent)
     form->addRow(tr("Terminals:"), m_terminals);
     form->addRow(tr("Seals:"), m_seals);
     form->addRow(tr("Cavity plugs:"), m_plugs);
+    form->addRow(tr("Accessories:"), m_accessories);
 
     auto *splitter = new QSplitter(this);
     splitter->addWidget(left);
@@ -280,6 +288,7 @@ void ConnectorPartsPage::show(int index)
     m_terminals->setText(joinList(part.terminals));
     m_seals->setText(joinList(part.seals));
     m_plugs->setText(joinList(part.plugs));
+    m_accessories->setText(housingAccessoriesText(part.accessories));
 }
 
 bool ConnectorPartsPage::storeCurrent(QString *error)
@@ -303,6 +312,11 @@ bool ConnectorPartsPage::storeCurrent(QString *error)
         *error = tr("%1: contact sizes: %2").arg(partNumber, patternError);
         return false;
     }
+    const auto accessories = parseHousingAccessories(m_accessories->text(), &patternError);
+    if (!accessories) {
+        *error = tr("%1: accessories: %2").arg(partNumber, patternError);
+        return false;
+    }
     part.partNumber = partNumber;
     part.manufacturer = m_manufacturer->text().trimmed();
     part.family = m_family->text().trimmed();
@@ -313,6 +327,7 @@ bool ConnectorPartsPage::storeCurrent(QString *error)
     part.terminals = splitList(m_terminals->text());
     part.seals = splitList(m_seals->text());
     part.plugs = splitList(m_plugs->text());
+    part.accessories = *accessories;
     return true;
 }
 

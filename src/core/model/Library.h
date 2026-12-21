@@ -55,4 +55,12 @@ QString cavitySizesText(const ConnectorPart &housing);
 std::optional<QStringList> parseCavitySizes(const QString &text, const QStringList &cavityLabels,
                                             QString *error);
 
+// A housing's accessories as text: "Wedgelock: W2S; TPA: 1234-567 x2" (a quantity of 1 is
+// not written). Empty when there are none.
+QString housingAccessoriesText(const std::vector<HousingAccessory> &accessories);
+// Reads such text: entries separated by ";" or new lines, each "name: part number" with an
+// optional quantity " xN" (N from 1). Empty text: none. nullopt and `error` for an entry
+// without a name or part number, or a bad quantity.
+std::optional<std::vector<HousingAccessory>> parseHousingAccessories(const QString &text, QString *error);
+
 } // namespace tbh

@@ -77,7 +77,8 @@ struct SleevingLine
     std::vector<ManualCut> manualCuts;
 };
 
-enum class PartCategory { Connector, Backshell, Boot, Terminal, Seal, CavityPlug, Splice, Label, Tie };
+// Accessory: a housing's wedgelock, TPA, CPA... (ConnectorPart::accessories).
+enum class PartCategory { Connector, Backshell, Boot, Accessory, Terminal, Seal, CavityPlug, Splice, Label, Tie };
 
 // Parts counted from connectors, pins and wire ends. An empty part number groups the
 // items that lack one; those lines are flagged in the UI.

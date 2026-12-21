@@ -468,6 +468,13 @@ the per-user library file (`library.json` in the app data folder).
   order, for housings that mix sizes (Deutsch HDP, MIL-DTL-38999): `["20", "20", "16"]`. An
   empty string, a missing entry or a missing key means not specified. Entries beyond the
   cavities are dropped on load. Omitted when no cavity has a size.
+- `accessories` (optional, v0.1.3, connector parts; no schema bump): parts every connector of
+  the housing needs besides its cavity parts, e.g.
+  `[{"name": "Wedgelock", "partNumber": "W2S"}, {"name": "TPA", "partNumber": "T1", "quantity": 2}]`.
+  `name` is free text (wedgelock, TPA, CPA, cover...); `quantity` (whole number from 1) is
+  written only when it is not 1. The BOM counts each accessory `quantity` times per connector of
+  the housing (factory connectors excepted). Omitted when there are none; files and libraries
+  without the key have none. Older versions keep the key unchanged on save.
 - `contactSize` (optional, v0.1.2, pin parts): the contact size the part is made for, e.g.
   `"16"` or `"22D"`. Omitted when not specified (fits any cavity). Sizes compare ignoring case,
   spaces and a leading "size" ("Size 16" = "16"). Since v0.1.3 a part that fits several sizes

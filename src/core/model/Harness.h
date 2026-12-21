@@ -485,6 +485,16 @@ struct PinPart {
     bool operator==(const PinPart &) const = default;
 };
 
+// A part every connector of a housing needs besides its cavity parts: a wedgelock, TPA, CPA,
+// cover... (`name` is free text). Counted in the BOM once per connector, `quantity` times.
+struct HousingAccessory {
+    QString name;       // e.g. "Wedgelock"
+    QString partNumber; // e.g. "W2S"
+    int quantity = 1;
+
+    bool operator==(const HousingAccessory &) const = default;
+};
+
 // A connector housing and the cavity parts made for it.
 struct ConnectorPart {
     QString partNumber;
@@ -499,6 +509,7 @@ struct ConnectorPart {
     QStringList terminals;    // compatible part numbers
     QStringList seals;
     QStringList plugs;
+    std::vector<HousingAccessory> accessories; // wedgelock, TPA, CPA...; empty = none
     bool approximate = false; // see WireType::approximate
     QJsonObject extra;
 

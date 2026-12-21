@@ -34,8 +34,9 @@ namespace {
 class PartCounter
 {
 public:
+    // Counts `count` of the part; `reference` is listed once.
     void add(PartCategory category, const QString &partNumber, const QString &description,
-             const QString &reference)
+             const QString &reference, int count = 1)
     {
         const auto key = std::make_pair(int(category), partNumber.trimmed());
         auto it = m_index.find(key);
@@ -44,7 +45,7 @@ public:
             m_lines.push_back(PartLine{category, partNumber.trimmed(), description, 0, {}});
         }
         PartLine &line = m_lines[it->second];
-        ++line.quantity;
+        line.quantity += count;
         if (line.description.isEmpty())
             line.description = description;
         if (!reference.isEmpty())
@@ -322,6 +323,11 @@ Bom buildBom(const Harness &harness, const Library &library)
                       c.label);
         if (!c.strainReliefPartNumber.trimmed().isEmpty())
             parts.add(PartCategory::Tie, c.strainReliefPartNumber, {}, c.label);
+        // The housing's wedgelock, TPA, CPA...: every connector of that housing needs them.
+        if (const ConnectorPart *housing = library.connectorPart(c.partNumber)) {
+            for (const HousingAccessory &a : housing->accessories)
+                parts.add(PartCategory::Accessory, a.partNumber, a.name, c.label, a.quantity);
+        }
         for (const Pin &p : c.pins) {
             const QString reference = QStringLiteral("%1 : %2").arg(c.label, p.label);
             if (p.isCavityPlug) {

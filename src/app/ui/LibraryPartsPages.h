@@ -51,6 +51,7 @@ private:
     QLineEdit *m_terminals;
     QLineEdit *m_seals;
     QLineEdit *m_plugs;
+    QLineEdit *m_accessories; // "Wedgelock: W2S; TPA: 1234-567 x2"
 };
 
 // Terminals, seals and plugs in one table, filterable.

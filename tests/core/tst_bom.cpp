@@ -44,6 +44,43 @@ private slots:
         QCOMPARE(black.piecesWithoutLength, 1);
     }
 
+    // #8: every connector of a housing gets its accessories (wedgelock, TPA...), quantity
+    // times; factory connectors (already built) and housings not in the library get none.
+    void housingAccessories()
+    {
+        Harness h = bomSample();
+        QVERIFY(h.connectors.size() >= 3);
+        h.connectors[0].partNumber = u"DT06-2S"_s;
+        h.connectors[1].partNumber = u"DT06-2S"_s;
+        h.connectors[2].partNumber = u"NOT-IN-LIBRARY"_s;
+        Library library = bomLibrary();
+        ConnectorPart housing;
+        housing.partNumber = u"DT06-2S"_s;
+        housing.cavityLabels = {u"1"_s, u"2"_s};
+        housing.accessories = {HousingAccessory{u"Wedgelock"_s, u"W2S"_s, 1}, HousingAccessory{u"TPA"_s, u"T1"_s, 2}};
+        library.connectorParts.push_back(housing);
+        Bom bom = buildBom(h, library);
+        const PartLine *wedgelock = findPart(bom, PartCategory::Accessory, u"W2S"_s);
+        QVERIFY(wedgelock);
+        QCOMPARE(wedgelock->quantity, 2); // 1 x 2 connectors
+        QCOMPARE(wedgelock->description, u"Wedgelock"_s);
+        QCOMPARE(wedgelock->references, (QStringList{h.connectors[0].label, h.connectors[1].label}));
+        const PartLine *tpa = findPart(bom, PartCategory::Accessory, u"T1"_s);
+        QVERIFY(tpa);
+        QCOMPARE(tpa->quantity, 4); // 2 x 2 connectors
+        QCOMPARE(tpa->references, (QStringList{h.connectors[0].label, h.connectors[1].label}));
+        const auto accessoryLines = std::count_if(bom.parts.begin(), bom.parts.end(),
+                                                  [](const PartLine &p) { return p.category == PartCategory::Accessory; });
+        QCOMPARE(accessoryLines, 2);
+        // Listed right after boots, before terminals.
+        QVERIFY(PartCategory::Boot < PartCategory::Accessory && PartCategory::Accessory < PartCategory::Terminal);
+
+        h.connectors[1].factory = true;
+        bom = buildBom(h, library);
+        QCOMPARE(findPart(bom, PartCategory::Accessory, u"W2S"_s)->quantity, 1);
+        QCOMPARE(findPart(bom, PartCategory::Accessory, u"T1"_s)->quantity, 2);
+    }
+
     void boots()
     {
         // Two connectors with boot B1 (described in the library), one factory connector with
