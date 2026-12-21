@@ -29,8 +29,7 @@ diameters or sleeving recommendations.
 Part numbers and wire ranges were checked against distributor listings (Nov 2026), which
 sometimes disagree with each other (e.g. 0460-202-20141 is listed as 20 AWG, 18-20 AWG and
 20-24 AWG). Every entry is marked `"approximate": true`. **Check the manufacturer's drawing
-before ordering or crimping.** Wedgelocks (Deutsch W2P, W2S, ...) and other housing
-accessories are not cavity parts and are not included. Cavity labels are plain numbers.
+before ordering or crimping.** Wedgelocks are housing accessories (see "Added in v0.1.3"). Cavity labels are plain numbers.
 Deutsch DT seals are part of the housing grommet, so DT housings list no seals.
 
 ## Added in v0.1.2 (unverified)
@@ -83,3 +82,16 @@ deleted are not added back).
     need their own review.
 - **Not included:** FLRY-A wire (no outer diameter table could be found), Metri-Pack 280
   male 3 way, MX150 male side.
+
+## Added in v0.1.3 (unverified, not checked against a catalog)
+
+Existing user libraries get these once on the first start of v0.1.3 (seed key
+`accessories:<housing>`), and only on housings that have no accessories of the user's own.
+
+- **Deutsch wedgelocks** as the `accessories` of the seeded DT, DTM and DTP housings (and their
+  -E007 / -E008 / -EE01 variants): DT `W<n>P` (receptacles, DT04) / `W<n>S` (plugs, DT06),
+  DTM `WM-<n>P` / `WM-<n>S`, DTP `WP-<n>P` / `WP-<n>S`, where `<n>` is the way count
+  (2, 3, 4, 6, 8, 12). These follow Deutsch's usual naming and were entered without checking a
+  catalog or distributor listing. Color and suffix variants (e.g. `W2S-P012`) are not listed.
+  **Check them against the Deutsch drawing for your housing before ordering.**
+

@@ -461,6 +461,12 @@
         "0460-202-16141",
         "0460-215-16141",
         "1060-16-0122"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "W2P"
+        }
       ]
     },
     {
@@ -482,6 +488,12 @@
         "0462-201-16141",
         "0462-209-16141",
         "1062-16-0122"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "W2S"
+        }
       ]
     },
     {
@@ -504,6 +516,12 @@
         "0460-202-16141",
         "0460-215-16141",
         "1060-16-0122"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "W3P"
+        }
       ]
     },
     {
@@ -526,6 +544,12 @@
         "0462-201-16141",
         "0462-209-16141",
         "1062-16-0122"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "W3S"
+        }
       ]
     },
     {
@@ -549,6 +573,12 @@
         "0460-202-16141",
         "0460-215-16141",
         "1060-16-0122"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "W4P"
+        }
       ]
     },
     {
@@ -572,6 +602,12 @@
         "0462-201-16141",
         "0462-209-16141",
         "1062-16-0122"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "W4S"
+        }
       ]
     },
     {
@@ -597,6 +633,12 @@
         "0460-202-16141",
         "0460-215-16141",
         "1060-16-0122"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "W6P"
+        }
       ]
     },
     {
@@ -622,6 +664,12 @@
         "0462-201-16141",
         "0462-209-16141",
         "1062-16-0122"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "W6S"
+        }
       ]
     },
     {
@@ -649,6 +697,12 @@
         "0460-202-16141",
         "0460-215-16141",
         "1060-16-0122"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "W8P"
+        }
       ]
     },
     {
@@ -676,6 +730,12 @@
         "0462-201-16141",
         "0462-209-16141",
         "1062-16-0122"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "W8S"
+        }
       ]
     },
     {
@@ -707,6 +767,12 @@
         "0460-202-16141",
         "0460-215-16141",
         "1060-16-0122"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "W12P"
+        }
       ]
     },
     {
@@ -738,6 +804,12 @@
         "0462-201-16141",
         "0462-209-16141",
         "1062-16-0122"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "W12S"
+        }
       ]
     },
     {
@@ -757,6 +829,12 @@
       "seals": [],
       "terminals": [
         "0460-202-20141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WM-2P"
+        }
       ]
     },
     {
@@ -776,6 +854,12 @@
       "seals": [],
       "terminals": [
         "0462-201-20141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WM-2S"
+        }
       ]
     },
     {
@@ -796,6 +880,12 @@
       "seals": [],
       "terminals": [
         "0460-202-20141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WM-3P"
+        }
       ]
     },
     {
@@ -816,6 +906,12 @@
       "seals": [],
       "terminals": [
         "0462-201-20141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WM-3S"
+        }
       ]
     },
     {
@@ -837,6 +933,12 @@
       "seals": [],
       "terminals": [
         "0460-202-20141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WM-4P"
+        }
       ]
     },
     {
@@ -858,6 +960,12 @@
       "seals": [],
       "terminals": [
         "0462-201-20141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WM-4S"
+        }
       ]
     },
     {
@@ -881,6 +989,12 @@
       "seals": [],
       "terminals": [
         "0460-202-20141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WM-6P"
+        }
       ]
     },
     {
@@ -904,6 +1018,12 @@
       "seals": [],
       "terminals": [
         "0462-201-20141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WM-6S"
+        }
       ]
     },
     {
@@ -929,6 +1049,12 @@
       "seals": [],
       "terminals": [
         "0460-202-20141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WM-8P"
+        }
       ]
     },
     {
@@ -954,6 +1080,12 @@
       "seals": [],
       "terminals": [
         "0462-201-20141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WM-8S"
+        }
       ]
     },
     {
@@ -983,6 +1115,12 @@
       "seals": [],
       "terminals": [
         "0460-202-20141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WM-12P"
+        }
       ]
     },
     {
@@ -1012,6 +1150,12 @@
       "seals": [],
       "terminals": [
         "0462-201-20141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WM-12S"
+        }
       ]
     },
     {
@@ -1031,6 +1175,12 @@
       "seals": [],
       "terminals": [
         "0460-204-12141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WP-2P"
+        }
       ]
     },
     {
@@ -1050,6 +1200,12 @@
       "seals": [],
       "terminals": [
         "0462-203-12141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WP-2S"
+        }
       ]
     },
     {
@@ -1071,6 +1227,12 @@
       "seals": [],
       "terminals": [
         "0460-204-12141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WP-4P"
+        }
       ]
     },
     {
@@ -1092,6 +1254,12 @@
       "seals": [],
       "terminals": [
         "0462-203-12141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WP-4S"
+        }
       ]
     },
     {
@@ -2266,6 +2434,12 @@
       "seals": [],
       "terminals": [
         "0462-201-20141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WM-2S"
+        }
       ]
     },
     {
@@ -2286,6 +2460,12 @@
       "seals": [],
       "terminals": [
         "0462-201-20141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WM-3S"
+        }
       ]
     },
     {
@@ -2307,6 +2487,12 @@
       "seals": [],
       "terminals": [
         "0462-201-20141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WM-4S"
+        }
       ]
     },
     {
@@ -2330,6 +2516,12 @@
       "seals": [],
       "terminals": [
         "0462-201-20141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WM-6S"
+        }
       ]
     },
     {
@@ -2355,6 +2547,12 @@
       "seals": [],
       "terminals": [
         "0462-201-20141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WM-8S"
+        }
       ]
     },
     {
@@ -2384,6 +2582,12 @@
       "seals": [],
       "terminals": [
         "0462-201-20141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WM-12S"
+        }
       ]
     },
     {
@@ -2403,6 +2607,12 @@
       "seals": [],
       "terminals": [
         "0460-202-20141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WM-2P"
+        }
       ]
     },
     {
@@ -2424,6 +2634,12 @@
         "0462-201-16141",
         "0462-209-16141",
         "1062-16-0122"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "W2S"
+        }
       ]
     },
     {
@@ -2447,6 +2663,12 @@
         "0462-201-16141",
         "0462-209-16141",
         "1062-16-0122"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "W4S"
+        }
       ]
     },
     {
@@ -2472,6 +2694,12 @@
         "0462-201-16141",
         "0462-209-16141",
         "1062-16-0122"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "W6S"
+        }
       ]
     },
     {
@@ -2499,6 +2727,12 @@
         "0462-201-16141",
         "0462-209-16141",
         "1062-16-0122"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "W8S"
+        }
       ]
     },
     {
@@ -2530,6 +2764,12 @@
         "0462-201-16141",
         "0462-209-16141",
         "1062-16-0122"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "W12S"
+        }
       ]
     },
     {
@@ -2552,6 +2792,12 @@
         "0460-202-16141",
         "0460-215-16141",
         "1060-16-0122"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "W3P"
+        }
       ]
     },
     {
@@ -2571,6 +2817,12 @@
       "seals": [],
       "terminals": [
         "0462-203-12141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WP-2S"
+        }
       ]
     },
     {
@@ -2592,6 +2844,12 @@
       "seals": [],
       "terminals": [
         "0462-203-12141"
+      ],
+      "accessories": [
+        {
+          "name": "Wedgelock",
+          "partNumber": "WP-4S"
+        }
       ]
     }
   ],

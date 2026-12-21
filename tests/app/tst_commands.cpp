@@ -636,6 +636,39 @@ private slots:
         QVERIFY(!model.data(p1Terminal, Qt::DecorationRole).isNull());
     }
 
+    // #8: wedgelocks added to seed housings a user already has reach their copy once, unless
+    // they gave the housing accessories of their own.
+    void seedAccessoriesReachExistingHousings()
+    {
+        // The shipped seed has them.
+        const Library shipped = libraryStore::defaultLibrary();
+        QVERIFY(shipped.connectorPart(u"DT06-2S"_s));
+        QCOMPARE(shipped.connectorPart(u"DT06-2S"_s)->accessories,
+                 (std::vector<HousingAccessory>{HousingAccessory{u"Wedgelock"_s, u"W2S"_s, 1}}));
+        QCOMPARE(shipped.connectorPart(u"DTM04-12PA"_s)->accessories.front().partNumber, u"WM-12P"_s);
+
+        ConnectorPart dt;
+        dt.partNumber = u"DT06-2S"_s;
+        ConnectorPart own = dt;
+        own.partNumber = u"DT06-3S"_s;
+        Library older; // a library from before v0.1.3: the housings, no accessories
+        older.connectorParts = {dt, own};
+        Library seed = older;
+        seed.connectorParts[0].accessories = {HousingAccessory{u"Wedgelock"_s, u"W2S"_s, 1}};
+        seed.connectorParts[1].accessories = {HousingAccessory{u"Wedgelock"_s, u"W3S"_s, 1}};
+        Library mine = older;
+        mine.connectorParts[1].accessories = {HousingAccessory{u"Wedgelock"_s, u"MY-W3S"_s, 1}};
+        QSettings().setValue(u"library/seedEntriesOffered"_s, libraryStore::seedEntryKeys(older));
+        const Library got = libraryStore::withNewSeedEntries(mine, seed);
+        QCOMPARE(got.connectorPart(u"DT06-2S"_s)->accessories, seed.connectorParts[0].accessories);
+        QCOMPARE(got.connectorPart(u"DT06-3S"_s)->accessories.front().partNumber, u"MY-W3S"_s); // theirs kept
+        // Once only: removed by the user, they do not come back.
+        Library cleared = got;
+        cleared.connectorParts[0].accessories.clear();
+        QCOMPARE(libraryStore::withNewSeedEntries(cleared, seed), cleared);
+        QFile::remove(libraryStore::userLibraryPath());
+    }
+
     void seedEntriesReachOlderLibraries()
     {
         // A seed with two entries from before v0.1.2 (wire type seed-txl since v0.1.0,

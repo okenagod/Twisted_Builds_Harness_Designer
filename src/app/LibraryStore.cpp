@@ -69,8 +69,12 @@ QStringList seedEntryKeys(const Library &library)
         keys << u"wireType:"_s + t.id;
     for (const Sleeving &s : library.sleevings)
         keys << u"sleeving:"_s + s.id;
-    for (const ConnectorPart &c : library.connectorParts)
+    for (const ConnectorPart &c : library.connectorParts) {
         keys << u"connector:"_s + c.partNumber;
+        // Accessories added to a housing users may already have (wedgelocks, v0.1.3).
+        if (!c.accessories.empty())
+            keys << u"accessories:"_s + c.partNumber;
+    }
     for (const PinPart &p : library.pinParts) {
         const char *kind = p.kind == PinPartKind::Seal ? "seal" : p.kind == PinPartKind::Plug ? "plug" : "terminal";
         keys << QLatin1StringView(kind) + u':' + p.partNumber;
@@ -111,7 +115,16 @@ Library withNewSeedEntries(const Library &library, const Library &seed)
         if (isNew(seedEntryKeys(onePin).front()))
             fresh.pinParts.push_back(p);
     }
-    const Library merged = mergeLibraries(library, fresh);
+    Library merged = mergeLibraries(library, fresh);
+    // A seed housing's accessories reach the user's copy of it once, unless they gave it their own.
+    for (const ConnectorPart &c : seed.connectorParts) {
+        if (c.accessories.empty() || !isNew(u"accessories:"_s + c.partNumber))
+            continue;
+        for (ConnectorPart &mine : merged.connectorParts) {
+            if (mine.partNumber == c.partNumber && mine.accessories.empty())
+                mine.accessories = c.accessories;
+        }
+    }
     if (merged == library || saveUserLibrary(merged, nullptr)) {
         const QStringList all = seedEntryKeys(seed);
         setOffered(offered + QSet<QString>(all.begin(), all.end()));
