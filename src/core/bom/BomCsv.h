@@ -14,6 +14,11 @@ inline constexpr CsvSection kCsvSections[] = {CsvSection::Wires,    CsvSection::
 // '.' as the decimal point so spreadsheets import them the same everywhere; lengths are in
 // `units` with the unit in the column header.
 QString sectionToCsv(const Bom &bom, CsvSection section, Units units);
+// The same section as rows of text: the header row, then one row per line (lengths in
+// `units`, numbers as in the CSV). Used for the printed BOM sheets.
+std::vector<QStringList> sectionRows(const Bom &bom, CsvSection section, Units units);
+// The section's title, e.g. "Parts".
+QString bomSectionTitle(CsvSection section);
 // All sections in one file, each preceded by a title row and separated by a blank row.
 QString bomToCsv(const Bom &bom, Units units);
 // "Cable" or "Shield braid".

@@ -110,6 +110,11 @@ QString sectionTitle(CsvSection section)
 
 } // namespace
 
+QString bomSectionTitle(CsvSection section)
+{
+    return sectionTitle(section);
+}
+
 QString cableKindName(CableLine::Kind kind)
 {
     return kind == CableLine::Kind::Cable ? Tr::tr("Cable") : Tr::tr("Shield braid");
@@ -141,54 +146,62 @@ QString sectionFileName(CsvSection section)
     return {};
 }
 
-QString sectionToCsv(const Bom &bom, CsvSection section, Units units)
+std::vector<QStringList> sectionRows(const Bom &bom, CsvSection section, Units units)
 {
     const QString u = unitsSymbol(units);
-    QString csv;
+    std::vector<QStringList> csv;
     switch (section) {
     case CsvSection::Wires:
-        csv += row({Tr::tr("Color"), Tr::tr("Stripe"), Tr::tr("Gauge"), Tr::tr("Wire type"), Tr::tr("Pieces"),
+        csv.push_back({Tr::tr("Color"), Tr::tr("Stripe"), Tr::tr("Gauge"), Tr::tr("Wire type"), Tr::tr("Pieces"),
                     Tr::tr("Length (%1)").arg(u), Tr::tr("Length with waste (%1)").arg(u), Tr::tr("Pieces without length")});
         for (const WireLine &w : bom.wires)
-            csv += row({w.baseColor, w.stripeColor, gauge(w.gauge), w.wireTypeName.isEmpty() ? w.wireTypeId : w.wireTypeName,
+            csv.push_back({w.baseColor, w.stripeColor, gauge(w.gauge), w.wireTypeName.isEmpty() ? w.wireTypeId : w.wireTypeName,
                         QString::number(w.pieces), length(w.lengthMm, units), length(w.lengthWithWasteMm, units),
                         QString::number(w.piecesWithoutLength)});
         break;
     case CsvSection::CutList:
-        csv += row({Tr::tr("Circuit ID"), Tr::tr("Wire"), Tr::tr("End A"), Tr::tr("End B"), Tr::tr("Color"), Tr::tr("Stripe"), Tr::tr("Gauge"), Tr::tr("Wire type"),
+        csv.push_back({Tr::tr("Circuit ID"), Tr::tr("Wire"), Tr::tr("End A"), Tr::tr("End B"), Tr::tr("Color"), Tr::tr("Stripe"), Tr::tr("Gauge"), Tr::tr("Wire type"),
                     Tr::tr("Cable"), Tr::tr("Cut length (%1)").arg(u), Tr::tr("Note")});
         for (const CutLine &c : bom.cutList)
-            csv += row({c.circuitId, c.name, c.endA, c.endB, c.baseColor, c.stripeColor, gauge(c.gauge), c.wireTypeName,
+            csv.push_back({c.circuitId, c.name, c.endA, c.endB, c.baseColor, c.stripeColor, gauge(c.gauge), c.wireTypeName,
                         cutLineCableText(c), c.cutMm ? length(*c.cutMm, units) : QString(),
                         !c.cutMm ? Tr::tr("not routed") : (c.overridden ? Tr::tr("manual length") : QString())});
         break;
     case CsvSection::Cables:
-        csv += row({Tr::tr("Kind"), Tr::tr("Part number"), Tr::tr("Pieces"), Tr::tr("Length (%1)").arg(u),
+        csv.push_back({Tr::tr("Kind"), Tr::tr("Part number"), Tr::tr("Pieces"), Tr::tr("Length (%1)").arg(u),
                     Tr::tr("Length with waste (%1)").arg(u), Tr::tr("Pieces without length"), Tr::tr("Used at")});
         for (const CableLine &c : bom.cables)
-            csv += row({cableKindName(c.kind), partNumberOrNone(c.partNumber), QString::number(c.pieces),
+            csv.push_back({cableKindName(c.kind), partNumberOrNone(c.partNumber), QString::number(c.pieces),
                         length(c.lengthMm, units), length(c.lengthWithWasteMm, units),
                         QString::number(c.piecesWithoutLength), c.references.join(QStringLiteral("; "))});
         break;
     case CsvSection::Sleeving:
-        csv += row({Tr::tr("Type"), Tr::tr("Size"), Tr::tr("Pieces"), Tr::tr("Length (%1)").arg(u),
+        csv.push_back({Tr::tr("Type"), Tr::tr("Size"), Tr::tr("Pieces"), Tr::tr("Length (%1)").arg(u),
                     Tr::tr("Length with waste (%1)").arg(u)});
         for (const SleevingLine &s : bom.sleeving)
-            csv += row({s.family, s.known ? s.sizeLabel : Tr::tr("(not in library)"), QString::number(s.pieces),
+            csv.push_back({s.family, s.known ? s.sizeLabel : Tr::tr("(not in library)"), QString::number(s.pieces),
                         length(s.lengthMm, units), length(s.lengthWithWasteMm, units)});
         break;
     case CsvSection::Parts:
-        csv += row({Tr::tr("Category"), Tr::tr("Part number"), Tr::tr("Description"), Tr::tr("Quantity"), Tr::tr("Used at")});
+        csv.push_back({Tr::tr("Category"), Tr::tr("Part number"), Tr::tr("Description"), Tr::tr("Quantity"), Tr::tr("Used at")});
         for (const PartLine &p : bom.parts)
-            csv += row({categoryName(p.category), partNumberOrNone(p.partNumber), p.description,
+            csv.push_back({categoryName(p.category), partNumberOrNone(p.partNumber), p.description,
                         QString::number(p.quantity), p.references.join(QStringLiteral("; "))});
         break;
     case CsvSection::Extras:
-        csv += row({Tr::tr("Part number"), Tr::tr("Description"), Tr::tr("Quantity"), Tr::tr("Unit"), Tr::tr("Notes")});
+        csv.push_back({Tr::tr("Part number"), Tr::tr("Description"), Tr::tr("Quantity"), Tr::tr("Unit"), Tr::tr("Notes")});
         for (const BomExtra &e : bom.extras)
-            csv += row({e.partNumber, e.description, number(e.quantity, 3), e.unit, e.notes});
+            csv.push_back({e.partNumber, e.description, number(e.quantity, 3), e.unit, e.notes});
         break;
     }
+    return csv;
+}
+
+QString sectionToCsv(const Bom &bom, CsvSection section, Units units)
+{
+    QString csv;
+    for (const QStringList &fields : sectionRows(bom, section, units))
+        csv += row(fields);
     return csv;
 }
 

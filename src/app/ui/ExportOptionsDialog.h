@@ -37,6 +37,7 @@ public:
 private:
     QComboBox *m_pageSize = nullptr;
     QCheckBox *m_notes = nullptr;
+    QCheckBox *m_bom = nullptr;
 };
 
 } // namespace tbh::app

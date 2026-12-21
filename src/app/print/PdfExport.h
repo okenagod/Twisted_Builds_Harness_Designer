@@ -23,6 +23,8 @@ struct PdfExportOptions
     // The Notes box on the layout sheet (the harness description), when there is something
     // to put in it.
     bool notes = true;
+    // Bill of materials sheets after the pinouts (the BOM tab's tables except the cut list).
+    bool bom = false;
 };
 
 // Keys of the wire cut list's columns, in the order of the BOM's Cut List tab: cut, number,

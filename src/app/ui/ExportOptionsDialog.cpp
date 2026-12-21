@@ -15,6 +15,7 @@ namespace {
 
 constexpr auto kPageSizeKey = "export/pdfPageSize";
 constexpr auto kNotesKey = "export/notes";
+constexpr auto kBomKey = "export/bom";
 
 const QList<QPageSize::PageSizeId> &pageSizes()
 {
@@ -50,6 +51,9 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
         m_notes = new QCheckBox(tr("&Notes box on the layout sheet (the harness description)"), box);
         m_notes->setChecked(saved.notes);
         boxLayout->addWidget(m_notes);
+        m_bom = new QCheckBox(tr("&Bill of materials (parts, wire, cables, sleeving, other items)"), box);
+        m_bom->setChecked(saved.bom);
+        boxLayout->addWidget(m_bom);
         layout->addWidget(box);
     }
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
@@ -67,6 +71,8 @@ void ExportOptionsDialog::applyTo(PdfExportOptions &options) const
 {
     if (m_notes)
         options.notes = m_notes->isChecked();
+    if (m_bom)
+        options.bom = m_bom->isChecked();
 }
 
 void ExportOptionsDialog::save() const
@@ -76,6 +82,8 @@ void ExportOptionsDialog::save() const
         settings.setValue(QLatin1StringView(kPageSizeKey), int(pageSize()));
     if (m_notes)
         settings.setValue(QLatin1StringView(kNotesKey), m_notes->isChecked());
+    if (m_bom)
+        settings.setValue(QLatin1StringView(kBomKey), m_bom->isChecked());
 }
 
 void ExportOptionsDialog::accept()
@@ -88,6 +96,7 @@ void ExportOptionsDialog::applySaved(PdfExportOptions &options)
 {
     const QSettings settings;
     options.notes = settings.value(QLatin1StringView(kNotesKey), PdfExportOptions{}.notes).toBool();
+    options.bom = settings.value(QLatin1StringView(kBomKey), PdfExportOptions{}.bom).toBool();
 }
 
 } // namespace tbh::app

@@ -414,6 +414,46 @@ std::vector<TableBlock> pinoutBlocks(const Harness &harness)
     return blocks;
 }
 
+// The BOM tab's tables (as in the BOM CSV): parts, wire, cables, sleeving, other items; the
+// cut list prints on its own sheets. Empty sections are left out. Column widths follow the
+// longest text; columns of numbers are right aligned.
+std::vector<TableBlock> bomBlocks(const Harness &harness, const Library &library)
+{
+    const bom::Bom built = bom::buildBom(harness, library);
+    std::vector<TableBlock> blocks;
+    for (bom::CsvSection section : {bom::CsvSection::Parts, bom::CsvSection::Wires, bom::CsvSection::Cables,
+                                    bom::CsvSection::Sleeving, bom::CsvSection::Extras}) {
+        const std::vector<QStringList> rows = bom::sectionRows(built, section, harness.info.units);
+        if (rows.size() < 2)
+            continue;
+        TableBlock block;
+        block.heading = bom::bomSectionTitle(section);
+        const QStringList &header = rows.front();
+        for (qsizetype c = 0; c < header.size(); ++c) {
+            qsizetype longest = header[c].size();
+            bool numbers = true;
+            for (size_t r = 1; r < rows.size(); ++r) {
+                const QString text = c < rows[r].size() ? rows[r][c] : QString();
+                longest = std::max(longest, text.size());
+                bool ok = text.isEmpty();
+                if (!ok)
+                    text.toDouble(&ok);
+                numbers = numbers && ok;
+            }
+            block.columns.push_back({header[c], qreal(std::clamp<qsizetype>(longest, 5, 40)),
+                                     numbers ? Qt::AlignRight : Qt::AlignLeft});
+        }
+        for (size_t r = 1; r < rows.size(); ++r) {
+            std::vector<Cell> cells;
+            for (qsizetype c = 0; c < header.size(); ++c)
+                cells.push_back(textCell(c < rows[r].size() ? rows[r][c] : QString()));
+            block.rows.push_back(std::move(cells));
+        }
+        blocks.push_back(std::move(block));
+    }
+    return blocks;
+}
+
 QString unitsName(Units units)
 {
     switch (units) {
@@ -737,6 +777,13 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
                    cutList);
     if (drawings && !pinouts.empty())
         addTableSheets(Tr::tr("Connector Pinouts"), QString(), pinouts);
+    // Kept here: the sheets point into the blocks until they are painted.
+    const std::vector<TableBlock> bomTables =
+        drawings && options.bom ? bomBlocks(harness, model.library()) : std::vector<TableBlock>{};
+    if (!bomTables.empty()) {
+        addTableSheets(Tr::tr("Bill of Materials"), Tr::tr("Lengths are cut lengths; \"with waste\" adds the harness waste factor."),
+                           bomTables);
+    }
 
     const int count = int(sheets.size());
     for (int i = 0; i < count; ++i) {

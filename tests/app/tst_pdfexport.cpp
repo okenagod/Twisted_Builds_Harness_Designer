@@ -4,6 +4,8 @@
 #include "model/HarnessModel.h"
 #include "io/TbhFile.h"
 #include "print/PdfExport.h"
+#include "bom/Bom.h"
+#include "bom/BomCsv.h"
 #include "ui/ExportOptionsDialog.h"
 
 #include <QFile>
@@ -395,7 +397,11 @@ private slots:
         QCOMPARE(dialog.pageSize(), QPageSize::A3);
 
         // Notes unticked: the same sheets without the Notes box (its heading and text).
-        auto *notes = dialog.findChild<QCheckBox *>();
+        QCheckBox *notes = nullptr;
+        for (QCheckBox *box : dialog.findChildren<QCheckBox *>()) {
+            if (box->text().contains(u"Notes box"_s))
+                notes = box;
+        }
         QVERIFY(notes && notes->isChecked());
         notes->setChecked(false);
         PdfExportOptions noNotes;
@@ -421,15 +427,79 @@ private slots:
         QCOMPARE(QSettings().value(u"export/pdfPageSize"_s).toInt(), int(QPageSize::Tabloid));
         ExportOptionsDialog cutList(u"Cut list"_s, QPageSize::Letter, false);
         QVERIFY(!cutList.findChild<QCheckBox *>());
+
+        cutList.accept();
+        ExportOptionsDialog::applySaved(again);
+        QVERIFY(!again.notes);
+        QSettings().clear();
+    }
+
+    // #12 step 2: Bill of materials sheets after the pinouts, only when ticked; the other
+    // sheets do not change.
+    void bomSheetsWhenTicked()
+    {
+        QSettings().clear();
+        HarnessModel model;
+        model.reset(bomSample());
+        RecordingPrinter off;
+        QCOMPARE(paintSheets(model, off, PrintContent::BuildPackage, PdfExportOptions{}, nullptr), 4);
+        PdfExportOptions options;
+        options.bom = true;
+        RecordingPrinter on;
+        // Layout, schematic, cut list, pinouts, BOM (bomSample's BOM fits one sheet).
+        QCOMPARE(paintSheets(model, on, PrintContent::BuildPackage, options, nullptr), 5);
+        // The first four sheets are the same, but for the sheet count in the title block.
+        for (size_t p = 0; p < 4; ++p) {
+            QString a = off.pageText(p), b = on.pageText(p);
+            a.replace(u"of 4"_s, u"of N"_s);
+            b.replace(u"of 5"_s, u"of N"_s);
+            QCOMPARE(b, a);
+        }
+        const QStringList bomPage = on.pageText(4).split(u'\n');
+        QVERIFY(bomPage.contains(u"Bill of Materials"_s));
+        // Every section with lines, each with its header; every part line by part number and
+        // quantity (from the same BOM the BOM tab shows).
+        const bom::Bom built = bom::buildBom(model.harness(), model.library());
+        for (bom::CsvSection section : {bom::CsvSection::Parts, bom::CsvSection::Wires, bom::CsvSection::Cables,
+                                        bom::CsvSection::Sleeving, bom::CsvSection::Extras}) {
+            const auto rows = bom::sectionRows(built, section, model.harness().info.units);
+            QCOMPARE(bomPage.contains(bom::bomSectionTitle(section)), rows.size() > 1);
+            if (rows.size() > 1)
+                QVERIFY2(bomPage.contains(rows.front().front()), qPrintable(rows.front().front()));
+        }
+        QVERIFY(!built.parts.empty());
+        for (const bom::PartLine &line : built.parts) {
+            if (!line.partNumber.isEmpty())
+                QVERIFY2(bomPage.contains(line.partNumber), qPrintable(line.partNumber));
+        }
+        QVERIFY(!bomPage.contains(bom::bomSectionTitle(bom::CsvSection::CutList))); // printed on its own
+        // The cut list alone never gets them.
+        RecordingPrinter cut;
+        QCOMPARE(paintSheets(model, cut, PrintContent::CutList, options, nullptr), 1);
+
+        // The dialog's check box sets it and remembers it.
+        ExportOptionsDialog dialog(u"Export"_s, QPageSize::Letter, true);
+        QCheckBox *bomBox = nullptr;
+        for (QCheckBox *box : dialog.findChildren<QCheckBox *>()) {
+            if (box->text().contains(u"Bill of materials"_s))
+                bomBox = box;
+        }
+        QVERIFY(bomBox && !bomBox->isChecked());
+        bomBox->setChecked(true);
+        PdfExportOptions chosen;
+        dialog.applyTo(chosen);
+        QVERIFY(chosen.bom);
+        dialog.accept();
+        PdfExportOptions saved;
+        ExportOptionsDialog::applySaved(saved);
+        QVERIFY(saved.bom);
         if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            QVERIFY(exportBuildPackage(model, out + u"/bom-sheet.pdf"_s, options, nullptr) == 5);
             ExportOptionsDialog shown(u"Export Build Package"_s, QPageSize::Letter, true);
             shown.show();
             QTest::qWait(30);
             shown.grab().save(out + u"/export-options.png"_s);
         }
-        cutList.accept();
-        ExportOptionsDialog::applySaved(again);
-        QVERIFY(!again.notes);
         QSettings().clear();
     }
 
