@@ -402,7 +402,13 @@ Presentation only: where items sit on the schematic canvas.
 
 The wire types, sleeving and connector parts the harness references, copied from the user's parts library
 on every save so the file opens the same on another machine. The same format is used for
-the per-user library file (`library.json` in the app data folder).
+the per-user library file (`library.json` in the app data folder) and for shared parts
+libraries (v0.1.3): each folder listed in Preferences > Parts libraries holds one
+`library.json` in this format (D7-3: one file per folder; other files there are ignored).
+The app reads every listed folder and writes only the one chosen under "Save my edits to";
+the folder list and that choice are app settings, not stored in `.tbh` files. A folder
+can be a git checkout: the app never runs git, so pull and commit outside it, then use
+File > Reload Parts Libraries.
 
 ```json
 {

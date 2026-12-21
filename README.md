@@ -146,6 +146,16 @@ The Terminal, Seal and Plug P/N cells list the parts made for that housing first
 **Problems** panel warns when a terminal or seal does not fit the wire's gauge or insulation
 diameter, or a part is not listed for the housing.
 
+**Sharing a library with a team (0.1.3).** In **Edit > Preferences > Parts libraries**, add
+folders that each hold a `library.json`: a shared or network drive, a USB stick, or a git
+repository the team clones. All listed libraries are used together. **Save my edits to**
+picks the one **Edit > Parts Library** changes (your own library by default); the others
+are read-only, listed on the **Other Libraries** tab with **Copy to** to bring a part over
+and change it. **File > Reload Parts Libraries** reads them again after a teammate's
+change or a `git pull`. The app never runs git or goes online: commit and pull with your
+usual tools. Harness files keep a copy of the parts they use, so they still open on a
+machine without the shared folder.
+
 ## Bill of materials
 
 The **BOM** tab is generated live from the design:
