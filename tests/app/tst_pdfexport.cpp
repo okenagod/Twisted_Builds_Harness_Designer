@@ -21,6 +21,9 @@
 #include <QLineEdit>
 #include <QPainter>
 #include <QPlainTextEdit>
+#include <QDialogButtonBox>
+#include <QPushButton>
+#include <QMap>
 #include <QTest>
 
 #include <algorithm>
@@ -446,6 +449,106 @@ private slots:
         cutList.accept();
         ExportOptionsDialog::applySaved(again);
         QVERIFY(!again.description);
+        QSettings().clear();
+    }
+
+    // Phase 9 A: the build package's sheets can be chosen, e.g. the schematic alone for a
+    // customer. A sheet left out is simply not printed (the others are as in the full
+    // package), the title blocks count only the sheets printed, and the cut list alone
+    // ignores the choice.
+    void sheetChoices()
+    {
+        QSettings().clear();
+        HarnessModel model;
+        Harness h = bomSample();
+        h.info.description = u"Camaro engine bay."_s;
+        model.reset(h);
+        RecordingPrinter full;
+        // bomSample: layout, schematic, cut list, pinouts.
+        QCOMPARE(paintSheets(model, full, PrintContent::BuildPackage, PdfExportOptions{}, nullptr), 4);
+        auto withSheetCount = [](QString text, int of) { return text.replace(u"of %1"_s.arg(of), u"of N"_s); };
+
+        PdfExportOptions schematicOnly;
+        schematicOnly.layout = schematicOnly.cutList = schematicOnly.pinouts = false;
+        RecordingPrinter customer;
+        QCOMPARE(paintSheets(model, customer, PrintContent::BuildPackage, schematicOnly, nullptr), 1);
+        const QString page = customer.pageText(0);
+        QVERIFY(page.split(u'\n').contains(u"Schematic"_s));
+        QVERIFY(page.contains(u"1 of 1"_s)); // not "2 of 4": no hint that other sheets exist
+        QVERIFY(!page.contains(u"of 4"_s));
+        for (const QString &other : {u"Layout"_s, u"Wire Cut List"_s, u"Connector Pinouts"_s, u"Notes"_s})
+            QVERIFY2(!page.split(u'\n').contains(other), qPrintable(other));
+        // The schematic sheet itself is the full package's sheet 2, but for the count.
+        QCOMPARE(withSheetCount(customer.pageText(0), 1).replace(u"1 of N"_s, u"n of N"_s),
+                 withSheetCount(full.pageText(1), 4).replace(u"2 of N"_s, u"n of N"_s));
+
+        // Layout and BOM (a supplier quote): 2 sheets, the layout keeps its Notes box.
+        PdfExportOptions quote;
+        quote.schematic = quote.cutList = quote.pinouts = false;
+        quote.bom = true;
+        RecordingPrinter supplier;
+        QCOMPARE(paintSheets(model, supplier, PrintContent::BuildPackage, quote, nullptr), 2);
+        QVERIFY(supplier.pageText(0).split(u'\n').contains(u"Layout"_s));
+        QVERIFY(supplier.pageText(0).split(u'\n').contains(u"Notes"_s));
+        QVERIFY(supplier.pageText(1).split(u'\n').contains(u"Bill of Materials"_s));
+        QVERIFY(supplier.pageText(1).contains(u"2 of 2"_s));
+
+        // Each sheet alone, and the cut list content ignores the choice.
+        PdfExportOptions cutOnly = schematicOnly;
+        cutOnly.schematic = false;
+        cutOnly.cutList = true;
+        RecordingPrinter cuts;
+        QCOMPARE(paintSheets(model, cuts, PrintContent::BuildPackage, cutOnly, nullptr), 1);
+        QVERIFY(cuts.pageText(0).split(u'\n').contains(u"Wire Cut List"_s));
+        PdfExportOptions pinsOnly = cutOnly;
+        pinsOnly.cutList = false;
+        pinsOnly.pinouts = true;
+        RecordingPrinter pins;
+        QCOMPARE(paintSheets(model, pins, PrintContent::BuildPackage, pinsOnly, nullptr), 1);
+        QVERIFY(pins.pageText(0).split(u'\n').contains(u"Connector Pinouts"_s));
+        RecordingPrinter cutListAlone;
+        QCOMPARE(paintSheets(model, cutListAlone, PrintContent::CutList, schematicOnly, nullptr), 1);
+        QVERIFY(cutListAlone.pageText(0).split(u'\n').contains(u"Wire Cut List"_s));
+        // Nothing chosen: nothing printed, with the reason.
+        PdfExportOptions none = pinsOnly;
+        none.pinouts = false;
+        QVERIFY(!none.anySheet());
+        RecordingPrinter empty;
+        QString error;
+        QCOMPARE(paintSheets(model, empty, PrintContent::BuildPackage, none, &error), 0);
+        QVERIFY(!error.isEmpty());
+
+        // The dialog: every sheet but the BOM ticked; OK only with at least one sheet.
+        ExportOptionsDialog dialog(u"Export"_s, QPageSize::Letter, true);
+        QMap<QString, QCheckBox *> boxes;
+        for (QCheckBox *box : dialog.findChildren<QCheckBox *>())
+            boxes[box->text().section(u' ', 0, 0)] = box;
+        for (const QString &key : {u"&Layout"_s, u"&Schematic"_s, u"&Cut"_s, u"P&inouts"_s})
+            QVERIFY2(boxes.value(key) && boxes.value(key)->isChecked(), qPrintable(key));
+        QVERIFY(boxes.value(u"&Bill"_s) && !boxes.value(u"&Bill"_s)->isChecked());
+        auto *buttons = dialog.findChild<QDialogButtonBox *>();
+        QPushButton *ok = buttons->button(QDialogButtonBox::Ok);
+        QVERIFY(ok->isEnabled());
+        for (const QString &key : {u"&Layout"_s, u"&Schematic"_s, u"&Cut"_s, u"P&inouts"_s})
+            boxes.value(key)->setChecked(false);
+        QVERIFY(!ok->isEnabled());
+        dialog.accept(); // Enter with nothing chosen: not accepted, nothing saved
+        QVERIFY(!QSettings().contains(u"export/layout"_s));
+        boxes.value(u"&Schematic"_s)->setChecked(true);
+        QVERIFY(ok->isEnabled());
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            dialog.grab().save(out + u"/export-sheets.png"_s);
+            QCOMPARE(exportBuildPackage(model, out + u"/schematic-only.pdf"_s, schematicOnly, nullptr), 1);
+        }
+        dialog.accept();
+        PdfExportOptions saved;
+        ExportOptionsDialog::applySaved(saved);
+        QVERIFY(saved.schematic && !saved.layout && !saved.cutList && !saved.pinouts && !saved.bom);
+        // Settings with no sheet at all (edited by hand) give the full package, not nothing.
+        QSettings().setValue(u"export/schematic"_s, false);
+        PdfExportOptions repaired;
+        ExportOptionsDialog::applySaved(repaired);
+        QVERIFY(repaired.layout && repaired.schematic && repaired.cutList && repaired.pinouts);
         QSettings().clear();
     }
 

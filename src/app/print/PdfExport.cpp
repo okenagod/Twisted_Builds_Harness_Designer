@@ -813,8 +813,8 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
     // An add-on to an existing (factory) harness prints twice: whole, with the factory part
     // faded so the builder sees where the add-on joins it, then the add-on alone.
     const calc::FactoryParts factory = calc::factoryOnlyParts(harness, calc::wiresBySegment(harness, calc::LayoutGraph(harness)));
-    if (!drawings) {
-        // Cut list only.
+    if (!drawings || !options.layout) {
+        // Cut list only, or no layout sheets chosen.
     } else if (factory.segmentIds.isEmpty() && factory.nodeIds.isEmpty()) {
         sheets.push_back({Tr::tr("Layout"), Tr::tr("Not to scale: build to the lengths shown."),
                           [&](QPainter &p, const QRectF &area) {
@@ -841,8 +841,8 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
     // One schematic sheet prints as before. Several print side by side on one page first,
     // then one page each.
     const auto &schematicSheets = harness.schematic.sheets;
-    if (!drawings) {
-        // Cut list only.
+    if (!drawings || !options.schematic) {
+        // Cut list only, or no schematic sheets chosen.
     } else if (schematicSheets.size() == 1) {
         sheets.push_back({Tr::tr("Schematic"), QString(), [&](QPainter &p, const QRectF &area) {
                               drawScene(p, schematic, area, Tr::tr("Nothing is placed on the schematic yet."));
@@ -878,10 +878,11 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
                               }});
         }
     };
-    addTableSheets(Tr::tr("Wire Cut List"),
-                   Tr::tr("Sorted for cutting: by gauge, then color. Lengths include end allowances and service loop."),
-                   cutList);
-    if (drawings && !pinouts.empty())
+    if (!drawings || options.cutList)
+        addTableSheets(Tr::tr("Wire Cut List"),
+                       Tr::tr("Sorted for cutting: by gauge, then color. Lengths include end allowances and service loop."),
+                       cutList);
+    if (drawings && options.pinouts && !pinouts.empty())
         addTableSheets(Tr::tr("Connector Pinouts"), QString(), pinouts);
     // Kept here: the sheets point into the blocks until they are painted.
     const std::vector<TableBlock> bomTables =
@@ -892,6 +893,12 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
     }
 
     const int count = int(sheets.size());
+    if (count == 0) {
+        painter.end();
+        if (error)
+            *error = Tr::tr("No sheets are chosen to print.");
+        return 0;
+    }
     for (int i = 0; i < count; ++i) {
         if (i > 0 && !device.newPage()) {
             painter.end();

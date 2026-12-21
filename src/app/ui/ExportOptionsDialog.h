@@ -11,6 +11,8 @@
 
 class QCheckBox;
 class QComboBox;
+class QLabel;
+class QPushButton;
 
 namespace tbh::app {
 
@@ -39,9 +41,18 @@ public:
 
 private:
     QComboBox *m_pageSize = nullptr;
+    void updateOk();
+
     QCheckBox *m_notes = nullptr;
     QCheckBox *m_bom = nullptr;
     QCheckBox *m_flagNotes = nullptr;
+    // Phase 9 A: which sheets the build package has (with m_bom).
+    QCheckBox *m_layout = nullptr;
+    QCheckBox *m_schematic = nullptr;
+    QCheckBox *m_cutList = nullptr;
+    QCheckBox *m_pinouts = nullptr;
+    QLabel *m_noSheets = nullptr;
+    QPushButton *m_ok = nullptr;
 };
 
 } // namespace tbh::app

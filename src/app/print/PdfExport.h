@@ -33,6 +33,16 @@ struct PdfExportOptions
     QString companyText;
     // Bill of materials sheets after the pinouts (the BOM tab's tables except the cut list).
     bool bom = false;
+    // Which sheets the build package has (Phase 9 A; each on by default, so the package is
+    // as before). Left out, a sheet is simply not printed and "Sheet N of M" counts only the
+    // sheets printed. The layout sheets carry the Notes box. The cut list alone
+    // (PrintContent::CutList) ignores these.
+    bool layout = true;
+    bool schematic = true;
+    bool cutList = true;
+    bool pinouts = true;
+    // At least one sheet chosen for the build package.
+    bool anySheet() const { return layout || schematic || cutList || pinouts || bom; }
 };
 
 // Keys of the wire cut list's columns, in the order of the BOM's Cut List tab: cut, number,

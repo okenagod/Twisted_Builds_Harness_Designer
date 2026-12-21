@@ -14,6 +14,9 @@
     where it sits; the printed layout lists the text by number in the Notes box.
   - **Bill of materials:** sheets after the pinouts with the parts, wire, cables, sleeving and
     other items, the same as the BOM tab and its CSV, so a supplier gets everything in one file.
+  - **Which sheets:** tick *Layout*, *Schematic*, *Cut list*, *Pinouts* and *Bill of materials*
+    separately, e.g. the schematic alone for a customer without the layout or BOM. The title
+    blocks count only the sheets printed ("Sheet 1 of 1").
 - **Your logo and company text on every sheet.** *Edit > Preferences > Printing* takes a logo
   (PNG or JPEG) and up to 3 lines of text (name, address, "Proprietary...") for the top of
   each title block.

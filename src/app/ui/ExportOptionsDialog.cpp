@@ -8,6 +8,8 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QPushButton>
+#include <QLabel>
 #include <QSettings>
 #include <QVBoxLayout>
 
@@ -19,6 +21,10 @@ constexpr auto kPageSizeKey = "export/pdfPageSize";
 constexpr auto kNotesKey = "export/notes";
 constexpr auto kBomKey = "export/bom";
 constexpr auto kFlagNotesKey = "export/flagNotes";
+constexpr auto kLayoutKey = "export/layout";
+constexpr auto kSchematicKey = "export/schematic";
+constexpr auto kCutListKey = "export/cutList";
+constexpr auto kPinoutsKey = "export/pinouts";
 
 const QList<QPageSize::PageSizeId> &pageSizes()
 {
@@ -49,7 +55,30 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
     if (sections) {
         PdfExportOptions saved;
         applySaved(saved);
-        auto *box = new QGroupBox(tr("Include"), this);
+        // Phase 9 A: the sheets, e.g. the schematic alone for a customer.
+        auto *sheetsBox = new QGroupBox(tr("Sheets"), this);
+        auto *sheetsLayout = new QVBoxLayout(sheetsBox);
+        auto addSheet = [&](const QString &text, bool checked, const QString &tip) {
+            auto *box = new QCheckBox(text, sheetsBox);
+            box->setChecked(checked);
+            box->setToolTip(tip);
+            sheetsLayout->addWidget(box);
+            connect(box, &QCheckBox::toggled, this, &ExportOptionsDialog::updateOk);
+            return box;
+        };
+        m_layout = addSheet(tr("&Layout (with the Notes box)"), saved.layout,
+                            tr("The harness layout drawing with lengths"));
+        m_schematic = addSheet(tr("&Schematic"), saved.schematic, tr("Every schematic sheet"));
+        m_cutList = addSheet(tr("&Cut list (wires and cables)"), saved.cutList,
+                             tr("The wire cut list and the cable list"));
+        m_pinouts = addSheet(tr("P&inouts"), saved.pinouts, tr("A pin table for each connector"));
+        m_bom = addSheet(tr("&Bill of materials (parts, wire, cables, sleeving, other items)"), saved.bom,
+                         tr("BOM sheets after the pinouts, as on the BOM tab"));
+        m_noSheets = new QLabel(tr("Choose at least one sheet."), sheetsBox);
+        sheetsLayout->addWidget(m_noSheets);
+        layout->addWidget(sheetsBox);
+
+        auto *box = new QGroupBox(tr("On the sheets"), this);
         auto *boxLayout = new QVBoxLayout(box);
         m_notes = new QCheckBox(tr("&Description (title block row and the layout sheet's Notes box)"), box);
         m_notes->setToolTip(tr("Print the harness description from the Harness panel"));
@@ -58,15 +87,24 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
         m_flagNotes = new QCheckBox(tr("&Flag notes (numbered symbols on the layout, their text in the Notes box)"), box);
         m_flagNotes->setChecked(saved.flagNotes);
         boxLayout->addWidget(m_flagNotes);
-        m_bom = new QCheckBox(tr("&Bill of materials (parts, wire, cables, sleeving, other items)"), box);
-        m_bom->setChecked(saved.bom);
-        boxLayout->addWidget(m_bom);
         layout->addWidget(box);
     }
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    m_ok = buttons->button(QDialogButtonBox::Ok);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     layout->addWidget(buttons);
+    updateOk();
+}
+
+void ExportOptionsDialog::updateOk()
+{
+    if (!m_layout)
+        return;
+    PdfExportOptions chosen;
+    applyTo(chosen);
+    m_ok->setEnabled(chosen.anySheet());
+    m_noSheets->setVisible(!chosen.anySheet());
 }
 
 QPageSize::PageSizeId ExportOptionsDialog::pageSize() const
@@ -82,6 +120,12 @@ void ExportOptionsDialog::applyTo(PdfExportOptions &options) const
         options.bom = m_bom->isChecked();
     if (m_flagNotes)
         options.flagNotes = m_flagNotes->isChecked();
+    if (m_layout) {
+        options.layout = m_layout->isChecked();
+        options.schematic = m_schematic->isChecked();
+        options.cutList = m_cutList->isChecked();
+        options.pinouts = m_pinouts->isChecked();
+    }
 }
 
 void ExportOptionsDialog::save() const
@@ -95,10 +139,18 @@ void ExportOptionsDialog::save() const
         settings.setValue(QLatin1StringView(kBomKey), m_bom->isChecked());
     if (m_flagNotes)
         settings.setValue(QLatin1StringView(kFlagNotesKey), m_flagNotes->isChecked());
+    if (m_layout) {
+        settings.setValue(QLatin1StringView(kLayoutKey), m_layout->isChecked());
+        settings.setValue(QLatin1StringView(kSchematicKey), m_schematic->isChecked());
+        settings.setValue(QLatin1StringView(kCutListKey), m_cutList->isChecked());
+        settings.setValue(QLatin1StringView(kPinoutsKey), m_pinouts->isChecked());
+    }
 }
 
 void ExportOptionsDialog::accept()
 {
+    if (m_ok && !m_ok->isEnabled())
+        return; // no sheet chosen (Enter with OK disabled)
     save();
     QDialog::accept();
 }
@@ -117,6 +169,18 @@ void ExportOptionsDialog::applySaved(PdfExportOptions &options)
     options.description = settings.value(QLatin1StringView(kNotesKey), PdfExportOptions{}.description).toBool();
     options.bom = settings.value(QLatin1StringView(kBomKey), PdfExportOptions{}.bom).toBool();
     options.flagNotes = settings.value(QLatin1StringView(kFlagNotesKey), PdfExportOptions{}.flagNotes).toBool();
+    options.layout = settings.value(QLatin1StringView(kLayoutKey), PdfExportOptions{}.layout).toBool();
+    options.schematic = settings.value(QLatin1StringView(kSchematicKey), PdfExportOptions{}.schematic).toBool();
+    options.cutList = settings.value(QLatin1StringView(kCutListKey), PdfExportOptions{}.cutList).toBool();
+    options.pinouts = settings.value(QLatin1StringView(kPinoutsKey), PdfExportOptions{}.pinouts).toBool();
+    // Settings left with no sheet at all (edited by hand): the full package rather than nothing.
+    if (!options.anySheet()) {
+        const PdfExportOptions defaults;
+        options.layout = defaults.layout;
+        options.schematic = defaults.schematic;
+        options.cutList = defaults.cutList;
+        options.pinouts = defaults.pinouts;
+    }
 }
 
 } // namespace tbh::app
