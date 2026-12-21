@@ -169,7 +169,7 @@ LibraryDialog::LibraryDialog(const Library &library, QWidget *parent)
     sleevingButtons->addStretch();
     sleevingLayout->addLayout(sleevingButtons);
 
-    auto *tabs = new QTabWidget(this);
+    auto *tabs = m_tabs = new QTabWidget(this);
     tabs->addTab(typesPage, tr("Wire Types"));
     tabs->addTab(sleevingPage, tr("Sleeving"));
     tabs->addTab(m_connectorParts, tr("Connectors"));
@@ -530,6 +530,187 @@ void LibraryDialog::accept()
             p.approximate = false;
     }
     QDialog::accept();
+}
+
+bool LibraryDialog::storeAll(QString *error)
+{
+    return storeType(m_currentType, error) && storeSleevings(error)
+           && m_connectorParts->store(&m_library.connectorParts, error)
+           && m_pinParts->store(&m_library.pinParts, error) && m_bootParts->store(&m_library.bootParts, error);
+}
+
+namespace {
+
+QString pinKindName(PinPartKind kind)
+{
+    switch (kind) {
+    case PinPartKind::Terminal:
+        return LibraryDialog::tr("Terminal");
+    case PinPartKind::Seal:
+        return LibraryDialog::tr("Seal");
+    case PinPartKind::Plug:
+        return LibraryDialog::tr("Plug");
+    }
+    return {};
+}
+
+// Whether `library` already has the entry (by id, or part number for parts).
+bool hasEntry(const Library &library, const std::variant<WireType, Sleeving, ConnectorPart, PinPart, BootPart> &entry)
+{
+    struct Visitor
+    {
+        const Library &library;
+        bool operator()(const WireType &t) const { return library.wireType(t.id); }
+        bool operator()(const Sleeving &s) const { return library.sleeving(s.id); }
+        bool operator()(const ConnectorPart &p) const { return library.connectorPart(p.partNumber); }
+        bool operator()(const PinPart &p) const { return library.pinPart(p.kind, p.partNumber); }
+        bool operator()(const BootPart &p) const { return library.bootPart(p.partNumber); }
+    };
+    return std::visit(Visitor{library}, entry);
+}
+
+void addEntry(Library &library, const std::variant<WireType, Sleeving, ConnectorPart, PinPart, BootPart> &entry)
+{
+    struct Visitor
+    {
+        Library &library;
+        void operator()(const WireType &t) const { library.wireTypes.push_back(t); }
+        void operator()(const Sleeving &s) const { library.sleevings.push_back(s); }
+        void operator()(const ConnectorPart &p) const { library.connectorParts.push_back(p); }
+        void operator()(const PinPart &p) const { library.pinParts.push_back(p); }
+        void operator()(const BootPart &p) const { library.bootParts.push_back(p); }
+    };
+    std::visit(Visitor{library}, entry);
+}
+
+} // namespace
+
+void LibraryDialog::setOtherLibraries(const std::vector<OtherLibrary> &others, const QString &editableName)
+{
+    if (!m_others) {
+        auto *page = new QWidget(this);
+        auto *notice = new QLabel(
+            tr("These parts come from your other parts libraries (Edit > Preferences > Parts libraries) and are "
+               "read-only here: their files are never changed. Copy one to %1 to change it; the copy is used "
+               "from then on.")
+                .arg(editableName),
+            page);
+        notice->setWordWrap(true);
+        m_others = new QTableWidget(0, 4, page);
+        m_others->setHorizontalHeaderLabels({tr("Type"), tr("Part"), tr("Description"), tr("Library")});
+        m_others->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        m_others->setSelectionBehavior(QAbstractItemView::SelectRows);
+        m_others->setSelectionMode(QAbstractItemView::ExtendedSelection);
+        m_others->verticalHeader()->hide();
+        m_others->horizontalHeader()->setStretchLastSection(true);
+        m_others->setAccessibleName(tr("Parts in other libraries"));
+        auto *copy = new QPushButton(tr("Copy to %1").arg(editableName), page);
+        copy->setObjectName(QStringLiteral("copyOtherEntries"));
+        copy->setEnabled(false);
+        copy->setToolTip(tr("Copy the selected parts into %1, where they can be changed").arg(editableName));
+        connect(m_others->selectionModel(), &QItemSelectionModel::selectionChanged, copy,
+                [this, copy] { copy->setEnabled(m_others->selectionModel()->hasSelection()); });
+        connect(copy, &QPushButton::clicked, this, [this] {
+            QList<int> rows;
+            for (const QModelIndex &index : m_others->selectionModel()->selectedRows())
+                rows << index.row();
+            copyOtherEntries(rows);
+        });
+        auto *layout = new QVBoxLayout(page);
+        layout->addWidget(notice);
+        layout->addWidget(m_others, 1);
+        auto *buttons = new QHBoxLayout;
+        buttons->addWidget(copy);
+        buttons->addStretch();
+        layout->addLayout(buttons);
+        m_tabs->addTab(page, tr("Other Libraries"));
+    }
+    m_others->setRowCount(0);
+    m_otherEntries.clear();
+    Library listed; // what is already on the tab, so an entry in two libraries shows once
+    auto offer = [&](const OtherEntry &entry, const QString &library) {
+        if (hasEntry(m_library, entry) || hasEntry(listed, entry))
+            return;
+        addEntry(listed, entry);
+        addOtherRow(entry, library);
+    };
+    for (const OtherLibrary &other : others) {
+        for (const WireType &t : other.library.wireTypes)
+            offer(t, other.name);
+        for (const Sleeving &s : other.library.sleevings)
+            offer(s, other.name);
+        for (const ConnectorPart &p : other.library.connectorParts)
+            offer(p, other.name);
+        for (const PinPart &p : other.library.pinParts)
+            offer(p, other.name);
+        for (const BootPart &p : other.library.bootParts)
+            offer(p, other.name);
+    }
+    m_others->resizeColumnsToContents();
+}
+
+void LibraryDialog::addOtherRow(const OtherEntry &entry, const QString &library)
+{
+    struct Text
+    {
+        QString type, part, description;
+        bool approximate = false;
+    };
+    struct Visitor
+    {
+        Text operator()(const WireType &t) const { return {LibraryDialog::tr("Wire type"), t.name, {}, t.approximate}; }
+        Text operator()(const Sleeving &s) const
+        {
+            return {LibraryDialog::tr("Sleeving"), s.family + u' ' + s.sizeLabel, {}, s.approximate};
+        }
+        Text operator()(const ConnectorPart &p) const
+        {
+            return {LibraryDialog::tr("Connector"), p.partNumber, p.description, p.approximate};
+        }
+        Text operator()(const PinPart &p) const { return {pinKindName(p.kind), p.partNumber, p.description, p.approximate}; }
+        Text operator()(const BootPart &p) const
+        {
+            return {LibraryDialog::tr("Boot"), p.partNumber, p.description, p.approximate};
+        }
+    };
+    const Text text = std::visit(Visitor{}, entry);
+    const int row = m_others->rowCount();
+    m_others->insertRow(row);
+    m_others->setItem(row, 0, new QTableWidgetItem(text.type));
+    m_others->setItem(row, 1, new QTableWidgetItem(text.approximate ? tr("%1 (approx.)").arg(text.part) : text.part));
+    m_others->setItem(row, 2, new QTableWidgetItem(text.description));
+    m_others->setItem(row, 3, new QTableWidgetItem(library));
+    m_otherEntries.push_back(entry);
+}
+
+bool LibraryDialog::copyOtherEntries(QList<int> rows)
+{
+    if (!m_others || rows.isEmpty())
+        return false;
+    QString error;
+    if (!storeAll(&error)) { // keep the edits on the other tabs
+        QMessageBox::warning(this, tr("Parts Library"), tr("Fix this before copying: %1").arg(error));
+        return false;
+    }
+    std::sort(rows.begin(), rows.end(), std::greater<>());
+    rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+    for (int row : std::as_const(rows)) {
+        if (row < 0 || row >= int(m_otherEntries.size()))
+            continue;
+        const OtherEntry entry = m_otherEntries[size_t(row)];
+        addEntry(m_library, entry);
+        // As if it had always been here: copied unchanged it keeps its "approximate" flag
+        // (accept() only clears that for entries changed against m_original).
+        addEntry(m_original, entry);
+        m_otherEntries.erase(m_otherEntries.begin() + row);
+        m_others->removeRow(row);
+    }
+    loadTypes();
+    loadSleevings();
+    m_connectorParts->load(m_library.connectorParts);
+    m_pinParts->load(m_library.pinParts);
+    m_bootParts->load(m_library.bootParts);
+    return true;
 }
 
 } // namespace tbh::app

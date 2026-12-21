@@ -1063,8 +1063,19 @@ void MainWindow::showHelp(HelpDialog::Page page)
 
 void MainWindow::editLibrary()
 {
-    // Only the writable library is edited and saved; the others are only read (#7).
+    // Only the writable library is edited and saved; the others are only read (#7), shown on
+    // the dialog's Other Libraries tab to copy from (D7-1).
     LibraryDialog dialog(m_libraries.writable, this);
+    std::vector<LibraryDialog::OtherLibrary> others;
+    for (const auto &[folder, library] : m_libraries.sources) {
+        if (folder != m_libraries.writableFolder)
+            others.push_back({folder.isEmpty() ? tr("My library") : QDir::toNativeSeparators(folder), library});
+    }
+    if (!others.empty()) {
+        dialog.setOtherLibraries(others, m_libraries.writableFolder.isEmpty()
+                                             ? tr("My Library")
+                                             : QFileInfo(m_libraries.writableFolder).fileName());
+    }
     if (dialog.exec() != QDialog::Accepted)
         return;
     QString error;

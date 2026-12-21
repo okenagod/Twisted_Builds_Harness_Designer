@@ -7,6 +7,7 @@
 #include "LibraryStore.h"
 #include "io/HarnessJson.h"
 #include "model/HarnessModel.h"
+#include "ui/LibraryDialog.h"
 #include "ui/LibraryFoldersBox.h"
 #include "ui/MainWindow.h"
 #include "ui/PreferencesDialog.h"
@@ -23,6 +24,8 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QTabWidget>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -267,6 +270,103 @@ private slots:
         });
         actionNamed(&window, u"&Preferences..."_s)->trigger();
         QCOMPARE(wireTypes(document->model()->library()), (QStringList{u"gxl=GXL mine"_s, u"txl=TXL team"_s}));
+    }
+
+    // #7 step 3 (D7-1): the Parts Library dialog lists the other libraries' parts read-only,
+    // with the library each comes from: not the ones the edited library has, and a part in
+    // two libraries once, from the first. Copy puts the selected ones into the edited
+    // library, unchanged: an approximate seed part stays marked approximate.
+    void otherLibrariesTab()
+    {
+        Library editable = wireLibrary({u"gxl=GXL mine"_s});
+        Library team = wireLibrary({u"gxl=GXL team"_s, u"txl=TXL team"_s});
+        team.wireTypes[1].approximate = true;
+        ConnectorPart housing;
+        housing.partNumber = u"DT06-2S"_s;
+        housing.description = u"2-way plug"_s;
+        housing.cavityLabels = {u"1"_s, u"2"_s};
+        housing.approximate = true;
+        team.connectorParts.push_back(housing);
+        Library vendor = wireLibrary({u"txl=TXL vendor"_s});
+        BootPart boot;
+        boot.partNumber = u"B-1"_s;
+        vendor.bootParts.push_back(boot);
+
+        LibraryDialog dialog(editable);
+        QVERIFY(!dialog.findChild<QPushButton *>(u"copyOtherEntries"_s)); // no other libraries: no tab
+        dialog.setOtherLibraries({{u"Team"_s, team}, {u"Vendor"_s, vendor}}, u"My Library"_s);
+        QTableWidget *table = nullptr;
+        for (QTableWidget *t : dialog.findChildren<QTableWidget *>())
+            if (t->accessibleName() == u"Parts in other libraries"_s)
+                table = t;
+        QVERIFY(table);
+        auto rowText = [&](int row) {
+            QStringList cells;
+            for (int c = 0; c < table->columnCount(); ++c)
+                cells << table->item(row, c)->text();
+            return cells.join(u" | "_s);
+        };
+        QCOMPARE(table->rowCount(), 3);
+        QCOMPARE(rowText(0), u"Wire type | TXL team (approx.) |  | Team"_s);
+        QCOMPARE(rowText(1), u"Connector | DT06-2S (approx.) | 2-way plug | Team"_s);
+        QCOMPARE(rowText(2), u"Boot | B-1 |  | Vendor"_s);
+        QCOMPARE(table->editTriggers(), QAbstractItemView::NoEditTriggers); // read-only
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            auto *tabs = dialog.findChild<QTabWidget *>();
+            tabs->setCurrentIndex(tabs->count() - 1);
+            dialog.show();
+            QTest::qWait(30);
+            dialog.grab().save(out + u"/other-libraries.png"_s);
+        }
+
+        auto *copy = dialog.findChild<QPushButton *>(u"copyOtherEntries"_s);
+        QVERIFY(copy && !copy->isEnabled());
+        QCOMPARE(copy->text(), u"Copy to My Library"_s);
+        table->selectRow(0);
+        table->selectionModel()->select(table->model()->index(1, 0),
+                                        QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        QVERIFY(copy->isEnabled());
+        copy->click();
+        QCOMPARE(table->rowCount(), 1);
+        QCOMPARE(rowText(0), u"Boot | B-1 |  | Vendor"_s);
+        dialog.accept();
+        const Library &result = dialog.library();
+        QCOMPARE(wireTypes(result), (QStringList{u"gxl=GXL mine"_s, u"txl=TXL team"_s}));
+        QVERIFY(result.wireType(u"txl"_s)->approximate);
+        QVERIFY(result.connectorPart(u"DT06-2S"_s));
+        QVERIFY(result.connectorPart(u"DT06-2S"_s)->approximate); // copied, not verified
+        QVERIFY(!result.bootPart(u"B-1"_s));
+    }
+
+    // From the main window: the team folder's parts show on the tab; a copy is saved to the
+    // personal library and the team file stays as it was.
+    void copyFromTheMainWindow()
+    {
+        QTemporaryDir dir;
+        const QString team = dir.filePath(u"team"_s);
+        QVERIFY(libraryStore::saveUserLibrary(wireLibrary({u"gxl=GXL mine"_s}), nullptr));
+        writeLibrary(team, wireLibrary({u"txl=TXL team"_s}));
+        libraryStore::setLibraryFolders({team});
+        const QByteArray teamBefore = readAll(team + u"/library.json"_s);
+        Theme theme;
+        MainWindow window(&theme);
+        QTimer::singleShot(0, [team] {
+            auto *dialog = qobject_cast<LibraryDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            QTableWidget *table = nullptr;
+            for (QTableWidget *t : dialog->findChildren<QTableWidget *>())
+                if (t->accessibleName() == u"Parts in other libraries"_s)
+                    table = t;
+            QVERIFY(table);
+            QCOMPARE(table->rowCount(), 1);
+            QCOMPARE(table->item(0, 3)->text(), QDir::toNativeSeparators(team));
+            QVERIFY(dialog->copyOtherEntries({0}));
+            dialog->accept();
+        });
+        actionNamed(&window, u"Parts &Library..."_s)->trigger();
+        QCOMPARE(wireTypes(*io::deserializeLibrary(readAll(libraryStore::userLibraryPath()), nullptr)),
+                 (QStringList{u"gxl=GXL mine"_s, u"txl=TXL team"_s}));
+        QCOMPARE(readAll(team + u"/library.json"_s), teamBefore);
     }
 };
 
