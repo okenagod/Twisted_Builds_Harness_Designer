@@ -438,8 +438,9 @@ private slots:
                  u"Color,Stripe,Gauge,Wire type,Pieces,Length (mm),Length with waste (mm),Pieces without length\r\n"
                  "RED,WHT,18 AWG,,2,1270,1333.5,0\r\n"
                  "BLK,,20 AWG,,3,1105,1160.3,1\r\n"_s); // mm to 0.1
-        // 1270 mm = 50 in; 1333.5 mm = 52.5 in.
-        QVERIFY(sectionToCsv(bom, CsvSection::Wires, Units::Inches).contains(u"RED,WHT,18 AWG,,2,50,52.5,0"_s));
+        // 1270 mm = 50 in; 1333.5 mm = 52.5 in, written to the drawing's 2 decimals (52.50);
+        // a whole number drops its zero fraction (50).
+        QVERIFY(sectionToCsv(bom, CsvSection::Wires, Units::Inches).contains(u"RED,WHT,18 AWG,,2,50,52.50,0"_s));
     }
 
     void csvQuotingAndSections()

@@ -47,9 +47,17 @@ QString number(double value, int decimals)
     return text;
 }
 
+// At the drawing's precision (formatLength(): 2 decimals in inches, 1 in mm and cm), every
+// value with the same number of decimals; only an all-zero fraction is dropped ("50", not
+// "50.00"). '.' decimal point, as in the rest of the CSV.
 QString length(double mm, Units units)
 {
-    return number(mmToUnits(mm, units), units == Units::Inches ? 2 : 1);
+    const int decimals = units == Units::Inches ? 2 : 1;
+    QString text = QLocale::c().toString(mmToUnits(mm, units), 'f', decimals);
+    const QString zero = QLatin1Char('.') + QString(decimals, QLatin1Char('0'));
+    if (text.endsWith(zero))
+        text.chop(zero.size());
+    return text;
 }
 
 QString gauge(const Gauge &g)
