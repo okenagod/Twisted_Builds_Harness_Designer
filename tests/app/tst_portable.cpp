@@ -180,6 +180,38 @@ private Q_SLOTS:
 #endif
     }
 
+    // The Windows zip's real layout: <root>/portable.ini beside <root>/bin/<program>.exe.
+    void windowsZipLayout()
+    {
+        QTemporaryDir zip;
+        const QString root = zip.filePath(u"TwistedHarnessDesigner-0.1.3-windows-x64"_s);
+        QVERIFY(QDir().mkpath(root + u"/bin"_s));
+        const QString bin = root + u"/bin"_s;
+        QCOMPARE(portable::portableFolderFor(bin), bin); // nothing yet: the program's folder
+        QFile ini(root + u"/portable.ini"_s);
+        QVERIFY(ini.open(QIODevice::WriteOnly));
+        ini.close();
+        QCOMPARE(portable::portableFolderFor(bin), root); // found one level up
+        const portable::Setup setup = portable::detect(portable::portableFolderFor(bin));
+        QCOMPARE(setup.mode, portable::Mode::Portable);
+        QCOMPARE(setup.dataFolder, QDir::cleanPath(root + u"/portable-data"_s)); // beside portable.ini
+        // portable-data/ alone up there works too.
+        QFile::remove(root + u"/portable.ini"_s);
+        QCOMPARE(portable::portableFolderFor(bin), root);
+        // The program's own folder first: a marker there wins.
+        QVERIFY(QDir(bin).mkdir(u"portable-data"_s));
+        QCOMPARE(portable::portableFolderFor(bin), bin);
+        // Only a folder named bin looks up: <root>/app/ does not.
+        const QString app = root + u"/app"_s;
+        QVERIFY(QDir().mkpath(app));
+        QCOMPARE(portable::portableFolderFor(app), app);
+        // "BIN" in any case (Windows folder names).
+        const QString upper = zip.filePath(u"other/BIN"_s);
+        QVERIFY(QDir().mkpath(upper));
+        QVERIFY(QDir(zip.filePath(u"other"_s)).mkdir(u"portable-data"_s));
+        QCOMPARE(portable::portableFolderFor(upper), QDir::cleanPath(zip.filePath(u"other"_s)));
+    }
+
     // AppImage: the folder of the .AppImage file, not the mounted image's.
     void programFolderOfAnAppImage()
     {

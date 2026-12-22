@@ -24,6 +24,11 @@ struct Setup {
 // Where `portable.ini` / `portable-data/` are looked for: on Linux the folder holding the
 // .AppImage file when run as an AppImage (APPIMAGE), else the folder of the executable.
 QString programFolder();
+// The folder to look in for a program in `exeFolder`: `exeFolder` itself when portable.ini or
+// portable-data/ is there; else, when `exeFolder` is named "bin" and its parent has one, the
+// parent (the Windows zip: <root>/portable.ini beside <root>/bin/); else `exeFolder`.
+// programFolder() uses it on Windows.
+QString portableFolderFor(const QString &exeFolder);
 // "Can the program write in this folder?" The real check writes and removes a probe file;
 // tests pass a stand-in, because Windows ignores read-only permission bits on folders.
 using WriteCheck = std::function<bool(const QString &folder)>;

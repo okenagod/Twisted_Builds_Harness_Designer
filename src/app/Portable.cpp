@@ -57,7 +57,29 @@ QString programFolder()
     if (!appImage.isEmpty())
         return QFileInfo(appImage).absolutePath();
 #endif
+#ifdef Q_OS_WIN
+    // The zip has portable.ini at its top, the program in bin\.
+    return portableFolderFor(QCoreApplication::applicationDirPath());
+#else
     return QCoreApplication::applicationDirPath();
+#endif
+}
+
+QString portableFolderFor(const QString &exeFolder)
+{
+    auto hasMarker = [](const QDir &dir) {
+        return QFileInfo(dir.filePath(QLatin1StringView(kDataName))).isDir()
+               || QFileInfo::exists(dir.filePath(QLatin1StringView(kIniName)));
+    };
+    const QDir own(exeFolder);
+    if (hasMarker(own))
+        return exeFolder;
+    if (own.dirName().compare(u"bin"_s, Qt::CaseInsensitive) == 0) {
+        QDir parent = own;
+        if (parent.cdUp() && hasMarker(parent))
+            return QDir::cleanPath(parent.absolutePath());
+    }
+    return exeFolder;
 }
 
 Setup detect(const QString &folder, const WriteCheck &canWrite)

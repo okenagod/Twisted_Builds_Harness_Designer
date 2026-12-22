@@ -32,8 +32,18 @@ merged. If testing finds a problem, delete the draft and the tag
 - **Portable mode** ("run from the USB stick"): the program keeps its settings (as an INI
   file), the personal parts library, its assemblies and the recovery files in a
   `portable-data` folder beside it whenever a `portable.ini` file or a `portable-data` folder
-  is there. The Windows zip ships a `portable.ini`, so it is portable out of the box (copy the
-  `portable-data` folder along when updating). The AppImage turns portable when a
+  is there. On Windows the program also looks one level above its `bin` folder (its own
+  folder first). The Windows zip ships a `portable.ini`, so it is portable out of the box:
+
+  ```
+  TwistedHarnessDesigner-<v>-windows-x64/
+    portable.ini
+    portable-data/          (made on first start: settings, library, assemblies, recovery)
+    bin/twisted-harness-designer.exe
+    ...
+  ```
+
+  Copy the `portable-data` folder along when updating. The AppImage turns portable when a
   `portable-data` folder sits beside the `.AppImage` file. The installer and the macOS app do
   not. On a read-only drive the program warns once and uses the usual places. Help > About
   shows the mode and the data folder.

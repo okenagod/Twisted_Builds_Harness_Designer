@@ -281,9 +281,10 @@ HelpDialog::HelpDialog(const std::vector<ShortcutEntry> &shortcuts, Page start, 
         "and sleeving sizes shipped with the app are approximate: check them in "
         "<i>Edit &gt; Parts Library</i>.</p>"
         "<p>This application makes no network connections.</p>"
-        "<p><b>Run from a USB stick:</b> put a file named <i>portable.ini</i> (the Windows zip comes "
-        "with one) or a folder named <i>portable-data</i> beside the program (beside the .AppImage "
-        "file on Linux), and the settings, your parts library, assemblies and recovery files are "
+        "<p><b>Run from a USB stick:</b> put a file named <i>portable.ini</i> or a folder named "
+        "<i>portable-data</i> beside the program (beside the .AppImage file on Linux; on Windows also "
+        "one level above the <i>bin</i> folder: the Windows zip comes with <i>portable.ini</i> at its "
+        "top, next to <i>bin</i>), and the settings, your parts library, assemblies and recovery files are "
         "kept in <i>portable-data</i>, so they travel with the stick. On a read-only stick the "
         "program says so once and uses this computer instead. <i>Help &gt; About</i> shows which "
         "folder is in use.</p>");
