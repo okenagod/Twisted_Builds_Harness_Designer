@@ -48,4 +48,4 @@ jobs:
       - name: Build
         run: cmake --build --preset release
       - name: Test
-        run: ctest --preset release
+        run: ctest --preset release --output-on-failure

@@ -51,7 +51,7 @@ jobs:
       - name: Build
         run: cmake --build --preset release
       - name: Test
-        run: ctest --preset release
+        run: ctest --preset release --output-on-failure
       - name: Install into stage (runs windeployqt)
         run: |
           # Qt's deploy step needs an absolute Windows-style prefix (D:/...).
@@ -102,7 +102,7 @@ jobs:
       - name: Build
         run: cmake --build --preset release
       - name: Test
-        run: ctest --preset release
+        run: ctest --preset release --output-on-failure
       - name: Install into stage (runs macdeployqt)
         run: |
           cmake --install build/release --prefix "$PWD/stage"
