@@ -8,6 +8,7 @@
 
 #include <functional>
 
+class QFormLayout;
 class QCheckBox;
 class QComboBox;
 class QGroupBox;
@@ -66,6 +67,11 @@ private:
     void refreshLength(const std::vector<Wire> &wires);
     QLineEdit *m_lengthOverride;
     QLabel *m_overrideUnits;
+    // #16: Trim to, for supplied wires with a bare end (row hidden otherwise).
+    QWidget *m_trimRow = nullptr;
+    QLineEdit *m_trimTo = nullptr;
+    QLabel *m_trimUnits = nullptr;
+    QFormLayout *m_form = nullptr;
     QCheckBox *m_factory;
     EndEditor m_endA;
     EndEditor m_endB;

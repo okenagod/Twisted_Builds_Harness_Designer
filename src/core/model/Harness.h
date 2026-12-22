@@ -208,6 +208,9 @@ struct Wire {
     PremadeTag premade;
     std::optional<QString> crimpA;
     std::optional<QString> crimpB;
+    // #16: this placed lead's Trim to, typed (a lead with a bare end; nullopt = the length its
+    // route needs). Staggered splices, long OEM leads.
+    std::optional<double> trimToMm;
 
     bool operator==(const Wire &) const = default;
 };

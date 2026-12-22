@@ -213,6 +213,9 @@ Loading fails with a message if:
   contact, "B": contact}`, the ends that come with a contact crimped on, each with the
   contact's part number (`""` = the pin's terminal part number, or not known). An end not
   listed is bare: the builder terminates it.
+- `trimToMm` (v0.1.3, optional, #16, written only when typed): the length a placed pre-made
+  lead with a bare end is trimmed to (staggered splices, long leads); absent = the length its
+  route needs. Ignored on other wires. Older versions keep it and ignore it.
 - `leadA` / `leadB` (schema 3, optional, default `auto`, written only when not `auto`):
   `left` | `right`, the lead of the splice or free end at that end the wire leaves from on
   the schematic (the item's own left/right). `auto`: a splice wire meets the dot, a free end

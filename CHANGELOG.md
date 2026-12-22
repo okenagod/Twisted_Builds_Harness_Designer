@@ -129,8 +129,9 @@
   seals ticked to start with). Each copy you insert is one *Pre-made* line in the bill of
   materials, and everything not ticked is still counted; a copy's connector Properties show
   the same check boxes, to change what that copy comes with. Its wires leave the cut list for
-  a *Supplied (pre-made)* table (with *Trim to* for a lead with a bare end), and its pinout
-  heading names the part.
+  a *Supplied (pre-made)* table: a lead with a bare end is trimmed to the length its route
+  needs, or to a *Trim to* you type in the wire's Properties (to stagger splices or cut down a
+  long lead). Its pinout heading names the part.
 
 ### Works offline
 - The program needs no internet connection for anything: copy it from a USB stick onto a shop

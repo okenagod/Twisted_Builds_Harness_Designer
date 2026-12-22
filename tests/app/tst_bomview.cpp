@@ -120,6 +120,15 @@ private slots:
         QVERIFY2(row.contains(u"PT-1"_s), qPrintable(row.join(u" | "_s)));
         QVERIFY(row.contains(formatLength(1200, Units::Millimeters)));
         QVERIFY(row.contains(formatLength(810, Units::Millimeters)));
+        QVERIFY(supplied->item(0, 8)->toolTip().contains(u"route needs"_s));
+        // A typed Trim to shows, and its tooltip says what the route needs.
+        h.wires[0].trimToMm = 950.0;
+        document.model()->reset(h);
+        QTRY_COMPARE(view.currentBom().supplied.front().trimToMm, std::optional<double>(950.0));
+        QCOMPARE(supplied->item(0, 8)->text(), formatLength(950, Units::Millimeters));
+        QVERIFY2(supplied->item(0, 8)->toolTip().contains(u"Typed"_s)
+                     && supplied->item(0, 8)->toolTip().contains(formatLength(810, Units::Millimeters)),
+                 qPrintable(supplied->item(0, 8)->toolTip()));
     }
 
     // Splice covering (Phase 12, step 3): the Cut List tab lists the splice coverings under

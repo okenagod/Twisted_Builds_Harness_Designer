@@ -97,6 +97,22 @@ WirePanel::WirePanel(Document *document, QWidget *parent)
     form->addRow(tr("Cut length:"), m_length);
     form->addRow(m_lengthDetail);
     form->addRow(tr("Length override:"), row(m_lengthOverride, m_overrideUnits));
+    m_trimTo = new QLineEdit(this);
+    m_trimTo->setAccessibleName(tr("Trim to"));
+    m_trimTo->setValidator(validator);
+    m_trimTo->setToolTip(tr("The length to trim this supplied lead to, e.g. to stagger splices or cut down a long "
+                            "lead. Empty: the length its route needs."));
+    m_trimUnits = new QLabel(this);
+    m_trimRow = new QWidget(this);
+    {
+        auto *trimLayout = row(m_trimTo, m_trimUnits);
+        trimLayout->setContentsMargins(0, 0, 0, 0);
+        m_trimRow->setLayout(trimLayout);
+    }
+    auto *trimLabel = new QLabel(tr("T&rim to:"), this);
+    trimLabel->setBuddy(m_trimTo);
+    form->addRow(trimLabel, m_trimRow);
+    m_form = form;
     m_factory->setToolTip(tr("Part of the existing (factory) harness: drawn dashed, and left out of "
                              "the BOM, cut list and pinouts. Right-click a wire to cut it for an add-on."));
     form->addRow(m_factory);
@@ -167,6 +183,13 @@ WirePanel::WirePanel(Document *document, QWidget *parent)
         if (!text.isEmpty())
             mm = unitsToMm(QLocale().toDouble(text), m_document->model()->harness().info.units);
         apply([&](Wire &w) { w.lengthOverrideMm = mm; }, tr("Set length override"));
+    });
+    connect(m_trimTo, &QLineEdit::editingFinished, this, [this] {
+        const QString text = m_trimTo->text().trimmed();
+        std::optional<double> mm;
+        if (!text.isEmpty())
+            mm = unitsToMm(QLocale().toDouble(text), m_document->model()->harness().info.units);
+        apply([&](Wire &w) { w.trimToMm = mm; }, tr("Set trim to"));
     });
 
     connect(m_factory, &QCheckBox::clicked, this, [this](bool on) {
@@ -257,7 +280,7 @@ void WirePanel::refresh()
     const QSignalBlocker b0(m_circuitId);
     m_circuitId->setEnabled(single);
     m_circuitId->setText(single ? first.circuitId : QString());
-    const QSignalBlocker b1(m_name), b2(m_base), b3(m_stripe), b4(m_wireType), b5(m_lengthOverride);
+    const QSignalBlocker b1(m_name), b2(m_base), b3(m_stripe), b4(m_wireType), b5(m_lengthOverride), b6(m_trimTo);
     m_title->setText(single ? describeWire(h, first) : tr("%n wires selected", nullptr, int(wires.size())));
     m_name->setEnabled(single);
     m_name->setText(single ? first.name : QString());
@@ -301,6 +324,28 @@ void WirePanel::refresh()
 
     const Units units = h.info.units;
     m_overrideUnits->setText(unitsSymbol(units));
+    // Trim to: only supplied wires with a bare end are trimmed.
+    const bool trimmable = std::all_of(wires.begin(), wires.end(), [](const Wire &w) {
+        return w.premade.isSet() && (!w.crimpA || !w.crimpB);
+    });
+    m_form->setRowVisible(m_trimRow, trimmable);
+    m_trimUnits->setText(unitsSymbol(units));
+    if (trimmable) {
+        QString needed = tr("as its route needs");
+        if (wires.size() == 1) {
+            Wire asCut = first;
+            asCut.lengthOverrideMm.reset();
+            if (const calc::WireLength length = calc::wireLength(h, calc::LayoutGraph(h), asCut); length.isKnown())
+                needed = tr("%1, as its route needs").arg(formatLength(length.cutMm, units));
+        }
+        if (same([](const Wire &w) { return w.trimToMm; })) {
+            m_trimTo->setText(first.trimToMm ? QLocale().toString(mmToUnits(*first.trimToMm, units), 'f', 2) : QString());
+            m_trimTo->setPlaceholderText(needed);
+        } else {
+            m_trimTo->clear();
+            m_trimTo->setPlaceholderText(tr("(multiple)"));
+        }
+    }
     if (same([](const Wire &w) { return w.lengthOverrideMm; })) {
         m_lengthOverride->setText(first.lengthOverrideMm
                                       ? QLocale().toString(mmToUnits(*first.lengthOverrideMm, units), 'f', 2)

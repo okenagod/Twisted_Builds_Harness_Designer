@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "../core/SampleHarness.h"
 #include "calc/Bundle.h"
 #include "calc/PartFit.h"
 #include "Document.h"
@@ -15,6 +16,7 @@
 #include "ui/properties/HarnessPanel.h"
 #include "ui/properties/ConnectorPanel.h"
 #include "ui/properties/PremadeIncludesEditor.h"
+#include "ui/properties/WirePanel.h"
 
 #include <QCheckBox>
 #include <QLabel>
@@ -130,6 +132,56 @@ private slots:
         panel.setConnector(u"c1"_s);
         QVERIFY2(panel.minimumSizeHint().width() <= untaggedWidth,
                  qPrintable(u"%1 > %2"_s.arg(panel.minimumSizeHint().width()).arg(untaggedWidth)));
+    }
+
+    // #16 Trim to per lead: a supplied wire with a bare end gets a "Trim to" field in its
+    // Properties, the calculated length as the placeholder; typing is one undo step, empty goes
+    // back to the calculated length. Hidden for wires that are cut, or crimped at both ends.
+    void trimToInProperties()
+    {
+        Document doc;
+        Harness h = testing::bomSample();
+        h.info.units = Units::Millimeters;
+        for (Wire &w : h.wires) {
+            if (w.id == u"w1"_s) {
+                w.premade = PremadeTag{u"PT-1"_s, u"i1"_s};
+                w.crimpB = u""_s;
+                w.lengthOverrideMm = 1200.0;
+            }
+            if (w.id == u"w4"_s) {
+                w.premade = PremadeTag{u"PC-1"_s, u"i2"_s};
+                w.crimpA = u""_s;
+                w.crimpB = u""_s;
+            }
+        }
+        doc.model()->reset(h);
+        WirePanel panel(&doc);
+        panel.show();
+        QLineEdit *trim = nullptr;
+        for (QLineEdit *edit : panel.findChildren<QLineEdit *>())
+            if (edit->accessibleName() == u"Trim to"_s)
+                trim = edit;
+        QVERIFY(trim);
+        panel.setWires({u"w1"_s});
+        QVERIFY(trim->isVisibleTo(&panel));
+        QVERIFY2(trim->placeholderText().contains(u"810"_s), qPrintable(trim->placeholderText()));
+        QVERIFY(trim->text().isEmpty());
+        const int undoBase = doc.undoStack()->count();
+        trim->setText(u"950"_s);
+        emit trim->editingFinished();
+        QCOMPARE(doc.undoStack()->count(), undoBase + 1);
+        auto trimOf = [&](const QString &id) { return doc.model()->find<Wire>(id)->trimToMm; };
+        QCOMPARE(trimOf(u"w1"_s), std::optional<double>(950.0));
+        QCOMPARE(trim->text(), QLocale().toString(950.0, 'f', 2));
+        trim->clear();
+        emit trim->editingFinished();
+        QCOMPARE(trimOf(u"w1"_s), std::nullopt);
+        doc.undoStack()->undo();
+        QCOMPARE(trimOf(u"w1"_s), std::optional<double>(950.0));
+        for (const QString &id : {u"w4"_s, u"w2"_s}) { // crimped both ends; an ordinary cut wire
+            panel.setWires({id});
+            QVERIFY2(!trim->isVisibleTo(&panel), qPrintable(id));
+        }
     }
 
     // Spreadsheet-style editing of several pin cells at once, each one undo step.

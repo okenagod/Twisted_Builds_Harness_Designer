@@ -173,7 +173,10 @@ Bom buildBom(const Harness &harness, const Library &library)
                 Wire asCut = w;
                 asCut.lengthOverrideMm.reset();
                 if (const calc::WireLength needed = calc::wireLength(harness, graph, asCut); needed.isKnown())
-                    line.trimToMm = needed.cutMm;
+                    line.trimNeededMm = needed.cutMm;
+                // Trim to: as typed on this lead (staggered splices...), else what it needs.
+                line.trimSet = w.trimToMm.has_value();
+                line.trimToMm = line.trimSet ? w.trimToMm : line.trimNeededMm;
             }
             bom.supplied.push_back(line);
             continue;

@@ -430,6 +430,7 @@ Wire readWire(ObjectReader r)
     w.wireTypeId = r.string("wireTypeId");
     r.string("conductorKind"); // schema 1-3 wrote "single"; no longer used
     w.lengthOverrideMm = r.optionalNumber("lengthOverrideMm");
+    w.trimToMm = r.optionalNumber("trimToMm"); // #16, per placed lead
     w.factory = r.boolean("factory", false);
     w.leadA = r.enumValue("leadA", kWireLeads, WireLead::Auto);
     w.leadB = r.enumValue("leadB", kWireLeads, WireLead::Auto);
@@ -910,6 +911,10 @@ QJsonObject writeWire(const Wire &w)
                               {u"system"_s, enumToString(kGaugeSystems, w.gauge.system)}};
     o[u"wireTypeId"] = w.wireTypeId;
     o.remove(u"conductorKind");
+    if (w.trimToMm)
+        o[u"trimToMm"] = *w.trimToMm;
+    else
+        o.remove(u"trimToMm");
     if (w.lengthOverrideMm)
         o[u"lengthOverrideMm"] = *w.lengthOverrideMm;
     else

@@ -492,6 +492,43 @@ private slots:
         QVERIFY(csv.contains(u"PT-1"_s));
         QVERIFY(csv.contains(u"1200"_s) && csv.contains(u"810"_s));
         QVERIFY(!bomToCsv(buildBom(bomSample(), bomLibrary()), Units::Millimeters).contains(u"Supplied"_s));
+        QVERIFY(!lead.trimSet);
+        QCOMPARE(lead.trimNeededMm, std::optional<double>(810.0));
+    }
+
+    // #16 Trim to per lead (Dale, 2026-12-22): a typed Trim to on a placed lead with a bare
+    // end replaces the calculated one (staggered splices, long OEM leads); the calculated
+    // length is kept for the length check. A cord crimped at both ends has nothing to trim.
+    void suppliedTrimTo()
+    {
+        Harness h = bomSample();
+        for (Wire &w : h.wires) {
+            if (w.id == u"w1"_s) { // bare at ECU, calculated 810
+                w.premade = PremadeTag{u"PT-1"_s, u"i1"_s};
+                w.crimpB = u""_s;
+                w.lengthOverrideMm = 1200.0;
+                w.trimToMm = 950.0;
+            }
+            if (w.id == u"w4"_s) { // crimped both ends: a typed Trim to is ignored
+                w.premade = PremadeTag{u"PC-1"_s, u"i2"_s};
+                w.crimpA = u""_s;
+                w.crimpB = u""_s;
+                w.trimToMm = 500.0;
+            }
+        }
+        const Bom bom = buildBom(h, bomLibrary());
+        QCOMPARE(bom.supplied.size(), size_t(2));
+        QCOMPARE(bom.supplied[0].trimToMm, std::optional<double>(950.0));
+        QVERIFY(bom.supplied[0].trimSet);
+        QCOMPARE(bom.supplied[0].trimNeededMm, std::optional<double>(810.0));
+        QCOMPARE(bom.supplied[1].trimToMm, std::nullopt);
+        QVERIFY(!bom.supplied[1].trimSet);
+        QVERIFY(bomToCsv(bom, Units::Millimeters).contains(u"950"_s));
+        // An untagged wire's trimTo means nothing: it is cut to its own length.
+        Harness plain = bomSample();
+        plain.wires[0].trimToMm = 500.0;
+        QCOMPARE(buildBom(plain, bomLibrary()).cutList.front().cutMm,
+                 buildBom(bomSample(), bomLibrary()).cutList.front().cutMm);
     }
 
     void factoryItemsAreNotCounted()

@@ -766,11 +766,22 @@ private slots:
         QCOMPARE(loaded->wires[0].crimpB, std::nullopt);
         QCOMPARE(loaded->wires[1].crimpB, std::optional<QString>(u"0462-201-16141"_s));
         QCOMPARE(loaded->wires[1].premade, h.wires[1].premade);
+        QVERIFY(!wires[0].toObject().contains(u"trimToMm"_s)); // only when typed
         // Not kept twice (as a field and in `extra`).
         QVERIFY(!loaded->connectors[0].extra.contains(u"premade"_s));
         QVERIFY(!loaded->wires[1].extra.contains(u"crimpedEnds"_s));
         QVERIFY(!loaded->extra.contains(u"premade"_s));
         QCOMPARE(io::serializeHarness(*loaded), entries); // stable
+        {   // Trim to (per placed lead): "trimToMm", only when typed, and back.
+            Harness trimmed = h;
+            trimmed.wires[0].trimToMm = 650.5;
+            const io::ZipEntries e = io::serializeHarness(trimmed);
+            QCOMPARE(json(e, u"wires.json"_s).array()[0].toObject()[u"trimToMm"].toDouble(), 650.5);
+            const auto back = io::deserializeHarness(e, nullptr);
+            QVERIFY(back);
+            QCOMPARE(back->wires[0].trimToMm, std::optional<double>(650.5));
+            QVERIFY(!back->wires[0].extra.contains(u"trimToMm"_s));
+        }
 
         // Cleared again: the keys go away.
         Harness cleared = *loaded;

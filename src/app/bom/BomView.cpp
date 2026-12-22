@@ -393,6 +393,12 @@ void BomView::refresh()
                                 s.trimToMm ? formatLength(*s.trimToMm, units) : QString()};
         for (int c = 0; c < int(texts.size()); ++c)
             m_supplied->setItem(r, c, cell(texts[c], c >= 7));
+        if (s.trimSet)
+            m_supplied->item(r, 8)->setToolTip(
+                s.trimNeededMm ? tr("Typed on the wire (its route needs %1)").arg(formatLength(*s.trimNeededMm, units))
+                               : tr("Typed on the wire"));
+        else if (s.trimToMm)
+            m_supplied->item(r, 8)->setToolTip(tr("What its route needs (type another in the wire's Properties)"));
     }
     m_supplied->setVisible(!m_bom.supplied.empty());
 

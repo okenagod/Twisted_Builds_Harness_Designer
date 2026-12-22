@@ -62,6 +62,8 @@ struct SuppliedLine
     // cut (calc::wireLength without the supplied length). nullopt: both ends crimped (fixed
     // length), or not routed.
     std::optional<double> trimToMm;
+    bool trimSet = false;                // trimToMm was typed on the wire (Wire::trimToMm)
+    std::optional<double> trimNeededMm;  // what the route needs (for the length check)
 };
 
 // The cut list's Note text: "not routed" / "manual length" (`notRouted`, `manual`) and the
