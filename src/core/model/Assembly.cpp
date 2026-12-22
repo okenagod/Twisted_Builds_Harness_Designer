@@ -105,4 +105,26 @@ void makePremade(Harness &assembly, PremadeKind kind, const QString &partNumber,
     }
 }
 
+int detachPremade(Harness &harness, const QString &partNumber, const QString &instance)
+{
+    auto ofCopy = [&](const PremadeTag &tag) {
+        return tag.isSet() && tag.partNumber == partNumber && tag.instance == instance;
+    };
+    int changed = 0;
+    for (Connector &c : harness.connectors)
+        if (ofCopy(c.premade)) {
+            c.premade = {};
+            ++changed;
+        }
+    for (Wire &w : harness.wires)
+        if (ofCopy(w.premade)) {
+            w.premade = {};
+            w.crimpA.reset();
+            w.crimpB.reset();
+            w.trimToMm.reset();
+            ++changed;
+        }
+    return changed;
+}
+
 } // namespace tbh

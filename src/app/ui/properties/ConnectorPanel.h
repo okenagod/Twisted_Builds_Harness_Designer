@@ -14,6 +14,7 @@ class QComboBox;
 class QCompleter;
 class QFormLayout;
 class QLabel;
+class QPushButton;
 class QLineEdit;
 class QSpinBox;
 class QTableView;
@@ -71,6 +72,8 @@ public:
     QStringList partWarnings(int row, int column) const;
     // The harness the table edits.
     const Harness &harness() const;
+    // #16 D12-3: Terminal and Seal cells of a placed pre-made connector (not editable).
+    bool fixedByPremade(int column) const;
 
 signals:
     // Typed Wired names that match no pin, splice or free end (nothing was changed).
@@ -133,6 +136,8 @@ private:
     QWidget *m_premade;
     QLabel *m_premadePart;
     PremadeIncludesEditor *m_includes;
+    QPushButton *m_detach = nullptr;  // #16 D12-3: Detach from pre-made part
+    QPushButton *m_pattern = nullptr; // Pin labels... (off while the part fixes them)
     QFormLayout *m_premadeRow = nullptr; // the form holding m_premade (row shown for pre-made only)
     QLineEdit *m_description;
     QComboBox *m_gender;

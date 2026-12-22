@@ -184,6 +184,14 @@ const Harness &PinTableModel::harness() const
     return m_document->model()->harness();
 }
 
+bool PinTableModel::fixedByPremade(int column) const
+{
+    if (column != Terminal && column != Seal)
+        return false;
+    const Connector *c = m_document->model()->find<Connector>(m_connectorId);
+    return c && c->premade.isSet();
+}
+
 QString PinTableModel::cellText(const QModelIndex &index) const
 {
     if (index.column() == Plug)
@@ -248,7 +256,7 @@ bool PinTableModel::setCellTexts(const std::vector<std::pair<QModelIndex, QStrin
     Connector updated = *current;
     PinConnections connections;
     for (const auto &[index, text] : cells) {
-        if (!index.isValid() || index.row() >= int(updated.pins.size()))
+        if (!index.isValid() || index.row() >= int(updated.pins.size()) || fixedByPremade(index.column()))
             continue;
         Pin &pin = updated.pins[size_t(index.row())];
         if (index.column() == Wired) {
@@ -324,6 +332,9 @@ QStringList PinTableModel::wiredChoices(int row) const
 
 Qt::ItemFlags PinTableModel::flags(const QModelIndex &index) const
 {
+    // #16 D12-3: the contacts and seals of a placed pre-made part come with it.
+    if (fixedByPremade(index.column()))
+        return Qt::ItemIsEnabled | Qt::ItemIsSelectable;
     if (index.column() == Plug)
         return Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable;
     return Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable;
@@ -331,6 +342,9 @@ Qt::ItemFlags PinTableModel::flags(const QModelIndex &index) const
 
 QVariant PinTableModel::headerData(int section, Qt::Orientation orientation, int role) const
 {
+    if (role == Qt::ToolTipRole && orientation == Qt::Horizontal && (section == Terminal || section == Seal)
+        && fixedByPremade(section))
+        return tr("Comes with the pre-made part (Detach from pre-made part to change it)");
     if (role == Qt::ToolTipRole && orientation == Qt::Horizontal && section == Wired)
         return tr("Where the pin's wires go, e.g. \"ECU : 12\" or a splice. Type a pin, splice or flying "
                   "lead to wire it there; separate several with commas. New wires are numbered and "
@@ -706,6 +720,7 @@ ConnectorPanel::ConnectorPanel(Document *document, QWidget *parent)
     m_visibleRows->setToolTip(tr("Rows shown before the connector box scrolls. Useful for large connectors."));
 
     auto *pattern = new QPushButton(tr("Pin labels..."), this);
+    m_pattern = pattern;
     auto *pinsRow = new QHBoxLayout;
     pinsRow->addWidget(m_pinCount, 1);
     pinsRow->addWidget(pattern);
@@ -733,6 +748,7 @@ ConnectorPanel::ConnectorPanel(Document *document, QWidget *parent)
 
     m_partNumber->setCompleter(m_housings);
     m_partNumber->setAccessibleName(tr("Connector part number"));
+    m_label->setAccessibleName(tr("Connector label"));
     m_partNumber->setToolTip(tr("Type or pick a housing from the parts library to fill the maker, "
                                 "description and pins. Any other part number is kept as typed."));
     auto *browse = new QToolButton(this);
@@ -798,6 +814,15 @@ ConnectorPanel::ConnectorPanel(Document *document, QWidget *parent)
         premadeLayout->setContentsMargins(0, 0, 0, 0);
         premadeLayout->addWidget(m_premadePart);
         premadeLayout->addWidget(m_includes);
+        m_detach = new QPushButton(tr("&Detach from pre-made part"), m_premade);
+        m_detach->setToolTip(tr("Make this copy's housing, contacts and leads ordinary parts again, to change "
+                                "them; the bill of materials then counts them one by one"));
+        premadeLayout->addWidget(m_detach, 0, Qt::AlignLeft);
+        connect(m_detach, &QPushButton::clicked, this, [this] {
+            if (const Connector *c = m_document->model()->find<Connector>(m_id))
+                if (auto command = detachPremadeCopy(m_document->model(), c->premade))
+                    m_document->undoStack()->push(command.release());
+        });
         m_premade->setToolTip(tr("This copy of a pre-made part: what you tick here comes with it and is not "
                                  "counted again in the bill of materials. Contacts follow the leads' crimped ends."));
         form->addRow(tr("Pre-made:"), m_premade);
@@ -890,6 +915,13 @@ void ConnectorPanel::refresh()
     m_premadeRow->setRowVisible(m_premade, c->premade.isSet());
     m_premadePart->setText(tr("Part %1 comes with:").arg(c->premade.partNumber));
     m_includes->setIncludes(c->premade.includes);
+    // #16 D12-3: what the part fixes is read-only until detached.
+    const bool fixed = c->premade.isSet();
+    for (QLineEdit *edit : {m_partNumber, m_manufacturer, m_description})
+        edit->setReadOnly(fixed);
+    for (QWidget *w : std::initializer_list<QWidget *>{m_gender, m_pinCount, m_pattern})
+        w->setEnabled(!fixed);
+    // (The pin table's Terminal / Seal cells follow the tag through PinTableModel::flags.)
     m_label->setText(c->label);
     m_partNumber->setText(c->partNumber);
     m_manufacturer->setText(c->manufacturer);

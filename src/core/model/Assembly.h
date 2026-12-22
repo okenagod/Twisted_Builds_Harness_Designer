@@ -43,4 +43,10 @@ QString premadeProblem(const Harness &assembly, const QString &partNumber);
 void makePremade(Harness &assembly, PremadeKind kind, const QString &partNumber,
                  const QHash<QString, QString> &crimpedFreeEnds, const PremadeIncludes &includes);
 
+// #16 D12-3 (a): Detach from pre-made part. Every connector and wire of the placed copy
+// `partNumber` / `instance` becomes an ordinary part again: its tag, crimped ends and Trim to
+// are cleared (so the BOM counts its housing, contacts and wire again); lengths, routes,
+// labels and the rest stay. Other copies are not touched. Returns how many items changed.
+int detachPremade(Harness &harness, const QString &partNumber, const QString &instance);
+
 } // namespace tbh

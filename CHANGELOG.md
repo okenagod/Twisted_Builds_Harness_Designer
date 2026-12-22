@@ -131,7 +131,9 @@
   the same check boxes, to change what that copy comes with. Its wires leave the cut list for
   a *Supplied (pre-made)* table: a lead with a bare end is trimmed to the length its route
   needs, or to a *Trim to* you type in the wire's Properties (to stagger splices or cut down a
-  long lead). Its pinout heading names the part.
+  long lead). Its pinout heading names the part. What a copy's part fixes (housing, contacts,
+  its leads' wire and supplied length) is read-only in Properties until you *Detach from
+  pre-made part*.
 
 ### Works offline
 - The program needs no internet connection for anything: copy it from a USB stick onto a shop

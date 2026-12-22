@@ -304,6 +304,51 @@ private slots:
         QCOMPARE(f.schematic.placements.size(), size_t(3));
     }
 
+    // #16 D12-3 (a): Detach from pre-made part clears the tags of that copy only (connector and
+    // wires), its crimped ends and Trim to; lengths and everything else stay.
+    void detachPremadeCopy()
+    {
+        Harness h;
+        for (const QString &id : {u"c1"_s, u"c2"_s}) {
+            Connector c;
+            c.id = id;
+            c.label = id.toUpper();
+            c.premade = PremadeTag{u"PT-1"_s, id == u"c1"_s ? u"i1"_s : u"i2"_s,
+                                   PremadeIncludes{true, true, true, true, true}};
+            h.connectors.push_back(c);
+        }
+        for (const QString &id : {u"w1"_s, u"w2"_s, u"w3"_s}) {
+            Wire w;
+            w.id = id;
+            w.premade = PremadeTag{u"PT-1"_s, id == u"w3"_s ? u"i2"_s : u"i1"_s};
+            w.crimpA = u""_s;
+            w.lengthOverrideMm = 300.0;
+            w.trimToMm = 250.0;
+            w.name = id;
+            h.wires.push_back(w);
+        }
+        Wire plain;
+        plain.id = u"w4"_s;
+        h.wires.push_back(plain);
+        const Harness before = h;
+        QCOMPARE(detachPremade(h, u"PT-1"_s, u"i1"_s), 3); // c1, w1, w2
+        QVERIFY(!h.connectors[0].premade.isSet());
+        QCOMPARE(h.connectors[0].premade, PremadeTag{});
+        QCOMPARE(h.connectors[1], before.connectors[1]); // the other copy
+        for (size_t i : {size_t(0), size_t(1)}) {
+            const Wire &w = h.wires[i];
+            QVERIFY(!w.premade.isSet());
+            QCOMPARE(w.crimpA, std::nullopt);
+            QCOMPARE(w.trimToMm, std::nullopt);
+            QCOMPARE(w.lengthOverrideMm, std::optional<double>(300.0)); // still that long
+            QCOMPARE(w.name, before.wires[i].name);
+        }
+        QCOMPARE(h.wires[2], before.wires[2]);
+        QCOMPARE(h.wires[3], before.wires[3]);
+        QCOMPARE(detachPremade(h, u"PT-1"_s, u"i1"_s), 0); // nothing left to detach
+        QCOMPARE(detachPremade(h, u"PT-9"_s, u"i2"_s), 0); // instance ids belong to a part number
+    }
+
     // #16 pre-made parts (Phase 12 step 2, core). Hand-worked on sample(): J1 (2 pins), J2
     // (1 pin), S1, F1; w1 J1:1-J2:1, w2 J1:2-S1, w3 S1-F1.
     void premadeParts()

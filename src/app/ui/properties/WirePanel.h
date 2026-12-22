@@ -72,6 +72,10 @@ private:
     QLineEdit *m_trimTo = nullptr;
     QLabel *m_trimUnits = nullptr;
     QFormLayout *m_form = nullptr;
+    // #16 D12-3: "Supplied by <part number>" and Detach (pre-made leads only).
+    QWidget *m_suppliedRow = nullptr;
+    QLabel *m_suppliedBy = nullptr;
+    QPushButton *m_detach = nullptr;
     QCheckBox *m_factory;
     EndEditor m_endA;
     EndEditor m_endB;

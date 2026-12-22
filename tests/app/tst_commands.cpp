@@ -19,6 +19,8 @@
 #include "ui/properties/WirePanel.h"
 
 #include <QCheckBox>
+#include <QComboBox>
+#include <QSpinBox>
 #include <QLabel>
 #include <QApplication>
 #include <QMessageBox>
@@ -182,6 +184,112 @@ private slots:
             panel.setWires({id});
             QVERIFY2(!trim->isVisibleTo(&panel), qPrintable(id));
         }
+    }
+
+    // #16 D12-3 (a): what a placed pre-made part fixes is read-only in Properties (housing
+    // part number, maker, description, gender, pin count and labels, the contacts and seals in
+    // the pin table; a lead's color, stripe, gauge, type and supplied length); labels, circuit
+    // text and wiring stay editable. "Detach from pre-made part" clears the copy's tags in one
+    // undo step, after which everything is editable again.
+    void premadeReadOnlyAndDetach()
+    {
+        Document doc;
+        Harness h = testing::bomSample();
+        Connector &sensor = h.connectors[1];
+        sensor.premade = PremadeTag{u"PT-1"_s, u"i1"_s};
+        Connector second = h.connectors[2];
+        second.premade = PremadeTag{u"PT-1"_s, u"i2"_s}; // LAMP: another copy
+        h.connectors[2] = second;
+        for (Wire &w : h.wires)
+            if (w.id == u"w1"_s || w.id == u"w4"_s) {
+                w.premade = PremadeTag{u"PT-1"_s, u"i1"_s};
+                w.crimpB = u""_s;
+                w.lengthOverrideMm = 1200.0;
+            }
+        doc.model()->reset(h);
+        const QString sensorId = sensor.id;
+
+        ConnectorPanel panel(&doc);
+        panel.show();
+        panel.setConnector(sensorId);
+        auto edit = [&](QWidget &parent, const QString &name) -> QLineEdit * {
+            for (QLineEdit *e : parent.findChildren<QLineEdit *>())
+                if (e->accessibleName() == name)
+                    return e;
+            return nullptr;
+        };
+        auto button = [&](QWidget &parent) -> QPushButton * {
+            for (QPushButton *b : parent.findChildren<QPushButton *>())
+                if (b->text().remove(u'&').startsWith(u"Detach from pre-made part"_s))
+                    return b;
+            return nullptr;
+        };
+        QLineEdit *partNumber = edit(panel, u"Connector part number"_s);
+        QLineEdit *label = edit(panel, u"Connector label"_s);
+        QVERIFY(partNumber && label);
+        QVERIFY(partNumber->isReadOnly());
+        QVERIFY(!label->isReadOnly());
+        QSpinBox *pinCount = nullptr;
+        for (QSpinBox *box : panel.findChildren<QSpinBox *>())
+            if (box->accessibleName() == u"Pin count"_s)
+                pinCount = box;
+        QVERIFY(pinCount && !pinCount->isEnabled());
+        auto *table = panel.findChild<QTableView *>();
+        QAbstractItemModel *pins = table->model();
+        QVERIFY(!(pins->flags(pins->index(0, PinTableModel::Terminal)) & Qt::ItemIsEditable));
+        QVERIFY(!(pins->flags(pins->index(0, PinTableModel::Seal)) & Qt::ItemIsEditable));
+        QVERIFY(pins->flags(pins->index(0, PinTableModel::Circuit)) & Qt::ItemIsEditable);
+        // A paste into a fixed cell changes nothing.
+        auto *pinModel = qobject_cast<PinTableModel *>(pins);
+        QVERIFY(pinModel);
+        QVERIFY(!pinModel->setCellTexts({{pins->index(0, PinTableModel::Terminal), u"T-9"_s}}));
+        QCOMPARE(doc.model()->find<Connector>(sensorId)->pins[0].terminalPartNumber, u"T-2"_s);
+
+        QPushButton *detach = button(panel);
+        QVERIFY(detach && detach->isVisibleTo(&panel));
+        const int undoBase = doc.undoStack()->count();
+        detach->click();
+        QCOMPARE(doc.undoStack()->count(), undoBase + 1);
+        const Harness &now = doc.model()->harness();
+        QVERIFY(!doc.model()->find<Connector>(sensorId)->premade.isSet());
+        QVERIFY(doc.model()->find<Connector>(second.id)->premade.isSet()); // other copy kept
+        for (const Wire &w : now.wires)
+            if (w.id == u"w1"_s || w.id == u"w4"_s) {
+                QVERIFY(!w.premade.isSet());
+                QCOMPARE(w.crimpB, std::nullopt);
+            }
+        QVERIFY(!partNumber->isReadOnly());
+        QVERIFY(pinCount->isEnabled());
+        QVERIFY(pins->flags(pins->index(0, PinTableModel::Terminal)) & Qt::ItemIsEditable);
+        QVERIFY(!detach->isVisibleTo(&panel));
+        doc.undoStack()->undo();
+        QVERIFY(doc.model()->find<Connector>(sensorId)->premade.isSet());
+        QVERIFY(partNumber->isReadOnly());
+
+        // A lead: color, gauge, type and supplied length read-only, named as supplied; its
+        // own Detach does the same for the whole copy.
+        WirePanel wires(&doc);
+        wires.show();
+        wires.setWires({u"w1"_s});
+        QLineEdit *length = edit(wires, u"Length override"_s);
+        QVERIFY(length && length->isReadOnly());
+        QVERIFY(!edit(wires, u"Trim to"_s)->isReadOnly()); // trimming stays the builder's
+        bool named = false;
+        for (QLabel *l : wires.findChildren<QLabel *>())
+            named = named || (l->isVisibleTo(&wires) && l->text().contains(u"Supplied by PT-1"_s));
+        QVERIFY(named);
+        for (QComboBox *combo : wires.findChildren<QComboBox *>())
+            if (combo->accessibleName() == u"Wire type"_s || combo->accessibleName() == u"Wire color"_s)
+                QVERIFY2(!combo->isEnabled(), qPrintable(combo->accessibleName()));
+        QPushButton *detachLead = button(wires);
+        QVERIFY(detachLead && detachLead->isVisibleTo(&wires));
+        detachLead->click();
+        QVERIFY(!doc.model()->find<Wire>(u"w4"_s)->premade.isSet()); // the whole copy
+        QVERIFY(!doc.model()->find<Connector>(sensorId)->premade.isSet());
+        QVERIFY(!length->isReadOnly());
+        wires.setWires({u"w2"_s}); // an ordinary wire
+        QVERIFY(!length->isReadOnly());
+        QVERIFY(!button(wires)->isVisibleTo(&wires));
     }
 
     // Spreadsheet-style editing of several pin cells at once, each one undo step.

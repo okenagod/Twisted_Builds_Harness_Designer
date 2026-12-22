@@ -78,6 +78,11 @@ std::unique_ptr<QUndoCommand> updateConnector(HarnessModel *model, const Connect
 std::unique_ptr<QUndoCommand> updateWires(HarnessModel *model, const std::vector<Wire> &wires,
                                           const QString &text);
 
+// #16 D12-3: Detach from pre-made part, for the placed copy `tag` (part number + instance):
+// its connectors and wires become ordinary parts (tbh::detachPremade), one undo step. Null if
+// nothing is tagged so.
+std::unique_ptr<QUndoCommand> detachPremadeCopy(HarnessModel *model, const PremadeTag &tag);
+
 // Removes layout nodes, segments, notes and accessories. Segments on removed nodes go too,
 // and accessories on removed segments; wires whose manual route used a removed segment fall
 // back to automatic routing.

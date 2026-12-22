@@ -437,6 +437,21 @@ std::unique_ptr<QUndoCommand> updateWires(HarnessModel *model, const std::vector
     return macro;
 }
 
+std::unique_ptr<QUndoCommand> detachPremadeCopy(HarnessModel *model, const PremadeTag &tag)
+{
+    Harness detached = model->harness();
+    if (!tag.isSet() || detachPremade(detached, tag.partNumber, tag.instance) == 0)
+        return nullptr;
+    auto macro = std::make_unique<QUndoCommand>(QCoreApplication::translate("tbh::app", "Detach from pre-made part"));
+    for (const Connector &c : detached.connectors)
+        if (*model->find<Connector>(c.id) != c)
+            new UpdateEntityCommand<Connector>(model, c, {}, macro.get());
+    for (const Wire &w : detached.wires)
+        if (*model->find<Wire>(w.id) != w)
+            new UpdateEntityCommand<Wire>(model, w, {}, macro.get());
+    return macro;
+}
+
 namespace {
 
 // Removes the accessories in `ids` and those on `segmentIds`, from the back so recorded

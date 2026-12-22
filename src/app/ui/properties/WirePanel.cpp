@@ -4,6 +4,7 @@
 #include "Document.h"
 #include "commands/EditOps.h"
 #include "commands/EntityCommands.h"
+#include "commands/UndoBatch.h"
 #include "model/Queries.h"
 #include "calc/Bundle.h"
 #include "ui/Format.h"
@@ -59,6 +60,7 @@ WirePanel::WirePanel(Document *document, QWidget *parent)
     m_base->setAccessibleName(tr("Wire color"));
     m_stripe->setAccessibleName(tr("Stripe color"));
     m_gauge->setAccessibleName(tr("Gauge"));
+    m_wireType->setAccessibleName(tr("Wire type"));
     m_lengthOverride->setAccessibleName(tr("Length override"));
     m_length->setAccessibleName(tr("Cut length"));
     m_lengthDetail->setAccessibleName(tr("How the cut length was calculated"));
@@ -113,6 +115,29 @@ WirePanel::WirePanel(Document *document, QWidget *parent)
     trimLabel->setBuddy(m_trimTo);
     form->addRow(trimLabel, m_trimRow);
     m_form = form;
+    // #16 D12-3: a lead of a placed pre-made part: which, and Detach.
+    m_suppliedRow = new QWidget(this);
+    {
+        auto *suppliedLayout = new QHBoxLayout(m_suppliedRow);
+        suppliedLayout->setContentsMargins(0, 0, 0, 0);
+        m_suppliedBy = new QLabel(m_suppliedRow);
+        m_suppliedBy->setWordWrap(true);
+        m_detach = new QPushButton(tr("&Detach from pre-made part"), m_suppliedRow);
+        m_detach->setToolTip(tr("Make the whole copy (its housing, contacts and leads) ordinary parts again, to "
+                                "change them; the bill of materials then counts them one by one"));
+        suppliedLayout->addWidget(m_suppliedBy, 1);
+        suppliedLayout->addWidget(m_detach);
+    }
+    form->addRow(m_suppliedRow);
+    connect(m_detach, &QPushButton::clicked, this, [this] {
+        std::vector<PremadeTag> tags;
+        for (const Wire &w : selectedWires())
+            if (w.premade.isSet() && std::find(tags.begin(), tags.end(), w.premade) == tags.end())
+                tags.push_back(w.premade);
+        UndoBatch batch(m_document->undoStack(), tr("Detach from pre-made part"));
+        for (const PremadeTag &tag : tags)
+            batch.push(detachPremadeCopy(m_document->model(), tag));
+    });
     m_factory->setToolTip(tr("Part of the existing (factory) harness: drawn dashed, and left out of "
                              "the BOM, cut list and pinouts. Right-click a wire to cut it for an add-on."));
     form->addRow(m_factory);
@@ -324,6 +349,18 @@ void WirePanel::refresh()
 
     const Units units = h.info.units;
     m_overrideUnits->setText(unitsSymbol(units));
+    // #16 D12-3: a lead of a pre-made part: its wire and supplied length are read-only.
+    QStringList suppliers;
+    for (const Wire &w : wires)
+        if (w.premade.isSet() && !suppliers.contains(w.premade.partNumber))
+            suppliers << w.premade.partNumber;
+    const bool supplied = !suppliers.isEmpty();
+    m_form->setRowVisible(m_suppliedRow, supplied);
+    m_suppliedBy->setText(tr("Supplied by %1").arg(suppliers.join(tr(", "))));
+    for (QWidget *w : std::initializer_list<QWidget *>{m_base, m_stripe, m_baseCustom, m_stripeCustom, m_gauge, m_wireType})
+        w->setEnabled(!supplied);
+    m_lengthOverride->setReadOnly(supplied);
+    m_lengthOverride->setToolTip(supplied ? tr("The supplied length of the pre-made lead") : QString());
     // Trim to: only supplied wires with a bare end are trimmed.
     const bool trimmable = std::all_of(wires.begin(), wires.end(), [](const Wire &w) {
         return w.premade.isSet() && (!w.crimpA || !w.crimpB);
