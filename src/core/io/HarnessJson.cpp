@@ -308,7 +308,7 @@ PremadeTag readPremadeTag(ObjectReader &r)
 
 void writePremadeTag(QJsonObject &o, const PremadeTag &tag)
 {
-    if (tag.isSet()) {
+    if (!tag.partNumber.isEmpty()) { // a file tag always has its part number
         QJsonObject t{{u"partNumber"_s, tag.partNumber}, {u"instance"_s, tag.instance}};
         if (tag.accessoriesIncluded)
             t[u"accessories"] = true;

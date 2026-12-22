@@ -107,6 +107,8 @@ std::vector<PinoutTable> pinoutTables(const Harness &harness)
         PinoutTable table{c.label, c.partNumber, c.description, {}, c.backshellPartNumber,
                           c.strainReliefPartNumber, c.bootPartNumber.trimmed()};
         table.notes = c.notes.trimmed();
+        table.premade = c.premade.isSet();
+        table.premadePartNumber = c.premade.partNumber;
         if (c.factory) { // already fitted
             table.backshellPartNumber.clear();
             table.strainReliefPartNumber.clear();

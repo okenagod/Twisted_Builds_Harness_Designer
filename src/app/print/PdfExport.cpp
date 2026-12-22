@@ -598,6 +598,9 @@ std::vector<TableBlock> pinoutBlocks(const Harness &harness)
             heading << Tr::tr("strain relief %1").arg(table.strainReliefPartNumber);
         if (!table.bootPartNumber.isEmpty())
             heading << Tr::tr("boot %1").arg(table.bootPartNumber);
+        if (table.premade) // #16: the housing came with a pigtail
+            heading << (table.premadePartNumber.isEmpty() ? Tr::tr("Pre-made")
+                                                          : Tr::tr("Pre-made: %1").arg(table.premadePartNumber));
         block.heading = heading.join(QStringLiteral(" — "));
         block.columns = columns;
         // Phase 11 (#12): pin notes in a Notes column, in the tables that have any; the
@@ -1085,6 +1088,23 @@ Harness shareSafeHarness(Harness h, const PdfExportOptions &options)
             f.terminalPartNumber.clear();
         for (LayoutAccessory &a : h.accessories)
             a.partNumber.clear();
+        // #16: still pre-made (instance kept, so the BOM still counts each one and the wires
+        // stay supplied), but not which part, nor the crimped contacts.
+        auto hideTag = [](PremadeTag &tag) {
+            if (!tag.isSet())
+                return;
+            if (tag.instance.isEmpty())
+                tag.instance = tag.partNumber;
+            tag.partNumber.clear();
+        };
+        for (Connector &c : h.connectors)
+            hideTag(c.premade);
+        for (Wire &w : h.wires) {
+            hideTag(w.premade);
+            for (std::optional<QString> *crimp : {&w.crimpA, &w.crimpB})
+                if (*crimp)
+                    *crimp = QString();
+        }
     }
     if (options.hideManufacturers) {
         for (Connector &c : h.connectors)

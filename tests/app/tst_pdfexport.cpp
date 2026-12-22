@@ -36,7 +36,6 @@
 #include <QLabel>
 #include <QAction>
 #include <QTest>
-#include <QTextStream>
 
 #include <algorithm>
 #include <ranges>
@@ -1890,37 +1889,6 @@ private slots:
             QCOMPARE(view->sheetActions().front()->text(), u"Export This Sheet (PDF)..."_s);
         }
         QCOMPARE(views, 2); // the schematic and the layout
-    }
-
-    // THROWAWAY: dump printed text for before/after comparison.
-    void dumpPrintedText()
-    {
-        const QString out = qEnvironmentVariable("TBH_PRINT_DUMP");
-        if (out.isEmpty())
-            QSKIP("no dump");
-        QFile file(out);
-        QVERIFY(file.open(QIODevice::WriteOnly));
-        QTextStream ts(&file);
-        std::vector<std::pair<QString, Harness>> cases;
-        Harness withNotes = bomSample();
-        withNotes.info.description = u"Line one.\nLine two."_s;
-        cases.push_back({u"sample"_s, bomSample()});
-        cases.push_back({u"sample+desc"_s, withNotes});
-        const auto s10 = io::readTbhFile(qEnvironmentVariable("TBH_S10"), nullptr);
-        QVERIFY(s10);
-        cases.push_back({u"S10"_s, *s10});
-        for (auto &[name, h] : cases) {
-            HarnessModel model;
-            model.reset(h);
-            for (PrintContent content : {PrintContent::BuildPackage, PrintContent::CutList}) {
-                RecordingPrinter printer;
-                const int n = paintSheets(model, printer, content, PdfExportOptions{}, nullptr);
-                ts << "== " << name << " content " << int(content) << " sheets " << n << "\n";
-                for (size_t p = 0; p < printer.pages().size(); ++p)
-                    for (const PrintedText &t : printer.pages()[p])
-                        ts << p << " " << qRound(t.position.x()) << "," << qRound(t.position.y()) << " " << t.text << "\n";
-            }
-        }
     }
 
     void unwritablePathFails()

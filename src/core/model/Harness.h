@@ -81,14 +81,15 @@ struct Settings {
 // number and placed with Insert Assembly.
 enum class PremadeKind { None, Pigtail, PatchCord };
 
-// Which pre-made part a placed connector or wire came with. Empty part number = none.
+// Which pre-made part a placed connector or wire came with. Empty = none. A share-safe
+// print copy clears the part number and keeps the instance: still pre-made.
 struct PremadeTag {
     QString partNumber;
     QString instance; // one id per part placed, so the BOM counts how many
     // On its connector: the housing's accessories (wedgelock, TPA...) come with it (D12-4).
     bool accessoriesIncluded = false;
 
-    bool isSet() const { return !partNumber.isEmpty(); }
+    bool isSet() const { return !partNumber.isEmpty() || !instance.isEmpty(); }
     bool operator==(const PremadeTag &) const = default;
 };
 

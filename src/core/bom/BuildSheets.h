@@ -45,6 +45,10 @@ struct PinoutTable
     QString strainReliefPartNumber;
     QString bootPartNumber;
     QString notes; // the connector's notes (Properties > Notes), trimmed
+    // #16: the housing came with a pre-made part: its part number ("" on a share-safe copy
+    // with part numbers hidden; then premade is still true).
+    bool premade = false;
+    QString premadePartNumber;
 };
 
 // Connectors (every pin, in pin order; each pin's wires in model order), then splices that
