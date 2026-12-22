@@ -644,7 +644,7 @@ Anchor SchematicScene::endAnchor(const Wire &wire, bool endB) const
     return {};
 }
 
-std::optional<qreal> SchematicScene::freeRunX(const QString &wireId, qreal spacing) const
+std::optional<qreal> SchematicScene::freeRunX(const QString &wireId, qreal spacing, const QSet<QString> &ignore) const
 {
     const WireItem *item = m_wires.value(wireId);
     if (!item || !item->isVisible() || spacing <= 0)
@@ -659,7 +659,7 @@ std::optional<qreal> SchematicScene::freeRunX(const QString &wireId, qreal spaci
     const qreal bottom = std::max((*mine)[1].p1().y(), (*mine)[1].p2().y());
     std::vector<std::array<QLineF, 3>> others;
     for (const WireItem *other : m_wires)
-        if (other != item && other->isVisible())
+        if (other != item && other->isVisible() && !ignore.contains(other->id()))
             if (const auto legs = other->legsWithRunAt(other->runX()))
                 others.push_back(*legs);
     // By value: std::minmax of temporaries would return dangling references.

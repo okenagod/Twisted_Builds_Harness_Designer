@@ -18,6 +18,8 @@
 #include "schematic/WireRouting.h"
 #include "ui/ConnectorEdits.h"
 #include "ui/MainWindow.h"
+#include "ui/properties/ConnectorPanel.h"
+#include "ui/properties/ConnectionPointsBox.h"
 #include "ui/Twist.h"
 #include "ui/theme/Theme.h"
 
@@ -692,6 +694,106 @@ private slots:
         const QString w5 = draw(3, 3);
         QCOMPARE(run(w5), run(w1) + 20);
         QSettings().remove(u"preferences/newWireSpacing"_s);
+    }
+
+    // #14 follow-up (PM): wires made from the pin table's Wired to (and the Connections
+    // table, paste) get lanes too, by the same function as drawn ones, in the same undo step;
+    // on a sheet that is not open, by the wires on that sheet.
+    void tableWiresTakeTheirOwnLane()
+    {
+        QSettings().remove(u"preferences/newWireSpacing"_s);
+        Fixture f;
+        Harness h;
+        h.connectors = {makeConnector(u"A"_s, 4), makeConnector(u"B"_s, 4), makeConnector(u"C"_s, 4),
+                        makeConnector(u"D"_s, 4)};
+        h.schematic.sheets.push_back(SchematicSheet{u"page2"_s, {}, {}});
+        h.schematic.placements[h.connectors[0].id] = SchematicPlacement{QPointF(0, 300), false, 0, {}};
+        h.schematic.placements[h.connectors[1].id] = SchematicPlacement{QPointF(500, 0), false, 0, {}};
+        // C and D on page 2, which is not open.
+        h.schematic.placements[h.connectors[2].id] = SchematicPlacement{QPointF(0, 300), false, 0, u"page2"_s};
+        h.schematic.placements[h.connectors[3].id] = SchematicPlacement{QPointF(500, 0), false, 0, u"page2"_s};
+        f.reset(h);
+        QCOMPARE(f.scene()->currentSheet(), QString(kDefaultSheetId));
+        auto type = [&](int connector, int row, const QString &text) {
+            PinTableModel pins(&f.document);
+            pins.setConnector(h.connectors[size_t(connector)].id);
+            QVERIFY(pins.setData(pins.index(row, PinTableModel::Wired), text, Qt::EditRole));
+        };
+        auto wireTo = [&](const QString &connectorId, int row) {
+            for (const Wire &w : f.model()->harness().wires)
+                if (const auto *b = std::get_if<PinRef>(&w.endB); b && b->connectorId == connectorId
+                    && b->pinId == f.model()->find<Connector>(connectorId)->pins[size_t(row)].id)
+                    return w.id;
+            return QString();
+        };
+        type(0, 0, u"B : 1"_s);
+        type(0, 1, u"B : 2"_s);
+        const QString w1 = wireTo(h.connectors[1].id, 0);
+        const QString w2 = wireTo(h.connectors[1].id, 1);
+        QVERIFY(!w1.isEmpty() && !w2.isEmpty());
+        const qreal run1 = f.scene()->wireItem(w1)->runX();
+        QCOMPARE(f.scene()->wireItem(w2)->runX(), run1 + 10); // not on w1's line
+        QVERIFY(!f.model()->placement(w1));
+        // One undo: the wire and its lane together.
+        f.document.undoStack()->undo();
+        QVERIFY(wireTo(h.connectors[1].id, 1).isEmpty());
+        QVERIFY(!f.model()->placement(w2));
+        f.document.undoStack()->redo();
+        QCOMPARE(f.scene()->wireItem(w2)->runX(), run1 + 10);
+
+        // Page 2, not open: the lanes come from the wires on page 2.
+        type(2, 0, u"D : 1"_s);
+        type(2, 1, u"D : 2"_s);
+        const QString v1 = wireTo(h.connectors[3].id, 0);
+        const QString v2 = wireTo(h.connectors[3].id, 1);
+        QVERIFY(!f.model()->placement(v1));
+        const auto lane = f.model()->harness().schematic.positionOn(v2, u"page2"_s);
+        QVERIFY(lane);
+        f.scene()->setCurrentSheet(u"page2"_s);
+        QCOMPARE(f.scene()->wireItem(v2)->runX(), f.scene()->wireItem(v1)->runX() + 10);
+        QCOMPARE(lane->x(), f.scene()->wireItem(v2)->runX());
+
+        // The Connections table of a splice: two wires from S1 to B get two lanes.
+        Harness withSplice = h;
+        Splice s;
+        s.id = u"s1"_s;
+        s.label = u"S1"_s;
+        s.points = {ConnectionPoint{}, ConnectionPoint{}}; // two spare points
+        withSplice.splices.push_back(s);
+        withSplice.schematic.placements[u"s1"_s] = SchematicPlacement{QPointF(100, 400), false, 0, {}};
+        f.reset(withSplice);
+        f.scene()->setCurrentSheet(QString(kDefaultSheetId));
+        ConnectionPointsModel points(&f.document);
+        points.setItem(SpliceRef{u"s1"_s});
+        QVERIFY(points.setData(points.index(0, ConnectionPointsModel::Wired), u"B : 3"_s, Qt::EditRole));
+        points.setItem(SpliceRef{u"s1"_s});
+        QVERIFY(points.setData(points.index(1, ConnectionPointsModel::Wired), u"B : 4"_s, Qt::EditRole));
+        const QString s1 = wireTo(h.connectors[1].id, 2);
+        const QString s2 = wireTo(h.connectors[1].id, 3);
+        QVERIFY(!s1.isEmpty() && !s2.isEmpty());
+        QVERIFY(std::abs(f.scene()->wireItem(s1)->runX() - f.scene()->wireItem(s2)->runX()) >= 10 - 1e-6);
+
+        // Paste: A, B and their wire copied and pasted beside the originals; the pasted wire,
+        // with no stored route, gets a lane if it lands on another wire's run (here it does
+        // not: the copies are 40 to the right and below), and the paste stays one undo step.
+        Harness pair = h;
+        pair.schematic.placements.erase(h.connectors[2].id);
+        pair.schematic.placements.erase(h.connectors[3].id);
+        pair.connectors.resize(2);
+        f.reset(pair);
+        type(0, 0, u"B : 1"_s);
+        Selection all;
+        all.connectors = {h.connectors[0].id, h.connectors[1].id};
+        all.wires = {f.model()->harness().wires.front().id};
+        f.selection.setSelection(all);
+        f.view.copySelection();
+        const int steps = f.document.undoStack()->index();
+        f.view.paste();
+        QCOMPARE(f.document.undoStack()->index(), steps + 1);
+        QCOMPARE(f.model()->harness().wires.size(), size_t(2));
+        const QString original = f.model()->harness().wires.front().id;
+        const QString pasted = f.model()->harness().wires.back().id;
+        QVERIFY(f.scene()->wireItem(pasted)->runX() != f.scene()->wireItem(original)->runX());
     }
 
     void dragFromLeadCreatesWireAndCopiesCircuit()

@@ -3,6 +3,7 @@
 
 #include "Document.h"
 #include "Preferences.h"
+#include "schematic/WireLanes.h"
 #include "SelectionModel.h"
 #include "calc/Highlight.h"
 #include "calc/WireLength.h"
@@ -538,12 +539,9 @@ void SchematicView::finishWire(const QPointF &scenePos)
     drawnOn.sheetId = m_scene->currentSheet();
     const QString wireSheet = Schematic::wireSheetKey(wire.id);
     stack->push(addWire(m_document->model(), std::move(wire), {{wireSheet, drawnOn}}, tr("Add wire")).release());
-    // #14: not on top of another wire's vertical run; kept with the drawing like a dragged
-    // run, so wires already drawn never move.
-    if (const int steps = preferences::newWireSpacing(); steps > 0)
-        if (const std::optional<qreal> x = m_scene->freeRunX(id, steps * kCanvasGrid))
-            stack->push(new SetPlacementsCommand(m_document->model(), {{id, placementAt(id, QPointF(*x, 0))}},
-                                                 tr("Add wire")));
+    // #14: not on top of another wire's vertical run.
+    if (auto lanes = newWireLanes(m_document->model(), {id}, tr("Add wire")))
+        stack->push(lanes.release());
     stack->endMacro();
     Selection selection;
     selection.wires.insert(id);
@@ -1327,9 +1325,21 @@ void SchematicView::pasteFragmentBytes(const QByteArray &bytes, QPointF offset)
         return;
     }
     QSet<QString> newIds;
-    m_document->undoStack()->push(
-        pasteFragment(m_document->model(), std::move(*fragment), offset, &newIds, m_scene->currentSheet())
-            .release());
+    QSet<QString> wiresBefore;
+    for (const Wire &w : m_document->model()->harness().wires)
+        wiresBefore.insert(w.id);
+    QUndoStack *stack = m_document->undoStack();
+    stack->beginMacro(tr("Paste"));
+    stack->push(pasteFragment(m_document->model(), std::move(*fragment), offset, &newIds, m_scene->currentSheet())
+                    .release());
+    // #14: pasted wires without a stored route get lanes like drawn ones.
+    QStringList pastedWires;
+    for (const Wire &w : m_document->model()->harness().wires)
+        if (!wiresBefore.contains(w.id))
+            pastedWires << w.id;
+    if (auto lanes = newWireLanes(m_document->model(), pastedWires, tr("Paste")))
+        stack->push(lanes.release());
+    stack->endMacro();
     Selection selection;
     for (const QString &id : newIds) {
         if (m_document->model()->find<Connector>(id))

@@ -61,7 +61,8 @@ public:
     // (halfway) lies within `spacing` of another wire's run beside it: an x in steps of
     // `spacing`, between its ends and clear of the other runs, crossing the fewest wires,
     // then the nearest. None when the usual run is clear (or there is no run to place).
-    std::optional<qreal> freeRunX(const QString &wireId, qreal spacing) const;
+    // Wires in `ignore` (laid out after it, see newWireLanes()) are not looked at.
+    std::optional<qreal> freeRunX(const QString &wireId, qreal spacing, const QSet<QString> &ignore = {}) const;
     FreeEndItem *freeEndItem(const QString &id) const { return m_freeEnds.value(id); }
     NoteItem *noteItem(const QString &id) const { return m_notes.value(id); }
     CableItem *cableItem(const QString &id) const { return m_cables.value(id); }

@@ -5,6 +5,7 @@
 #include "commands/EditOps.h"
 #include "commands/EntityCommands.h"
 #include "commands/UndoBatch.h"
+#include "schematic/WireLanes.h"
 #include "ui/ConnectorEdits.h"
 
 #include <QCompleter>
@@ -261,7 +262,9 @@ bool ConnectionPointsModel::setWired(int row, const QString &text)
     drawnOn.sheetId = harness.schematic.sheetOf(wireEndItemId(m_item));
     points[size_t(row)] = ConnectionPoint{wire.id, {}};
     const QString sheetKey = Schematic::wireSheetKey(wire.id);
+    const QString wireId = wire.id;
     batch.push(addWire(model, std::move(wire), {{sheetKey, drawnOn}}, tr("Add wire")));
+    batch.push(newWireLanes(model, {wireId}, tr("Add wire"))); // #14
     storePoints(points, batch);
     return batch.pushedAny();
 }

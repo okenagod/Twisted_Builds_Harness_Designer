@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/ConnectorEdits.h"
 
+#include "schematic/WireLanes.h"
+
 #include "Document.h"
 #include "commands/EditOps.h"
 #include "commands/UndoBatch.h"
@@ -119,6 +121,7 @@ bool checkPinConnections(QWidget *parent, Document *document, const PinConnectio
 void applyPinConnections(Document *document, const PinConnections &connections, UndoBatch &batch)
 {
     HarnessModel *model = document->model();
+    QStringList added; // for their lanes (#14), laid out together at the end
     for (const auto &[pin, text] : connections) {
         // Planned again on the current state: an earlier pin may have wired this one already.
         const PinConnectionPlan plan = planPinConnections(model->harness(), pin, text);
@@ -142,9 +145,11 @@ void applyPinConnections(Document *document, const PinConnections &connections, 
             SchematicPlacement drawnOn;
             drawnOn.sheetId = home ? home->sheetId : QString();
             const QString sheetKey = Schematic::wireSheetKey(wire.id);
+            added << wire.id;
             batch.push(addWire(model, std::move(wire), {{sheetKey, drawnOn}}, Tr::tr("Add wire")));
         }
     }
+    batch.push(newWireLanes(model, added, Tr::tr("Add wire")));
 }
 
 } // namespace tbh::app
