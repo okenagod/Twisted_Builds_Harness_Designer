@@ -68,6 +68,7 @@ struct AssemblyFile
     QString path;
     QString libraryFolder; // "" = personal
     AssemblyContents contents;
+    QString premadePartNumber; // #16: saved as a pre-made part bought as this; "" = an assembly
 };
 // The assemblies of every library, in merge order (the writable library, personal, then the
 // folders); one per name (case-insensitive), the first. Files that cannot be read are left

@@ -106,6 +106,7 @@ private:
     // under Preferences > Save my edits to; inserts one from any library or a .tbh file.
     void saveSelectionAsAssembly();
     void insertAssembly();
+    void saveSelectionAsPremade(); // #16
     void showHelp(HelpDialog::Page page);
     // Offers unsaved work from sessions that ended unexpectedly. `quietIfNone` skips the
     // "nothing to recover" message (used at startup).

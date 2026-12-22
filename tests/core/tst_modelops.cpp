@@ -304,6 +304,80 @@ private slots:
         QCOMPARE(f.schematic.placements.size(), size_t(3));
     }
 
+    // #16 pre-made parts (Phase 12 step 2, core). Hand-worked on sample(): J1 (2 pins), J2
+    // (1 pin), S1, F1; w1 J1:1-J2:1, w2 J1:2-S1, w3 S1-F1.
+    void premadeParts()
+    {
+        // A pigtail: J1 with w1 and w2 (their J1 ends crimped, the pins' terminals); J2 and S1
+        // stand for where the leads end.
+        Harness pigtail = extractFragment(sample(), {u"j1"_s, u"j2"_s}, {u"s1"_s}, {u"f1"_s});
+        QCOMPARE(guessPremadeKind(pigtail), PremadeKind::Pigtail);
+        // Why it cannot be saved: no part number, then wires without a supplied length.
+        QVERIFY(!premadeProblem(pigtail, QString()).isEmpty());
+        QVERIFY(premadeProblem(pigtail, u"PT-1"_s).contains(u"length"_s));
+        for (Wire &w : pigtail.wires)
+            w.lengthOverrideMm = 300.0;
+        QCOMPARE(premadeProblem(pigtail, u"PT-1"_s), QString());
+        makePremade(pigtail, PremadeKind::Pigtail, u"PT-1"_s, {{u"f1"_s, u"0460-202-16141"_s}});
+        QCOMPARE(pigtail.info.premade, PremadeKind::Pigtail);
+        QCOMPARE(pigtail.info.partNumber, u"PT-1"_s);
+        auto wire = [](const Harness &h, const QString &id) {
+            return *std::find_if(h.wires.begin(), h.wires.end(), [&](const Wire &w) { return w.id == id; });
+        };
+        // w1 J1:1-J2:1: both ends on pins: crimped, the pins' terminals ("").
+        QCOMPARE(wire(pigtail, u"w1"_s).crimpA, std::optional<QString>(u""_s));
+        QCOMPARE(wire(pigtail, u"w1"_s).crimpB, std::optional<QString>(u""_s));
+        // w2 J1:2-S1: the splice end is bare. w3 S1-F1: F1 listed with its contact.
+        QCOMPARE(wire(pigtail, u"w2"_s).crimpA, std::optional<QString>(u""_s));
+        QCOMPARE(wire(pigtail, u"w2"_s).crimpB, std::nullopt);
+        QCOMPARE(wire(pigtail, u"w3"_s).crimpA, std::nullopt);
+        QCOMPARE(wire(pigtail, u"w3"_s).crimpB, std::optional<QString>(u"0460-202-16141"_s));
+        // Saved parts carry no tags; placing one tags all its connectors and wires with the
+        // part number and one new instance id per insert.
+        QVERIFY(!pigtail.connectors[0].premade.isSet());
+        Harness first = pigtail, second = pigtail;
+        prepareAssembly(first, Harness{});
+        prepareAssembly(second, first);
+        const QString instance = first.connectors[0].premade.instance;
+        QVERIFY(!instance.isEmpty());
+        for (const Connector &c : first.connectors)
+            QCOMPARE(c.premade, (PremadeTag{u"PT-1"_s, instance}));
+        for (const Wire &w : first.wires)
+            QCOMPARE(w.premade, (PremadeTag{u"PT-1"_s, instance}));
+        QVERIFY(second.wires[0].premade.instance != instance);
+        // An ordinary assembly gets no tags.
+        Harness plain = extractFragment(sample(), {u"j1"_s, u"j2"_s}, {});
+        prepareAssembly(plain, Harness{});
+        QVERIFY(!plain.connectors[0].premade.isSet() && !plain.wires[0].premade.isSet());
+        // Copying a placed part (assignNewIds, used by paste) makes another one: a new instance
+        // id, the same for all its items; untagged items stay untagged.
+        Harness copy = first;
+        copy.wires.push_back(plain.wires[0]);
+        assignNewIds(copy);
+        const QString copied = copy.connectors[0].premade.instance;
+        QVERIFY(!copied.isEmpty() && copied != instance);
+        QCOMPARE(copy.wires[0].premade.instance, copied);
+        QVERIFY(!copy.wires.back().premade.isSet());
+
+        // A patch cord: one wire between two flying leads; no connector.
+        Harness cord;
+        cord.freeEnds = {FreeEnd{u"a"_s, FreeEndKind::FlyingLead, u"A"_s, {}, {}},
+                         FreeEnd{u"b"_s, FreeEndKind::FlyingLead, u"B"_s, {}, {}}};
+        Wire w;
+        w.id = u"w"_s;
+        w.endA = FreeEndRef{u"a"_s};
+        w.endB = FreeEndRef{u"b"_s};
+        w.lengthOverrideMm = 500.0;
+        cord.wires = {w};
+        QCOMPARE(guessPremadeKind(cord), PremadeKind::PatchCord);
+        QCOMPARE(premadeProblem(cord, u"PC-1"_s), QString());
+        makePremade(cord, PremadeKind::PatchCord, u"PC-1"_s, {{u"a"_s, u"0462-201-16141"_s}});
+        QCOMPARE(cord.wires[0].crimpA, std::optional<QString>(u"0462-201-16141"_s));
+        QCOMPARE(cord.wires[0].crimpB, std::nullopt);
+        // Nothing to buy: no wires.
+        QVERIFY(!premadeProblem(Harness{}, u"X"_s).isEmpty());
+    }
+
     // #13: an assembly is readied for inserting: fresh ids everywhere (wires follow), and a
     // connector or splice label already in the target (or earlier in the assembly) gets the
     // next free "-n"; free end labels stay. Contents count connectors, pins, splices, wires.

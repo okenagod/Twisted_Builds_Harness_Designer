@@ -5,6 +5,7 @@
 
 #include <QDialog>
 
+class QComboBox;
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
@@ -14,19 +15,28 @@ namespace tbh::app {
 
 // #13: Save Selection as Assembly: a name (required) and a description, saved into the
 // library named `libraryName` (the one under Preferences > Save my edits to).
+// #16: with `premade` (the selection), Save Selection as Pre-made Part: also the part number
+// (required), the kind (guessed) and which of its wired free ends come crimped, and with
+// which contact.
 class SaveAssemblyDialog : public QDialog
 {
     Q_OBJECT
 
 public:
-    SaveAssemblyDialog(const QString &libraryName, QWidget *parent = nullptr);
+    SaveAssemblyDialog(const QString &libraryName, QWidget *parent = nullptr, const Harness *premade = nullptr);
 
     QString name() const;
     QString description() const;
+    QString partNumber() const;                      // "" unless pre-made
+    PremadeKind kind() const;                        // None unless pre-made
+    QHash<QString, QString> crimpedFreeEnds() const; // free end id -> contact part number
 
 private:
     QLineEdit *m_name;
     QPlainTextEdit *m_description;
+    QLineEdit *m_partNumber = nullptr;
+    QComboBox *m_kind = nullptr;
+    QTableWidget *m_freeEnds = nullptr;
 };
 
 // #13: Insert Assembly: the assemblies of every library, and Insert from File... for any

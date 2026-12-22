@@ -137,6 +137,20 @@ void assignNewIds(Harness &fragment)
         remapEnd(w.endA);
         remapEnd(w.endB);
     }
+    // #16: a copied pre-made part is another one: a new instance id, shared by its items.
+    QHash<QString, QString> instanceMap;
+    auto renewInstance = [&](PremadeTag &tag) {
+        if (!tag.isSet())
+            return;
+        QString &renewed = instanceMap[tag.instance];
+        if (renewed.isEmpty())
+            renewed = newId();
+        tag.instance = renewed;
+    };
+    for (Connector &c : fragment.connectors)
+        renewInstance(c.premade);
+    for (Wire &w : fragment.wires)
+        renewInstance(w.premade);
     // Connection points keep the wires that came along; the others become spare points.
     for (Splice &s : fragment.splices) {
         for (ConnectionPoint &p : s.points)

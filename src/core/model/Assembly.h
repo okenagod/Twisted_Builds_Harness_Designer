@@ -26,6 +26,20 @@ AssemblyContents assemblyContents(const Harness &assembly);
 // and a connector or splice label already used in `target`, or earlier in the assembly,
 // gets the next free number: "ECU" becomes "ECU-2", then "ECU-3" (D13-2). Free end labels
 // (power and ground symbols such as "GND") are kept: several are normal.
+// #16: a pre-made part (info.premade set) is also tagged: every connector and wire gets
+// PremadeTag{info.partNumber, a new instance id}, so each insert is one more part bought.
 void prepareAssembly(Harness &assembly, const Harness &target);
+
+// #16 pre-made parts (pigtails, patch cords), saved like assemblies (D12-1).
+// The kind a selection most likely is: a pigtail if it has a connector, else a patch cord.
+PremadeKind guessPremadeKind(const Harness &assembly);
+// Why `assembly` cannot be saved as a pre-made part bought as `partNumber`, or "" if it can:
+// it needs a part number, at least one wire, and every wire its supplied length.
+QString premadeProblem(const Harness &assembly, const QString &partNumber);
+// Marks `assembly` as a pre-made part of `kind` bought as `partNumber`. Wire ends on a pin of
+// one of its connectors come crimped (the pin's terminal part number); ends on the free ends
+// in `crimpedFreeEnds` (id -> the contact's part number) too; all other ends are bare.
+void makePremade(Harness &assembly, PremadeKind kind, const QString &partNumber,
+                 const QHash<QString, QString> &crimpedFreeEnds);
 
 } // namespace tbh

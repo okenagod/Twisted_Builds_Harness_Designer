@@ -17,6 +17,7 @@
 #include "ui/ExportOptionsDialog.h"
 #include "ui/HelpDialog.h"
 #include "io/TbhFile.h"
+#include "model/Assembly.h"
 #include "ui/AssemblyDialogs.h"
 #include "ui/LibraryDialog.h"
 #include "model/Queries.h"
@@ -763,6 +764,8 @@ void MainWindow::createMenus()
     QAction *saveAssembly = edit->addAction(tr("Save Selection as Asse&mbly..."), this,
                                             &MainWindow::saveSelectionAsAssembly);
     saveAssembly->setStatusTip(tr("Save the selected connectors and the wires between them to insert in other drawings"));
+    QAction *savePremade = edit->addAction(tr("Save Selection as Pre-made &Part..."), this, &MainWindow::saveSelectionAsPremade);
+    savePremade->setStatusTip(tr("Save the selection as a pigtail or patch cord bought ready-made under one part number"));
     connect(view, &SchematicView::saveAsAssemblyRequested, this, &MainWindow::saveSelectionAsAssembly);
     QAction *del = canvasAction(edit, tr("&Delete"), QKeySequence::Delete, [view] { view->deleteSelection(); },
                                 [layout] { layout->deleteSelection(); });
@@ -1162,6 +1165,43 @@ void MainWindow::saveSelectionAsAssembly()
         return;
     }
     statusBar()->showMessage(tr("Saved assembly \"%1\" in %2").arg(dialog.name(), libraryName), 5000);
+}
+
+void MainWindow::saveSelectionAsPremade()
+{
+    // #16 (D12-1, D12-2): saved like an assembly, marked pre-made.
+    const std::optional<Harness> selected = m_schematic->selectionAssembly(QString(), QString());
+    if (!selected) {
+        statusBar()->showMessage(tr("Select the connector, wires and free ends of the pigtail or patch cord on the schematic."),
+                                 5000);
+        return;
+    }
+    const QString folder = m_libraries.writableFolder;
+    const QString libraryName = folder.isEmpty() ? tr("your library") : QDir::toNativeSeparators(folder);
+    SaveAssemblyDialog dialog(libraryName, this, &*selected);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    std::optional<Harness> part = m_schematic->selectionAssembly(dialog.name(), dialog.description());
+    if (!part)
+        return;
+    if (const QString problem = premadeProblem(*part, dialog.partNumber()); !problem.isEmpty()) {
+        QMessageBox::warning(this, tr("Save as Pre-made Part"), problem);
+        return;
+    }
+    makePremade(*part, dialog.kind(), dialog.partNumber(), dialog.crimpedFreeEnds());
+    const QString path = libraryStore::assemblyPath(folder, dialog.name());
+    if (QFileInfo::exists(path)
+        && QMessageBox::question(this, tr("Save as Pre-made Part"),
+                                 tr("%1 already has an assembly called \"%2\". Replace it?").arg(libraryName, dialog.name()))
+               != QMessageBox::Yes)
+        return;
+    QString error;
+    if (!libraryStore::saveAssembly(folder, *part, &error)) {
+        QMessageBox::warning(this, tr("Save as Pre-made Part"), error);
+        return;
+    }
+    statusBar()->showMessage(tr("Saved pre-made part %1 \"%2\" in %3").arg(part->info.partNumber, dialog.name(), libraryName),
+                             5000);
 }
 
 void MainWindow::insertAssembly()

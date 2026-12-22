@@ -374,7 +374,8 @@ std::vector<AssemblyFile> listAssemblies(QStringList *warnings)
                 continue;
             names.insert(name.toCaseFolded());
             assemblies.push_back({name, harness->info.description, file.absoluteFilePath(), library,
-                                  assemblyContents(*harness)});
+                                  assemblyContents(*harness),
+                                  harness->info.premade == PremadeKind::None ? QString() : harness->info.partNumber});
         }
     }
     return assemblies;

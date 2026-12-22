@@ -540,6 +540,143 @@ private slots:
         QDir(libraryStore::assemblyFolder(QString())).removeRecursively();
     }
 
+    // #16 (Phase 12 step 2): Edit > Save Selection as Pre-made Part... saves the selection as
+    // an assembly marked pre-made with its part number and crimped ends; Insert Assembly lists
+    // it with that part number, and each insert tags what it brings with a new instance id.
+    void premadeThroughTheMenus()
+    {
+        QTemporaryDir dir;
+        QDir(libraryStore::assemblyFolder(QString())).removeRecursively();
+        // A DT 2-pin housing with a 300 mm lead on each pin to a flying lead.
+        Harness drawing;
+        Connector dt;
+        dt.id = u"dt"_s;
+        dt.label = u"DT"_s;
+        dt.partNumber = u"DT06-2S"_s;
+        for (int i = 1; i <= 2; ++i) {
+            Pin pin;
+            pin.id = u"p%1"_s.arg(i);
+            pin.label = QString::number(i);
+            pin.terminalPartNumber = u"0462-201-16141"_s;
+            dt.pins.push_back(pin);
+        }
+        drawing.connectors = {dt};
+        for (int i = 1; i <= 2; ++i) {
+            drawing.freeEnds.push_back(FreeEnd{u"f%1"_s.arg(i), FreeEndKind::FlyingLead, u"L%1"_s.arg(i), {}, {}});
+            Wire w;
+            w.id = u"w%1"_s.arg(i);
+            w.endA = PinRef{u"dt"_s, u"p%1"_s.arg(i)};
+            w.endB = FreeEndRef{u"f%1"_s.arg(i)};
+            drawing.wires.push_back(w);
+            drawing.schematic.placements[u"f%1"_s.arg(i)] = SchematicPlacement{QPointF(400, 40.0 * i), false, 0, {}};
+        }
+        drawing.schematic.placements[u"dt"_s] = SchematicPlacement{QPointF(0, 0), false, 0, {}};
+        const QString drawingPath = dir.filePath(u"pigtail.tbh"_s);
+        auto save = [&] { QVERIFY(io::writeTbhFile(drawingPath, drawing, nullptr)); };
+        save();
+
+        Theme theme;
+        MainWindow window(&theme);
+        window.resize(1200, 800);
+        window.show();
+        QVERIFY(window.openFile(drawingPath));
+        auto *document = window.findChild<Document *>();
+        auto *selection = window.findChild<SelectionModel *>();
+        Selection pick;
+        pick.connectors = {u"dt"_s};
+        pick.freeEnds = {u"f1"_s, u"f2"_s};
+        const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR");
+        QString warning;
+        QTimer driver;
+        driver.setInterval(10);
+        connect(&driver, &QTimer::timeout, [&] {
+            QWidget *modal = QApplication::activeModalWidget();
+            if (auto *dialog = qobject_cast<SaveAssemblyDialog *>(modal)) {
+                QVERIFY(dialog->sizeHint().height() < 600);
+                const auto edits = dialog->findChildren<QLineEdit *>();
+                for (QLineEdit *edit : edits) {
+                    if (edit->accessibleName() == u"Name"_s)
+                        edit->setText(u"DT 2-way pigtail"_s);
+                    if (edit->accessibleName() == u"Part number"_s)
+                        edit->setText(u"PT-DT06-2"_s);
+                }
+                if (!out.isEmpty())
+                    dialog->grab().save(out + u"/save-premade.png"_s);
+                dialog->accept();
+            } else if (auto *box = qobject_cast<QMessageBox *>(modal)) {
+                warning = box->text();
+                box->accept();
+            }
+        });
+        driver.start();
+        // The leads have no supplied length yet: a message, nothing saved.
+        selection->setSelection(pick);
+        actionNamed(&window, u"Save Selection as Pre-made &Part..."_s)->trigger();
+        QVERIFY2(warning.contains(u"length"_s), qPrintable(warning));
+        const QString saved = libraryStore::assemblyPath(QString(), u"DT 2-way pigtail"_s);
+        QVERIFY(!QFile::exists(saved));
+        // With lengths: saved as a pigtail, the pin ends crimped, the flying-lead ends bare.
+        for (Wire &w : drawing.wires)
+            w.lengthOverrideMm = 300.0;
+        save();
+        QVERIFY(window.openFile(drawingPath));
+        selection->setSelection(pick);
+        actionNamed(&window, u"Save Selection as Pre-made &Part..."_s)->trigger();
+        driver.stop();
+        QVERIFY(QFile::exists(saved));
+        const auto part = io::readTbhFile(saved, nullptr);
+        QVERIFY(part);
+        QCOMPARE(part->info.premade, PremadeKind::Pigtail);
+        QCOMPARE(part->info.partNumber, u"PT-DT06-2"_s);
+        QCOMPARE(part->wires.size(), size_t(2));
+        for (const Wire &w : part->wires) {
+            QCOMPARE(w.crimpA, std::optional<QString>(u""_s));
+            QCOMPARE(w.crimpB, std::nullopt);
+            QCOMPARE(w.lengthOverrideMm, std::optional<double>(300.0));
+            QVERIFY(!w.premade.isSet()); // tags only on placed copies
+        }
+
+        // Insert it twice from the list: listed with its part number; each insert one undo
+        // step, its connector and wires tagged with the part number and their own instance.
+        auto insert = [&] {
+            QTimer::singleShot(0, [] {
+                auto *dialog = qobject_cast<InsertAssemblyDialog *>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                auto *table = dialog->findChild<QTableWidget *>();
+                QCOMPARE(table->rowCount(), 1);
+                QCOMPARE(table->horizontalHeaderItem(4)->text(), u"Pre-made part"_s);
+                QCOMPARE(table->item(0, 4)->text(), u"PT-DT06-2"_s);
+                dialog->chooseRow(0);
+            });
+            actionNamed(&window, u"&Insert Assembly..."_s)->trigger();
+        };
+        const int undoBefore = document->undoStack()->count();
+        insert();
+        insert();
+        QCOMPARE(document->undoStack()->count(), undoBefore + 2);
+        const Harness &h = document->model()->harness();
+        QCOMPARE(h.connectors.size(), size_t(3));
+        QSet<QString> instances;
+        for (size_t c = 1; c < 3; ++c) {
+            QCOMPARE(h.connectors[c].premade.partNumber, u"PT-DT06-2"_s);
+            instances.insert(h.connectors[c].premade.instance);
+        }
+        QCOMPARE(instances.size(), 2);
+        QVERIFY(!h.connectors[0].premade.isSet()); // the drawing's own housing
+        int tagged = 0;
+        for (const Wire &w : h.wires) {
+            if (!w.premade.isSet())
+                continue;
+            ++tagged;
+            QVERIFY(instances.contains(w.premade.instance));
+            QCOMPARE(w.crimpA, std::optional<QString>(u""_s));
+        }
+        QCOMPARE(tagged, 4);
+        document->undoStack()->undo();
+        QCOMPARE(document->model()->harness().connectors.size(), size_t(2));
+        QDir(libraryStore::assemblyFolder(QString())).removeRecursively();
+    }
+
     // Changing the list in Preferences reads the libraries again without a restart.
     void preferencesChangeRereads()
     {

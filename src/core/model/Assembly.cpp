@@ -3,6 +3,7 @@
 
 #include "model/Fragment.h"
 
+#include <QCoreApplication>
 #include <QSet>
 
 namespace tbh {
@@ -19,6 +20,12 @@ AssemblyContents assemblyContents(const Harness &assembly)
 }
 
 namespace {
+
+// Translation context for this file (picked up by lupdate).
+class Tr
+{
+    Q_DECLARE_TR_FUNCTIONS(tbh::Assembly)
+};
 
 // `label`, or with the next free "-n" if it is taken; the result is marked taken.
 QString freeLabel(const QString &label, QSet<QString> &used)
@@ -37,6 +44,13 @@ QString freeLabel(const QString &label, QSet<QString> &used)
 void prepareAssembly(Harness &assembly, const Harness &target)
 {
     assignNewIds(assembly);
+    if (assembly.info.premade != PremadeKind::None) {
+        const PremadeTag tag{assembly.info.partNumber.trimmed(), newId()};
+        for (Connector &c : assembly.connectors)
+            c.premade = tag;
+        for (Wire &w : assembly.wires)
+            w.premade = tag;
+    }
     QSet<QString> connectorLabels;
     for (const Connector &c : target.connectors)
         connectorLabels.insert(c.label);
@@ -47,6 +61,44 @@ void prepareAssembly(Harness &assembly, const Harness &target)
         spliceLabels.insert(s.label);
     for (Splice &s : assembly.splices)
         s.label = freeLabel(s.label, spliceLabels);
+}
+
+PremadeKind guessPremadeKind(const Harness &assembly)
+{
+    return assembly.connectors.empty() ? PremadeKind::PatchCord : PremadeKind::Pigtail;
+}
+
+QString premadeProblem(const Harness &assembly, const QString &partNumber)
+{
+    if (partNumber.trimmed().isEmpty())
+        return Tr::tr("A pre-made part needs the part number it is bought as.");
+    if (assembly.wires.empty())
+        return Tr::tr("A pre-made part needs at least one wire.");
+    for (const Wire &w : assembly.wires)
+        if (!w.lengthOverrideMm)
+            return Tr::tr("Every wire of a pre-made part needs its supplied length (Properties > Length override).");
+    return {};
+}
+
+void makePremade(Harness &assembly, PremadeKind kind, const QString &partNumber,
+                 const QHash<QString, QString> &crimpedFreeEnds)
+{
+    assembly.info.premade = kind;
+    assembly.info.partNumber = partNumber.trimmed();
+    QSet<QString> connectorIds;
+    for (const Connector &c : assembly.connectors)
+        connectorIds.insert(c.id);
+    auto crimp = [&](const WireEnd &end) -> std::optional<QString> {
+        if (const auto *pin = std::get_if<PinRef>(&end); pin && connectorIds.contains(pin->connectorId))
+            return QString(); // the pin's terminal part number
+        if (const auto *free = std::get_if<FreeEndRef>(&end); free && crimpedFreeEnds.contains(free->freeEndId))
+            return crimpedFreeEnds.value(free->freeEndId).trimmed();
+        return std::nullopt;
+    };
+    for (Wire &w : assembly.wires) {
+        w.crimpA = crimp(w.endA);
+        w.crimpB = crimp(w.endB);
+    }
 }
 
 } // namespace tbh
