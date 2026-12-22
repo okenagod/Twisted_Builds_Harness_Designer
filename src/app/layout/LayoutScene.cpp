@@ -363,6 +363,9 @@ void LayoutScene::refreshCaptions()
             tip << diameter;
             if (m_showDiameters)
                 details << diameter;
+            // Single line: the stripes no longer show how many wires (D11-6-3 b).
+            if (m_singleLine)
+                details << tr("%n wire(s)", nullptr, int(wires.size()));
             QStringList cables;
             for (const Cable &c : h.cables) {
                 const bool here = std::any_of(c.wireIds.begin(), c.wireIds.end(), [&](const QString &id) {
@@ -397,6 +400,7 @@ void LayoutScene::refreshCaptions()
             }
         }
         item->setWires(std::move(stripes));
+        item->setSingleLine(m_singleLine);
         item->update();
     }
     // Branch boots follow the segment widths, accessories the bundle width.
@@ -447,6 +451,12 @@ void LayoutScene::setShowFactoryHarness(bool on)
 void LayoutScene::setLengthsShown(bool on)
 {
     m_showLengths = on;
+    refreshCaptions();
+}
+
+void LayoutScene::setSingleLineWires(bool on)
+{
+    m_singleLine = on;
     refreshCaptions();
 }
 

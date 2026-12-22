@@ -936,6 +936,25 @@ void MainWindow::createMenus()
         QSettings().setValue(QStringLiteral("view/bundleDiameters"), on);
         m_layout->view()->layoutScene()->setShowBundleDiameters(on);
     });
+    // Phase 11 (#12): how the layout draws a bundle; the printed layout follows.
+    QMenu *layoutWires = m_viewMenu->addMenu(tr("&Layout Wires"));
+    auto *wiresGroup = new QActionGroup(layoutWires);
+    QAction *everyWire = layoutWires->addAction(tr("&Every Wire"));
+    everyWire->setToolTip(tr("A colored stripe for each wire in a bundle"));
+    QAction *singleLine = layoutWires->addAction(tr("&Single Line"));
+    singleLine->setToolTip(tr("Each bundle as one solid line, with its number of wires"));
+    for (QAction *a : {everyWire, singleLine}) {
+        a->setCheckable(true);
+        wiresGroup->addAction(a);
+    }
+    const bool single = QSettings().value(QStringLiteral("view/layoutWires")).toString() == u"single";
+    (single ? singleLine : everyWire)->setChecked(true);
+    m_layout->view()->layoutScene()->setSingleLineWires(single);
+    connect(wiresGroup, &QActionGroup::triggered, this, [this, singleLine](QAction *a) {
+        const bool on = a == singleLine;
+        QSettings().setValue(QStringLiteral("view/layoutWires"), on ? QStringLiteral("single") : QStringLiteral("every"));
+        m_layout->view()->layoutScene()->setSingleLineWires(on);
+    });
     QAction *factory = m_viewMenu->addAction(tr("Show F&actory Harness"));
     factory->setCheckable(true);
     factory->setToolTip(tr("Draw the existing (factory) harness faded in the layout; off shows only the add-on"));
@@ -1324,7 +1343,7 @@ void MainWindow::printSheets(PrintContent content, PdfExportOptions::Only only)
                                                                     : tr("Print Build Package"));
     if (dialog.exec() != QDialog::Accepted)
         return;
-    options.showBundleDiameters = QSettings().value(QStringLiteral("view/bundleDiameters"), true).toBool();
+    applyViewSettings(options);
     options.cutListColumns = m_bom->cutListPrintColumns();
     QString error;
     const int sheets = paintSheets(*m_document->model(), printer, content, options, &error);
@@ -1376,7 +1395,7 @@ void MainWindow::exportPdf(PrintContent content, PdfExportOptions::Only only)
     }
     ExportOptionsDialog::applyTitleBlockPreferences(options);
     options.pageSize = QPageSize(size);
-    options.showBundleDiameters = settings.value(QStringLiteral("view/bundleDiameters"), true).toBool();
+    applyViewSettings(options);
     options.cutListColumns = m_bom->cutListPrintColumns();
     QString error;
     const int sheets = cutList ? exportCutList(*m_document->model(), path, options, &error)
@@ -1494,6 +1513,13 @@ void MainWindow::updateTitle()
 void MainWindow::showAbout()
 {
     QMessageBox::about(this, tr("About %1").arg(QApplication::applicationDisplayName()), aboutText());
+}
+
+void MainWindow::applyViewSettings(PdfExportOptions &options)
+{
+    const QSettings settings;
+    options.showBundleDiameters = settings.value(QStringLiteral("view/bundleDiameters"), true).toBool();
+    options.singleLineWires = settings.value(QStringLiteral("view/layoutWires")).toString() == u"single";
 }
 
 QString MainWindow::aboutText()

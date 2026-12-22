@@ -695,6 +695,14 @@ void LayoutSegmentItem::setCaption(const QString &lengthText, const QString &det
     m_detailWidth = m_detailText.isEmpty() ? 0 : QFontMetricsF(captionFont(false)).horizontalAdvance(m_detailText) + 6;
 }
 
+void LayoutSegmentItem::setSingleLine(bool on)
+{
+    if (m_singleLine == on)
+        return;
+    m_singleLine = on;
+    update();
+}
+
 void LayoutSegmentItem::setWires(std::vector<WireStripe> wires)
 {
     if (wires == m_wires)
@@ -765,7 +773,17 @@ void LayoutSegmentItem::paint(QPainter *painter, const QStyleOptionGraphicsItem 
         painter->drawPath(centerLine);
     }
 
-    if (m_wires.empty() || QLineF(m_a, m_b).length() < 1e-6) {
+    // Single line (View > Layout Wires, D11-6-1 a): the bundle as one solid line in one
+    // neutral ink, as wide as its stripes would be; an all-factory bundle stays faded.
+    const bool allFactory = std::all_of(m_wires.begin(), m_wires.end(), [](const WireStripe &w) { return w.factory; });
+    const QColor singleInk = allFactory ? mix(base, text, 0.45) : mix(base, text, 0.8);
+    if (m_singleLine && !m_wires.empty() && QLineF(m_a, m_b).length() >= 1e-6) {
+        QPen pen(noLength ? warning : singleInk, width, Qt::SolidLine, Qt::FlatCap, Qt::RoundJoin);
+        if (noLength)
+            pen.setStyle(Qt::DashLine);
+        painter->setPen(pen);
+        painter->drawPath(centerLine);
+    } else if (m_wires.empty() || QLineF(m_a, m_b).length() < 1e-6) {
         QPen pen(noLength ? warning : mix(base, text, 0.4), width, Qt::SolidLine, Qt::FlatCap);
         if (noLength)
             pen.setStyle(Qt::DashLine);

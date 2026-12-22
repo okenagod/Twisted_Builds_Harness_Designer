@@ -9,6 +9,7 @@
 #include <QColor>
 #include <QGraphicsItem>
 #include <QPainterPath>
+#include <QRegularExpression>
 #include <QPolygonF>
 #include <QTransform>
 
@@ -134,6 +135,11 @@ public:
     void setEnds(const QPointF &a, const QPointF &b);
     // Caption along the line: the length, then optional detail drawn dimmer.
     void setCaption(const QString &lengthText, const QString &detailText);
+    // The caption as drawn: length, then the details, " · " between.
+    QString captionText() const
+    {
+        return QStringList{m_lengthText, m_detailText}.filter(QRegularExpression(QStringLiteral("\\S"))).join(QStringLiteral(" \u00b7 "));
+    }
     // A routed wire, drawn as one colored stripe of the bundle.
     struct WireStripe
     {
@@ -147,6 +153,8 @@ public:
     };
     // Wires routed through, in a stable order; heavier bundles draw thicker.
     void setWires(std::vector<WireStripe> wires);
+    // Phase 11 (#12): drawn as one solid line (see paint()) instead of a stripe per wire.
+    void setSingleLine(bool on);
     int wireCount() const { return int(m_wires.size()); }
     qreal lineWidth() const { return lineWidthFor(wireCount()); }
     static qreal lineWidthFor(int wireCount);
@@ -183,6 +191,7 @@ private:
     qreal m_lengthWidth = 0; // text widths at the caption font
     qreal m_detailWidth = 0;
     std::vector<WireStripe> m_wires;
+    bool m_singleLine = false;
 };
 
 // A label or tie on a segment (LayoutAccessory). Drawn as a band across the bundle at its

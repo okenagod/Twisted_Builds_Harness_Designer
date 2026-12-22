@@ -51,6 +51,12 @@
   schematic wires apart* (1 grid step; Off draws them as before). Wires already drawn, and
   files made before, do not move.
 
+### Layout
+- **Single-line view** ([#12](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/12)):
+  *View > Layout Wires > Single Line* draws each bundle as one solid line, as thick as the
+  bundle, with its number of wires in the label, so busy layouts stay readable. *Every Wire*
+  (a colored stripe per wire) stays the default. The printed layout follows the view.
+
 ### Splices and eyelets
 - **Connection points** ([#11](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/11)):
   a splice, flying lead or eyelet has numbered points, like connector pins. Properties lists

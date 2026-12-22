@@ -43,6 +43,9 @@ public:
 
     void setHighlight(const std::optional<calc::HighlightSet> &set);
     void setShowBundleDiameters(bool on);
+    // Phase 11 (#12): each segment as one solid line, as wide as its bundle, with "N wires"
+    // in its caption, rather than a colored stripe per wire.
+    void setSingleLineWires(bool on);
     // Segment lengths and the "x from y" distances under cuts and splices (default shown;
     // printing a share-safe copy turns them off).
     void setLengthsShown(bool on);
@@ -90,6 +93,7 @@ private:
     bool m_syncingSelection = false;
     bool m_refreshPending = false;
     bool m_showDiameters = false;
+    bool m_singleLine = false;
     bool m_showLengths = true;
     bool m_showFactory = true;
     calc::FactoryParts m_factory;

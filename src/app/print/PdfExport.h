@@ -66,6 +66,9 @@ struct PdfExportOptions
     // the Notes box. Off by default, so the description prints once (Dale's decision); only
     // with `description`.
     bool titleDescription = false;
+    // Phase 11 (#12): the layout sheet drawn as View > Layout Wires > Single Line (one solid
+    // line per segment, "N wires" in its caption). Follows the view (viewSettings()).
+    bool singleLineWires = false;
     // At least one sheet chosen for the build package.
     bool anySheet() const { return layout || schematic || cutList || pinouts || bom; }
 };

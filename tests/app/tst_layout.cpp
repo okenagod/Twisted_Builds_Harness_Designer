@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Autosave.h"
+#include "PrintRecorder.h"
+#include "Translations.h"
 #include "CanvasTestHelpers.h"
 #include "Document.h"
 #include "SelectionModel.h"
@@ -534,6 +536,110 @@ private slots:
         image.save(out + u"/layout-splice-positions.png"_s);
         QFile::remove(out + u"/layout-splice-positions.pdf"_s);
         QVERIFY(exportBuildPackage(model, out + u"/layout-splice-positions.pdf"_s, PdfExportOptions{}, nullptr) > 0);
+    }
+
+    // Phase 11 item 6 (#12, blessedbiped: "the layout view could use a single wire option"):
+    // View > Layout Wires > Single Line draws each segment as one solid line, as wide as its
+    // bundle, in one neutral color, with "N wires" in its caption; Every Wire (the default)
+    // draws the colored stripes as before. The printed layout follows the view.
+    void singleLineWires()
+    {
+        installTranslators(*QCoreApplication::instance());
+        QSettings().remove(u"view/layoutWires"_s);
+        Document document;
+        SelectionModel selection(document.model());
+        LayoutScene scene(document.model(), &selection);
+        Harness h = sample();
+        h.wires[0].baseColor = u"GRN"_s; // w1 on s1 and s2
+        h.wires[1].baseColor = u"BLU"_s; // w2 on s1 and s3
+        document.model()->reset(h);
+        LayoutSegmentItem *s1 = scene.segmentItem(u"s1"_s);
+        QVERIFY(s1 && s1->wireCount() == 2);
+        const qreal widthBefore = s1->lineWidth();
+        // Pixels of the segment's middle: how many look green, blue, or neutral grey/black.
+        auto colors = [&] {
+            const QRectF area = s1->mapRectToScene(QRectF(100, -15, 100, 30));
+            QImage image(area.size().toSize() * 2, QImage::Format_ARGB32);
+            image.fill(Qt::white);
+            QPainter painter(&image);
+            scene.render(&painter, QRectF(image.rect()), area);
+            painter.end();
+            int green = 0, blue = 0, neutral = 0;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x) {
+                    const QColor c = image.pixelColor(x, y);
+                    if (c == Qt::white)
+                        continue;
+                    if (c.green() > c.red() + 60 && c.green() > c.blue() + 30)
+                        ++green;
+                    else if (c.blue() > c.red() + 60 && c.blue() > c.green() + 30)
+                        ++blue;
+                    else if (std::abs(c.red() - c.green()) < 20 && std::abs(c.green() - c.blue()) < 20)
+                        ++neutral;
+                }
+            return std::tuple{green, blue, neutral};
+        };
+        const auto [green0, blue0, neutral0] = colors();
+        QVERIFY(green0 > 50 && blue0 > 50); // Every Wire: the stripes
+        QVERIFY(!s1->captionText().contains(u"wires"_s));
+        scene.setSingleLineWires(true);
+        const auto [green1, blue1, neutral1] = colors();
+        QCOMPARE(green1, 0);
+        QCOMPARE(blue1, 0);
+        QVERIFY(neutral1 > green0); // one solid line instead
+        QCOMPARE(s1->lineWidth(), widthBefore); // as wide as the bundle
+        QVERIFY(s1->captionText().contains(u"2 wires"_s));
+        QVERIFY(scene.segmentItem(u"s4"_s)->captionText().contains(u"1 wire"_s));
+        scene.setSingleLineWires(false);
+        const auto [green2, blue2, neutral2] = colors();
+        QCOMPARE(green2, green0);
+        QCOMPARE(blue2, blue0);
+        QVERIFY(!s1->captionText().contains(u"wires"_s));
+
+        // The View menu: Every Wire by default, saved; the printed layout follows it.
+        Theme theme;
+        MainWindow window(&theme);
+        QAction *every = nullptr, *single = nullptr;
+        for (QAction *a : window.findChildren<QAction *>()) {
+            if (a->text() == u"&Every Wire"_s)
+                every = a;
+            if (a->text() == u"&Single Line"_s)
+                single = a;
+        }
+        QVERIFY(every && single);
+        QVERIFY(every->isChecked() && !single->isChecked());
+        single->trigger();
+        QVERIFY(single->isChecked() && !every->isChecked());
+        QCOMPARE(QSettings().value(u"view/layoutWires"_s).toString(), u"single"_s);
+        PdfExportOptions options;
+        MainWindow::applyViewSettings(options);
+        QVERIFY(options.singleLineWires);
+        // Printed: the caption's wire count shows on the layout sheet only with Single Line.
+        HarnessModel printed;
+        printed.reset(h);
+        auto layoutText = [&](bool singleLine) {
+            PdfExportOptions o;
+            o.singleLineWires = singleLine;
+            tbh::testing::RecordingPrinter printer;
+            paintSheets(printed, printer, PrintContent::BuildPackage, o, nullptr);
+            return printer.pageText(0);
+        };
+        QVERIFY(layoutText(true).contains(u"2 wires"_s));
+        QVERIFY(!layoutText(false).contains(u"2 wires"_s));
+        every->trigger();
+        QCOMPARE(QSettings().value(u"view/layoutWires"_s).toString(), u"every"_s);
+        QSettings().remove(u"view/layoutWires"_s);
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            if (const QString input = qEnvironmentVariable("TBH_PDF_INPUT"); !input.isEmpty())
+                printed.reset(*io::readTbhFile(input, nullptr));
+            for (bool singleLine : {false, true}) {
+                PdfExportOptions o;
+                o.singleLineWires = singleLine;
+                o.schematic = o.cutList = o.pinouts = false;
+                QVERIFY(exportBuildPackage(printed, out + (singleLine ? u"/layout-single.pdf"_s : u"/layout-every.pdf"_s), o,
+                                           nullptr) > 0);
+            }
+        }
     }
 
     void branchPathShapes()

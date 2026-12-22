@@ -43,6 +43,9 @@ class MainWindow : public QMainWindow
 public:
     // Help > About: version, offline note, licence, and the mode / data folder (portable.h).
     static QString aboutText();
+    // The View menu's choices the printout follows (bundle diameters, layout wires), from
+    // the saved settings.
+    static void applyViewSettings(PdfExportOptions &options);
     explicit MainWindow(Theme *theme, QWidget *parent = nullptr);
     ~MainWindow() override;
 
