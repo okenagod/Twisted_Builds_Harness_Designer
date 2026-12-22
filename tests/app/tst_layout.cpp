@@ -538,6 +538,102 @@ private slots:
         QVERIFY(exportBuildPackage(model, out + u"/layout-splice-positions.pdf"_s, PdfExportOptions{}, nullptr) > 0);
     }
 
+    // Splice covering (Phase 12, step 4): a splice with a covering is drawn with a band over
+    // it along its wires, styled by the covering: heat shrink a solid sleeve, tape hatched
+    // (the brush pattern), other a dashed outline; none as before. It follows edits live and
+    // prints (the printed layout gets the band's shapes; tape's hatch brush is recorded).
+    void spliceCoveringBand()
+    {
+        Document document;
+        SelectionModel selection(document.model());
+        LayoutScene scene(document.model(), &selection);
+        Harness h = sample(); // splice sp at n4, s3 from the branch above, s4 to the right
+        document.model()->reset(h);
+        LayoutNodeItem *n4 = scene.nodeItem(u"n4"_s);
+        QVERIFY(n4);
+        QCOMPARE(n4->covering(), SpliceCoveringKind::None);
+        auto render = [&] {
+            const QRectF area(n4->scenePos() - QPointF(30, 30), QSizeF(60, 60));
+            QImage image(240, 240, QImage::Format_ARGB32);
+            image.fill(Qt::white);
+            QPainter painter(&image);
+            scene.render(&painter, QRectF(image.rect()), area);
+            return image;
+        };
+        auto differing = [](const QImage &a, const QImage &b) {
+            int count = 0;
+            for (int y = 0; y < a.height(); ++y)
+                for (int x = 0; x < a.width(); ++x)
+                    count += a.pixel(x, y) != b.pixel(x, y) ? 1 : 0;
+            return count;
+        };
+        const QImage plain = render();
+        const qreal labelTop = n4->labelRect().top();
+        auto setCovering = [&](SpliceCoveringKind kind) {
+            Splice s = *document.model()->find<Splice>(u"sp"_s);
+            s.covering.kind = kind;
+            document.undoStack()->push(new UpdateEntityCommand<Splice>(document.model(), s, u"covering"_s));
+            QTRY_COMPARE(n4->covering(), kind); // follows the edit
+        };
+        setCovering(SpliceCoveringKind::HeatShrink);
+        const QImage shrink = render();
+        // The band runs along s3 (vertical here): 2 * 7 + 18 = 32 long, so it reaches 16 below
+        // the splice; the label below moves clear of it.
+        QVERIFY2(n4->labelRect().top() > 16 && labelTop < 16, qPrintable(QString::number(n4->labelRect().top())));
+        QVERIFY2(differing(plain, shrink) > 400, qPrintable(QString::number(differing(plain, shrink))));
+        setCovering(SpliceCoveringKind::Tape);
+        const QImage tape = render();
+        QVERIFY2(differing(shrink, tape) > 200, qPrintable(QString::number(differing(shrink, tape))));
+        setCovering(SpliceCoveringKind::Other);
+        QVERIFY(differing(render(), tape) > 200);
+        document.undoStack()->undo();
+        document.undoStack()->undo();
+        document.undoStack()->undo();
+        QTRY_COMPARE(n4->covering(), SpliceCoveringKind::None);
+        QCOMPARE(differing(render(), plain), 0);
+        QCOMPARE(n4->labelRect().top(), labelTop);
+
+        // Splices side by side at one point: the band of the first one that has a covering.
+        Harness shared = h;
+        Splice sp2{u"sp2"_s, u"S2"_s, {}, {}};
+        sp2.covering.kind = SpliceCoveringKind::Tape;
+        shared.splices.push_back(sp2);
+        shared.layoutNodes[3].sharedRefIds = {u"sp2"_s}; // n4: S1 (none) and S2 (tape)
+        document.model()->reset(shared);
+        QTRY_COMPARE(scene.nodeItem(u"n4"_s)->covering(), SpliceCoveringKind::Tape);
+        document.model()->reset(h);
+        n4 = scene.nodeItem(u"n4"_s);
+        QTRY_COMPARE(n4->covering(), SpliceCoveringKind::None);
+
+        // Printed: the layout sheet has more shapes with a covering, and tape's hatch.
+        auto layoutShapes = [&](const Harness &harness) {
+            HarnessModel model;
+            model.reset(harness);
+            testing::RecordingPrinter printer;
+            paintSheets(model, printer, PrintContent::BuildPackage, PdfExportOptions{}, nullptr);
+            return printer.shapes().at(0); // sheet 1: the layout
+        };
+        const auto none = layoutShapes(h);
+        Harness taped = h;
+        taped.splices[0].covering.kind = SpliceCoveringKind::Tape;
+        const auto withTape = layoutShapes(taped);
+        QVERIFY(withTape.size() > none.size());
+        auto hatched = [](const auto &shapes) {
+            return std::count_if(shapes.begin(), shapes.end(),
+                                 [](const auto &s) { return s.fill.style() == Qt::BDiagPattern; });
+        };
+        QCOMPARE(hatched(none), 0);
+        QVERIFY(hatched(withTape) >= 1);
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            for (auto [kind, name] : {std::pair{SpliceCoveringKind::HeatShrink, u"shrink"_s},
+                                      std::pair{SpliceCoveringKind::Tape, u"tape"_s},
+                                      std::pair{SpliceCoveringKind::Other, u"other"_s}}) {
+                setCovering(kind);
+                render().save(out + u"/splice-band-"_s + name + u".png"_s);
+            }
+        }
+    }
+
     // Phase 11 item 6 (#12, blessedbiped: "the layout view could use a single wire option"):
     // View > Layout Wires > Single Line draws each segment as one solid line, as wide as its
     // bundle, in one neutral color, with "N wires" in its caption; Every Wire (the default)

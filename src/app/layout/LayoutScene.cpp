@@ -311,6 +311,21 @@ void LayoutScene::refreshCaptions()
         for (const QString &id : node.sharedRefIds)
             names.append(labels.value(id));
         item->setNode(node, names.join(tr(", ")));
+        // Splice covering (Phase 12): a band over the splice (the first of splices side by
+        // side that has one).
+        SpliceCoveringKind covering = SpliceCoveringKind::None;
+        if (node.type == LayoutNodeType::Splice) {
+            QStringList ids{node.refId};
+            ids.append(QStringList(node.sharedRefIds.begin(), node.sharedRefIds.end()));
+            for (const QString &id : std::as_const(ids)) {
+                const Splice *s = m_model->find<Splice>(id);
+                if (s && s->covering.kind != SpliceCoveringKind::None) {
+                    covering = s->covering.kind;
+                    break;
+                }
+            }
+        }
+        item->setCovering(covering);
         // A splice partway along a run shows where it goes, the way a builder finds it: its
         // distance from the connector at an end of the run (else from the nearer end). The
         // segment captions beside it only show the pieces.

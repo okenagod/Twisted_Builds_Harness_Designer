@@ -59,6 +59,9 @@ public:
     // Dimmer second line under the name, e.g. a splice's total run length; empty = none.
     void setSubLabel(const QString &text);
     QString subLabel() const { return m_subLabel; }
+    // Splice covering (Phase 12): splices draw a band over them, styled by the covering.
+    void setCovering(SpliceCoveringKind kind);
+    SpliceCoveringKind covering() const { return m_covering; }
     // True if `itemPos` is on one of the short leads beside the node. Dragging a lead draws
     // a segment; dragging the node itself moves it.
     bool isStubAt(const QPointF &itemPos) const;
@@ -101,6 +104,10 @@ private:
     // Name shown beside the node, "(unassigned)" for an end node without a reference.
     QString displayLabel() const;
     QStringList subLabelLines() const;
+    void paintCovering(QPainter *painter, const QColor &text, const QColor &base) const;
+    // The covering band (unrotated, centred) and how far it reaches below the node once
+    // turned along the wire; empty and 0 without a covering.
+    std::pair<QRectF, qreal> coveringBand() const;
     // Node types drawn as an icon facing away from their wire (connector, eyelet).
     bool hasIcon() const;
     // Outline of the icon in the facing-up frame (wire enters at the origin from below).
@@ -121,6 +128,7 @@ private:
     qreal m_labelWidth = 0;
     QString m_subLabel;
     qreal m_subLabelWidth = 0;
+    SpliceCoveringKind m_covering = SpliceCoveringKind::None;
 };
 
 class LayoutSegmentItem : public QGraphicsItem

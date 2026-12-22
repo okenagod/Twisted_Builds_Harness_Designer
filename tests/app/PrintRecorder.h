@@ -180,6 +180,8 @@ public:
     const std::vector<std::vector<PrintedText>> &pages() const { return m_engine.pages; }
     const std::vector<std::vector<QRectF>> &images() const { return m_engine.images; }
     QColor inkAt(size_t page, const QPointF &point) const { return m_engine.inkAt(page, point); }
+    // Every shape drawn, per page, in drawing order.
+    const std::vector<std::vector<RecordingPrintEngine::PrintedShape>> &shapes() const { return m_engine.shapes; }
 
     // Every text drawn on page `page`, in drawing order, joined by `separator`.
     QString pageText(size_t page, const QString &separator = QStringLiteral("\n")) const

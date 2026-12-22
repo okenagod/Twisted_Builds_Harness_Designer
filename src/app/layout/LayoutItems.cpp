@@ -11,6 +11,8 @@
 #include <QPainterPathStroker>
 #include <QTransform>
 
+#include <QtMath>
+
 #include <cmath>
 #include <numbers>
 
@@ -433,7 +435,7 @@ QRectF LayoutNodeItem::labelRect() const
         return {};
     const qreal width = std::max({m_labelWidth, m_subLabelWidth, 20.0});
     const qreal height = (1 + subLabelLines().size()) * kLabelHeight;
-    const qreal d = (hasIcon() ? iconReach() : kRadius) + kLabelGap;
+    const qreal d = (hasIcon() ? iconReach() : std::max(kRadius, coveringBand().second)) + kLabelGap;
     switch (hasIcon() ? m_facing : 2) {
     case 1:
         return QRectF(d, -height / 2, width, height);
@@ -548,6 +550,7 @@ void LayoutNodeItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, 
             painter->drawEllipse(QPointF(0, 0), kRadius - 1, kRadius - 1);
             painter->setBrush(body.darker(200));
             painter->drawEllipse(QPointF(0, 0), 2.5, 2.5);
+            paintCovering(painter, text, base);
         } else { // flying lead: an open wire end
             painter->setPen(QPen(body, 2));
             painter->setBrush(Qt::NoBrush);
@@ -577,6 +580,65 @@ void LayoutNodeItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, 
                 painter->drawText(top.translated(0, (i + 1) * kLabelHeight), align, lines.at(i));
         }
     }
+}
+
+// Splice covering (Phase 12): a band over the splice along its wires (the first leg's
+// direction; across the page without legs), as wide as the thickest leg plus a margin. Heat
+// shrink: a solid, half-see-through sleeve; tape: hatched; other: a dashed outline. Not to
+// scale, like the layout's other symbols.
+void LayoutNodeItem::paintCovering(QPainter *painter, const QColor &text, const QColor &base) const
+{
+    if (m_covering == SpliceCoveringKind::None)
+        return;
+    const QRectF band = coveringBand().first;
+    const QPointF direction = m_legs.empty() ? QPointF(1, 0) : m_legs.front().direction;
+    painter->save();
+    painter->rotate(qRadiansToDegrees(std::atan2(direction.y(), direction.x())));
+    QColor ink = mix(base, text, 0.75);
+    switch (m_covering) {
+    case SpliceCoveringKind::HeatShrink: {
+        QColor fill = ink;
+        fill.setAlphaF(0.55);
+        painter->setPen(QPen(ink, 1));
+        painter->setBrush(fill);
+        break;
+    }
+    case SpliceCoveringKind::Tape:
+        painter->setPen(QPen(ink, 1));
+        painter->setBrush(QBrush(ink, Qt::BDiagPattern));
+        break;
+    default: // other
+        painter->setPen(QPen(ink, 1.2, Qt::DashLine));
+        painter->setBrush(Qt::NoBrush);
+        break;
+    }
+    painter->drawRoundedRect(band, 3, 3);
+    painter->restore();
+}
+
+std::pair<QRectF, qreal> LayoutNodeItem::coveringBand() const
+{
+    if (m_covering == SpliceCoveringKind::None || m_node.type != LayoutNodeType::Splice)
+        return {QRectF(), 0.0};
+    qreal width = 0;
+    for (const Leg &leg : m_legs)
+        width = std::max(width, leg.width);
+    const qreal height = std::max(width, 2 * kRadius) + 6;
+    const qreal length = 2 * kRadius + 18;
+    const QPointF d = m_legs.empty() ? QPointF(1, 0) : m_legs.front().direction;
+    const qreal norm = std::hypot(d.x(), d.y());
+    const qreal sin = norm > 0 ? std::abs(d.y()) / norm : 0, cos = norm > 0 ? std::abs(d.x()) / norm : 1;
+    // How far the rotated band reaches below the centre (where the label goes).
+    return {QRectF(-length / 2, -height / 2, length, height), sin * length / 2 + cos * height / 2};
+}
+
+void LayoutNodeItem::setCovering(SpliceCoveringKind kind)
+{
+    if (kind == m_covering)
+        return;
+    prepareGeometryChange(); // the label moves clear of the band
+    m_covering = kind;
+    update();
 }
 
 QVariant LayoutNodeItem::itemChange(GraphicsItemChange change, const QVariant &value)
