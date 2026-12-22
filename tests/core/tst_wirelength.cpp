@@ -2,6 +2,7 @@
 #include "SampleHarness.h"
 #include "calc/WireLength.h"
 
+#include <QLocale>
 #include <QTest>
 
 using namespace tbh;
@@ -306,6 +307,105 @@ private slots:
         loop.layoutNodes = {node(u"ns1"_s, LayoutNodeType::Splice, u"s1"_s), node(u"ns2"_s, LayoutNodeType::Splice, u"s2"_s)};
         loop.layoutSegments = {segment(u"a"_s, u"ns1"_s, u"ns2"_s, 10), segment(u"b"_s, u"ns2"_s, u"ns1"_s, 10)};
         QVERIFY(!splicePositionInRun(loop, u"ns1"_s));
+    }
+
+    // #16 length check (D12-6 a, D12-7 a, Dale: slack configurable). For a supplied wire,
+    // once routed: needed = routed base + end allowances (no service loop, no rounding).
+    // Hand-worked on sample(): w1 ECU 1 - SENSOR 1, base 750, ends 10 + 10: needed 770 mm.
+    // Errors: supplied shorter than needed; a typed Trim to longer than the supplied length,
+    // or shorter than needed. Warning (slack): only both ends crimped, supplied > needed +
+    // max(20 % = 154, 6 in = 152.4) = 924 mm.
+    void suppliedLengthProblems()
+    {
+        Harness base = sample();
+        base.info.units = Units::Millimeters;
+        auto lead = [&](double supplied, std::optional<double> trim, bool bothCrimped) {
+            Harness h = base;
+            Wire &w = h.wires[0];
+            w.premade = PremadeTag{u"PT-1"_s, u"i1"_s};
+            w.crimpA = u""_s;
+            if (bothCrimped)
+                w.crimpB = u""_s;
+            w.lengthOverrideMm = supplied;
+            w.trimToMm = trim;
+            return h;
+        };
+        auto ofKind = [](const std::vector<Problem> &all, Problem::Kind kind) {
+            std::vector<Problem> found;
+            for (const Problem &p : all)
+                if (p.kind == kind)
+                    found.push_back(p);
+            return found;
+        };
+        auto lengthProblems = [&](const Harness &h, const ProblemOptions &options = {}) {
+            const auto all = findProblems(h, h.library, options);
+            auto found = ofKind(all, Problem::Kind::SuppliedTooShort);
+            for (const Problem &p : ofKind(all, Problem::Kind::SuppliedSlack))
+                found.push_back(p);
+            return found;
+        };
+
+        // Too short: 700 < 770.
+        auto found = lengthProblems(lead(700, std::nullopt, false));
+        QCOMPARE(found.size(), size_t(1));
+        QCOMPARE(found[0].kind, Problem::Kind::SuppliedTooShort);
+        QCOMPARE(found[0].itemId, u"w1"_s);
+        QVERIFY(found[0].error);
+        QVERIFY2(found[0].message.contains(u"700 mm"_s) && found[0].message.contains(u"770 mm"_s)
+                     && found[0].message.contains(u"PT-1"_s),
+                 qPrintable(found[0].message));
+        // Exactly enough is fine; long with a bare end is fine (it is trimmed).
+        QVERIFY(lengthProblems(lead(770, std::nullopt, false)).empty());
+        QVERIFY(lengthProblems(lead(3000, std::nullopt, false)).empty());
+        // Trim to: longer than supplied, or shorter than needed: errors; in between: fine.
+        // Lengths as the app writes them (the locale's digit grouping, e.g. "1,300 mm").
+        auto mmText = [](int mm) { return QLocale().toString(mm) + u" mm"_s; };
+        found = lengthProblems(lead(1200, 1300.0, false));
+        QCOMPARE(found.size(), size_t(1));
+        QVERIFY(found[0].error);
+        QVERIFY2(found[0].message.contains(mmText(1300)) && found[0].message.contains(mmText(1200)),
+                 qPrintable(found[0].message));
+        found = lengthProblems(lead(1200, 750.0, false));
+        QCOMPARE(found.size(), size_t(1));
+        QVERIFY2(found[0].message.contains(u"750 mm"_s) && found[0].message.contains(u"770 mm"_s),
+                 qPrintable(found[0].message));
+        QVERIFY(lengthProblems(lead(1200, 800.0, false)).empty());
+
+        // Slack, both ends crimped: 1000 > 924 warns (not an error); 900 does not.
+        found = lengthProblems(lead(1000, std::nullopt, true));
+        QCOMPARE(found.size(), size_t(1));
+        QCOMPARE(found[0].kind, Problem::Kind::SuppliedSlack);
+        QVERIFY(!found[0].error);
+        QVERIFY2(found[0].message.contains(u"230 mm"_s), qPrintable(found[0].message)); // 1000 - 770 extra
+        QVERIFY(lengthProblems(lead(900, std::nullopt, true)).empty());
+        // A typed Trim to means nothing on a fixed-length cord.
+        QVERIFY(ofKind(findProblems(lead(900, 100.0, true), base.library), Problem::Kind::SuppliedTooShort).empty());
+        // Too short wins over slack thinking on a cord too.
+        QCOMPARE(lengthProblems(lead(700, std::nullopt, true)).front().kind, Problem::Kind::SuppliedTooShort);
+        // Preferences: off; 50 % (770 + 385 = 1155); 300 mm minimum (770 + 300 = 1070).
+        QVERIFY(lengthProblems(lead(1000, std::nullopt, true), ProblemOptions{false, 20, 152.4}).empty());
+        QVERIFY(lengthProblems(lead(1000, std::nullopt, true), ProblemOptions{true, 50, 152.4}).empty());
+        QVERIFY(lengthProblems(lead(1000, std::nullopt, true), ProblemOptions{true, 20, 300}).empty());
+        QCOMPARE(lengthProblems(lead(1200, std::nullopt, true), ProblemOptions{true, 50, 152.4}).size(), size_t(1));
+
+        // Not checked: an untagged wire (its length override is what it is cut to), a
+        // supplied wire without a supplied length, and one not routed (already a problem).
+        Harness plain = base;
+        plain.wires[0].lengthOverrideMm = 100.0;
+        QVERIFY(lengthProblems(plain).empty());
+        Harness noLength = lead(700, std::nullopt, false);
+        noLength.wires[0].lengthOverrideMm.reset();
+        QVERIFY(lengthProblems(noLength).empty());
+        Harness unrouted = base;
+        for (Wire &w : unrouted.wires)
+            if (w.id == u"w5"_s) { // LAMP is not in the layout
+                w.premade = PremadeTag{u"PC-1"_s, u"i2"_s};
+                w.lengthOverrideMm = 10.0;
+            }
+        QVERIFY(lengthProblems(unrouted).empty());
+        // Every other problem stays a warning (as the panel showed them so far).
+        for (const Problem &p : findProblems(base, base.library))
+            QVERIFY(!p.error);
     }
 
     void problems()

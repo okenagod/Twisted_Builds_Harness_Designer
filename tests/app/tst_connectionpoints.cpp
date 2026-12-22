@@ -18,6 +18,8 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QCheckBox>
+#include <QDoubleSpinBox>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QStandardPaths>
@@ -197,6 +199,50 @@ private slots:
             undo->undo();
         QCOMPARE(covering(), SpliceCovering{});
         QCOMPARE(kind->currentData().toInt(), int(SpliceCoveringKind::None)); // panel follows
+    }
+
+    // Preferences > Pre-made Parts (Dale: the slack warning configurable): on, 20 %, 6 in to
+    // start with; saved on OK as the Problems panel's options; the dialog under 600 px.
+    void preferencesSetTheSlackWarning()
+    {
+        QSettings().clear();
+        QCOMPARE(preferences::problemOptions().slackWarning, true);
+        QCOMPARE(preferences::problemOptions().slackPercent, 20.0);
+        QCOMPARE(preferences::problemOptions().slackMinMm, 152.4);
+        PreferencesDialog dialog;
+        QVERIFY(dialog.sizeHint().height() < 600);
+        QCheckBox *warn = nullptr;
+        QSpinBox *percent = nullptr;
+        QDoubleSpinBox *minimum = nullptr;
+        for (QCheckBox *b : dialog.findChildren<QCheckBox *>())
+            if (b->accessibleName() == u"Warn about extra slack"_s)
+                warn = b;
+        for (QSpinBox *b : dialog.findChildren<QSpinBox *>())
+            if (b->accessibleName() == u"Slack percent"_s)
+                percent = b;
+        for (QDoubleSpinBox *b : dialog.findChildren<QDoubleSpinBox *>())
+            if (b->accessibleName() == u"Slack minimum length"_s)
+                minimum = b;
+        QVERIFY(warn && percent && minimum);
+        QVERIFY(warn->isChecked());
+        QCOMPARE(percent->value(), 20);
+        QCOMPARE(minimum->value(), 6.0); // the default units: inches
+        QCOMPARE(minimum->suffix().trimmed(), u"in"_s);
+        warn->setChecked(false);
+        QVERIFY(!percent->isEnabled() && !minimum->isEnabled());
+        warn->setChecked(true);
+        percent->setValue(50);
+        minimum->setValue(12.0);
+        dialog.accept();
+        QCOMPARE(preferences::problemOptions().slackPercent, 50.0);
+        QCOMPARE(preferences::problemOptions().slackMinMm, 304.8);
+        PreferencesDialog again;
+        for (QCheckBox *b : again.findChildren<QCheckBox *>())
+            if (b->accessibleName() == u"Warn about extra slack"_s)
+                b->setChecked(false);
+        again.accept();
+        QVERIFY(!preferences::problemOptions().slackWarning);
+        QSettings().clear();
     }
 
     // Preferences > Splices: the covering new splices get. Default Heat shrink, Auto, 1 in,

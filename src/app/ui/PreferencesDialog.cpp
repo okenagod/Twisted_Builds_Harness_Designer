@@ -18,6 +18,7 @@
 #include <QFormLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QDoubleSpinBox>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QVBoxLayout>
@@ -195,6 +196,40 @@ PreferencesDialog::PreferencesDialog(QWidget *parent, const Library *library)
     auto *splicesLayout = new QVBoxLayout;
     splicesLayout->addWidget(m_spliceCovering);
     page(splicesLayout, splicesHint, tr("Splices"));
+    // #16 (Dale): the slack warning of fixed-length supplied wires, configurable.
+    {
+        m_slackUnits = preferences::defaultUnits();
+        m_slackWarning = new QCheckBox(tr("&Warn when a patch cord is much longer than its route"), this);
+        m_slackWarning->setAccessibleName(tr("Warn about extra slack"));
+        m_slackWarning->setToolTip(tr("For supplied wires with contacts crimped on both ends (their length is fixed): "
+                                      "a warning in the Problems panel about the extra wire to coil up"));
+        m_slackWarning->setChecked(preferences::slackWarning());
+        m_slackPercent = new QSpinBox(this);
+        m_slackPercent->setAccessibleName(tr("Slack percent"));
+        m_slackPercent->setRange(0, 500);
+        m_slackPercent->setSuffix(tr(" %"));
+        m_slackPercent->setValue(qRound(preferences::slackPercent()));
+        m_slackMin = new QDoubleSpinBox(this);
+        m_slackMin->setAccessibleName(tr("Slack minimum length"));
+        m_slackMin->setDecimals(m_slackUnits == Units::Inches ? 2 : 1);
+        m_slackMin->setRange(0, mmToUnits(10000, m_slackUnits));
+        m_slackMin->setSuffix(u' ' + unitsSymbol(m_slackUnits));
+        m_slackMin->setValue(mmToUnits(preferences::slackMinMm(), m_slackUnits));
+        for (QWidget *w : std::initializer_list<QWidget *>{m_slackPercent, m_slackMin}) {
+            w->setEnabled(m_slackWarning->isChecked());
+            connect(m_slackWarning, &QCheckBox::toggled, w, &QWidget::setEnabled);
+        }
+        auto *slackForm = new QFormLayout;
+        slackForm->addRow(m_slackWarning);
+        slackForm->addRow(tr("&Extra more than:"), m_slackPercent);
+        slackForm->addRow(tr("&and at least:"), m_slackMin);
+        auto *slackHint = new QLabel(tr("Too-short pre-made wires are always an error. A lead with a bare end is "
+                                        "trimmed, so a long one is fine."),
+                                     this);
+        slackHint->setWordWrap(true);
+        slackHint->setEnabled(false);
+        page(slackForm, slackHint, tr("Pre-made Parts"));
+    }
     m_libraries = new LibraryFoldersBox(this);
     m_libraries->setFlat(true);
     m_libraries->setTitle(QString()); // the tab says it
@@ -216,6 +251,9 @@ void PreferencesDialog::accept()
     preferences::setCheckParts(m_checkParts->isChecked());
     preferences::setNewWireSpacing(m_newWireSpacing->value());
     preferences::setNewSpliceCovering(m_spliceCovering->covering());
+    preferences::setSlackWarning(m_slackWarning->isChecked());
+    preferences::setSlackPercent(m_slackPercent->value());
+    preferences::setSlackMinMm(unitsToMm(m_slackMin->value(), m_slackUnits));
     preferences::setWireColorDisplay(preferences::WireColorDisplay(m_wireColorDisplay->currentData().toInt()));
     preferences::setBomTextSize(comboTextSize(m_bomTextSize));
     preferences::setBomWindowTextSize(comboTextSize(m_bomWindowTextSize));

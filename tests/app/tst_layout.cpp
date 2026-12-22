@@ -4,6 +4,7 @@
 #include "Translations.h"
 #include "CanvasTestHelpers.h"
 #include "Document.h"
+#include "Preferences.h"
 #include "SelectionModel.h"
 #include "calc/WireLength.h"
 #include "commands/EditOps.h"
@@ -1992,6 +1993,76 @@ private slots:
         QCOMPARE(panel.count(), 2); // lamp is not in the layout: w4 is unrouted, and LAMP unplaced
         QVERIFY(panel.item(0)->text().contains(u"LAMP"_s));
         QVERIFY(panel.item(1)->text().contains(u"Connector LAMP is not placed"_s));
+    }
+
+    // #16 length check in the Problems panel: a supplied wire too short for its route is an
+    // error (its own icon, flagged in the item's data); the slack warning follows Preferences
+    // (off: not listed, after the panel's refresh).
+    void problemsPanelSuppliedLengths()
+    {
+        QSettings().clear();
+        Document document;
+        ProblemsPanel panel(&document);
+        Harness h = sample();
+        Wire &lead = h.wires[0]; // routed in the sample
+        lead.premade = PremadeTag{u"PT-1"_s, u"i1"_s};
+        lead.crimpA = u""_s;
+        lead.lengthOverrideMm = 1.0; // far too short
+        document.model()->reset(h);
+        panel.refresh();
+        auto find = [&](const QString &text) -> QListWidgetItem * {
+            for (int i = 0; i < panel.count(); ++i)
+                if (panel.item(i)->text().contains(text))
+                    return panel.item(i);
+            return nullptr;
+        };
+        QListWidgetItem *shortItem = find(u"too short"_s);
+        QVERIFY(shortItem);
+        QVERIFY(shortItem->data(Qt::UserRole + 2).toBool()); // an error
+        QVERIFY(!shortItem->icon().isNull());
+        QVERIFY(shortItem->icon().cacheKey() != find(u"not placed"_s)->icon().cacheKey()); // not the warning icon
+        QVERIFY(!find(u"not placed"_s)->data(Qt::UserRole + 2).toBool());
+
+        lead.crimpB = u""_s;           // a fixed-length cord
+        lead.lengthOverrideMm = 100000; // 100 m of slack
+        document.model()->reset(h);
+        panel.refresh();
+        QListWidgetItem *slack = find(u"longer than its route needs"_s);
+        QVERIFY(slack);
+        QVERIFY(!slack->data(Qt::UserRole + 2).toBool()); // a warning
+        preferences::setSlackWarning(false);
+        panel.refresh();
+        QVERIFY(!find(u"longer than its route needs"_s));
+        QSettings().clear();
+    }
+
+    // Activating a supplied-length problem selects its wire (not a layout segment).
+    void suppliedLengthProblemSelectsTheWire()
+    {
+        QTemporaryDir dir;
+        const QString file = dir.filePath(u"short.tbh"_s);
+        Harness h = sample();
+        h.wires[0].premade = PremadeTag{u"PT-1"_s, u"i1"_s};
+        h.wires[0].crimpA = u""_s;
+        h.wires[0].lengthOverrideMm = 1.0;
+        QVERIFY(io::writeTbhFile(file, h, nullptr));
+        Theme theme;
+        MainWindow window(&theme);
+        window.show();
+        QVERIFY(window.openFile(file));
+        auto *panel = window.findChild<ProblemsPanel *>();
+        QVERIFY(panel);
+        QListWidgetItem *item = nullptr;
+        QTRY_VERIFY((item = [&]() -> QListWidgetItem * {
+            for (int i = 0; i < panel->count(); ++i)
+                if (panel->item(i)->text().contains(u"too short"_s))
+                    return panel->item(i);
+            return nullptr;
+        }()));
+        emit panel->itemActivated(item);
+        auto *selection = window.findChild<SelectionModel *>();
+        QCOMPARE(selection->selection().wires, QSet<QString>{h.wires[0].id});
+        QVERIFY(selection->selection().layoutSegments.isEmpty());
     }
 
     // M3 acceptance: clicking a wire in the schematic shows its explained length.

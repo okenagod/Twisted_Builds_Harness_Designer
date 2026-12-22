@@ -642,6 +642,7 @@ void MainWindow::createDocks()
     addDockWidget(Qt::RightDockWidgetArea, propertiesDock);
 
     auto *problems = new ProblemsPanel(m_document, this);
+    m_problems = problems;
     problems->setAccessibleName(tr("Problems"));
     auto *problemsDock = new QDockWidget(tr("Problems"), this);
     problemsDock->setObjectName(QStringLiteral("problemsDock"));
@@ -661,7 +662,8 @@ void MainWindow::createDocks()
                         selection.freeEnds.insert(id);
                     showEditor(m_schematic);
                 } else if (kind == calc::Problem::Kind::UnroutedWire
-                    || kind == calc::Problem::Kind::DuplicateCircuitId) {
+                    || kind == calc::Problem::Kind::DuplicateCircuitId
+                    || kind == calc::Problem::Kind::SuppliedTooShort || kind == calc::Problem::Kind::SuppliedSlack) {
                     selection.wires.insert(id);
                     showEditor(m_schematic);
                 } else if (kind == calc::Problem::Kind::ConnectorNotInLayout) {
@@ -790,6 +792,8 @@ void MainWindow::createMenus()
                                                        reloadLibraries();
                                                    m_document->partWarnings()->refresh();
                                                    m_bom->applyPreferences();
+                                                   if (m_problems)
+                                                       m_problems->refresh();
                                                }
                                            });
     preferences->setMenuRole(QAction::PreferencesRole);

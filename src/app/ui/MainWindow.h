@@ -27,6 +27,7 @@ namespace tbh::app {
 
 class Autosave;
 class BomView;
+class ProblemsPanel;
 class CanvasView;
 class Document;
 class Highlighter;
@@ -158,6 +159,7 @@ private:
     SheetTabBar *m_sheetTabs = nullptr;
     LayoutEditor *m_layout = nullptr;
     BomView *m_bom = nullptr;
+    ProblemsPanel *m_problems = nullptr; // refreshed when Preferences change what is checked
     Highlighter *m_highlighter = nullptr;
     Autosave *m_autosave = nullptr;
     QLabel *m_autosaveStatus = nullptr; // "Autosaved 12:03" in the status bar

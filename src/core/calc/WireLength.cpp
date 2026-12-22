@@ -8,6 +8,7 @@
 #include "model/Queries.h"
 
 #include <QCoreApplication>
+#include <QLocale>
 #include <QSet>
 
 #include <algorithm>
@@ -461,7 +462,7 @@ QString routeStatusReason(const Harness &harness, const Wire &wire, RouteStatus 
     return {};
 }
 
-std::vector<Problem> findProblems(const Harness &harness, const Library &library)
+std::vector<Problem> findProblems(const Harness &harness, const Library &library, const ProblemOptions &options)
 {
     std::vector<Problem> problems;
     auto add = [&](Problem::Kind kind, const QString &itemId, const QString &message) {
@@ -475,6 +476,51 @@ std::vector<Problem> findProblems(const Harness &harness, const Library &library
         const QString reason = routeStatusReason(harness, w, route.status);
         add(Problem::Kind::UnroutedWire, w.id,
                             Tr::tr("Wire %1 is not routed: %2.").arg(describeWire(harness, w), reason));
+    }
+    // #16 length check: supplied (pre-made) wires against what their route needs (routed
+    // base + end allowances; no service loop or rounding, which are build allowances).
+    auto length = [&](double mm) {
+        const int decimals = harness.info.units == Units::Inches ? 2 : 1;
+        QString text = QLocale().toString(mmToUnits(mm, harness.info.units), 'f', decimals);
+        const QString zero = QLocale().decimalPoint() + QString(decimals, QLatin1Char('0'));
+        if (text.endsWith(zero))
+            text.chop(zero.size());
+        return text + QLatin1Char(' ') + unitsSymbol(harness.info.units);
+    };
+    constexpr double kTolerance = 0.05; // mm: lengths equal at the printed precision
+    for (const Wire &w : harness.wires) {
+        if (!w.premade.isSet() || w.factory || !w.lengthOverrideMm)
+            continue;
+        Wire asRouted = w;
+        asRouted.lengthOverrideMm.reset();
+        const WireLength routed = wireLength(harness, graph, asRouted);
+        if (routed.status != RouteStatus::Ok)
+            continue; // reported as not routed
+        const double needed = routed.baseMm + routed.endAllowanceAMm + routed.endAllowanceBMm;
+        const double supplied = *w.lengthOverrideMm;
+        const QString name = describeWire(harness, w);
+        auto error = [&](const QString &message) {
+            add(Problem::Kind::SuppliedTooShort, w.id, message);
+            problems.back().error = true;
+        };
+        const bool fixed = w.crimpA && w.crimpB;
+        if (supplied + kTolerance < needed) {
+            error(Tr::tr("Wire %1 from %2 is too short: supplied %3, its route needs %4.")
+                      .arg(name, w.premade.partNumber, length(supplied), length(needed)));
+        } else if (!fixed && w.trimToMm && *w.trimToMm > supplied + kTolerance) {
+            error(Tr::tr("Wire %1 from %2: Trim to %3 is longer than the supplied %4.")
+                      .arg(name, w.premade.partNumber, length(*w.trimToMm), length(supplied)));
+        } else if (!fixed && w.trimToMm && *w.trimToMm + kTolerance < needed) {
+            error(Tr::tr("Wire %1 from %2: Trim to %3 is shorter than its route needs (%4).")
+                      .arg(name, w.premade.partNumber, length(*w.trimToMm), length(needed)));
+        } else if (fixed && options.slackWarning
+                   && supplied > needed + std::max(needed * options.slackPercent / 100.0, options.slackMinMm)
+                                     + kTolerance) {
+            add(Problem::Kind::SuppliedSlack, w.id,
+                Tr::tr("Wire %1 from %2 is %3 longer than its route needs (supplied %4, needs %5): extra "
+                       "wire to coil up.")
+                    .arg(name, w.premade.partNumber, length(supplied - needed), length(supplied), length(needed)));
+        }
     }
     QSet<QString> inLayout;
     for (const LayoutNode &n : harness.layoutNodes) {

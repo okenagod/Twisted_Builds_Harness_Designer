@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "model/Harness.h"
+
 #include <QDialog>
 
 class QCheckBox;
 class QComboBox;
+class QDoubleSpinBox;
 class QLineEdit;
 class QPlainTextEdit;
 class QSpinBox;
@@ -48,6 +51,11 @@ private:
     QLineEdit *m_companyName = nullptr;
     LibraryFoldersBox *m_libraries;
     SpliceCoveringEditor *m_spliceCovering = nullptr;
+    // #16: the slack warning of supplied wires crimped at both ends (Pre-made Parts tab).
+    QCheckBox *m_slackWarning = nullptr;
+    QSpinBox *m_slackPercent = nullptr;
+    QDoubleSpinBox *m_slackMin = nullptr;
+    Units m_slackUnits = Units::Inches;
     bool m_librariesChanged = false;
 
 public:

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "calc/WireLength.h"
 #include "model/Harness.h"
 
 // Per-user application preferences, persisted in QSettings.
@@ -89,6 +90,17 @@ void setCompanyName(const QString &name);
 // heat shrink, Auto, 1 in (25.4 mm), either kind.
 SpliceCovering newSpliceCovering();
 void setNewSpliceCovering(const SpliceCovering &covering);
+// #16 length check (Dale: configurable): warn when a supplied wire crimped at both ends is
+// longer than its route needs by more than `percent` of that and at least `minMm`. Default on,
+// 20 %, 6 in (152.4 mm).
+bool slackWarning();
+void setSlackWarning(bool on);
+double slackPercent();
+void setSlackPercent(double percent);
+double slackMinMm();
+void setSlackMinMm(double mm);
+// The three above, for calc::findProblems().
+calc::ProblemOptions problemOptions();
 // The quick choices offered first. Default: 12V+, 5V+, GND, Sensor GND, Unused.
 QStringList circuitSuggestionDefaults();
 void setCircuitSuggestionDefaults(const QStringList &texts);

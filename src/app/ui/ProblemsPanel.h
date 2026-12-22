@@ -17,13 +17,16 @@ class ProblemsPanel : public QListWidget
 public:
     explicit ProblemsPanel(Document *document, QWidget *parent = nullptr);
 
+    // Lists the problems again now (also after Preferences change what is checked). Errors
+    // (Problem::error) get the error icon and Qt::UserRole + 2 = true.
+    void refresh();
+
 signals:
     void countChanged(int count);
     void problemActivated(tbh::calc::Problem::Kind kind, const QString &itemId);
 
 private:
     void scheduleRefresh();
-    void refresh();
 
     Document *m_document;
     bool m_pending = false;

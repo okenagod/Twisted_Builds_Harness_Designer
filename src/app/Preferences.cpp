@@ -108,6 +108,41 @@ void setNewSpliceCovering(const SpliceCovering &covering)
     settings.setValue(kSpliceCoveringPickKey, QString::fromLatin1(picks[int(covering.autoPick)]));
 }
 
+bool slackWarning()
+{
+    return QSettings().value("preferences/slackWarning", true).toBool();
+}
+
+void setSlackWarning(bool on)
+{
+    QSettings().setValue("preferences/slackWarning", on);
+}
+
+double slackPercent()
+{
+    return std::clamp(QSettings().value("preferences/slackPercent", 20.0).toDouble(), 0.0, 500.0);
+}
+
+void setSlackPercent(double percent)
+{
+    QSettings().setValue("preferences/slackPercent", std::clamp(percent, 0.0, 500.0));
+}
+
+double slackMinMm()
+{
+    return std::clamp(QSettings().value("preferences/slackMinMm", 152.4).toDouble(), 0.0, 10000.0);
+}
+
+void setSlackMinMm(double mm)
+{
+    QSettings().setValue("preferences/slackMinMm", std::clamp(mm, 0.0, 10000.0));
+}
+
+calc::ProblemOptions problemOptions()
+{
+    return calc::ProblemOptions{slackWarning(), slackPercent(), slackMinMm()};
+}
+
 int newWireSpacing()
 {
     bool ok = false;

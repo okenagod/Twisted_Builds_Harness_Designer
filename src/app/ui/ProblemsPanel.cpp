@@ -45,14 +45,18 @@ void ProblemsPanel::scheduleRefresh()
 void ProblemsPanel::refresh()
 {
     clear();
-    auto problems = calc::findProblems(m_document->model()->harness(), m_document->model()->library());
+    auto problems = calc::findProblems(m_document->model()->harness(), m_document->model()->library(),
+                                       preferences::problemOptions());
     if (!preferences::checkParts())
         std::erase_if(problems, [](const calc::Problem &p) { return p.kind == calc::Problem::Kind::PartMismatch; });
-    const QIcon icon = style()->standardIcon(QStyle::SP_MessageBoxWarning);
+    const QIcon warning = style()->standardIcon(QStyle::SP_MessageBoxWarning);
+    const QIcon error = style()->standardIcon(QStyle::SP_MessageBoxCritical);
     for (const calc::Problem &p : problems) {
-        auto *item = new QListWidgetItem(icon, p.message, this);
+        auto *item = new QListWidgetItem(p.error ? error : warning, p.message, this);
         item->setData(Qt::UserRole, int(p.kind));
         item->setData(Qt::UserRole + 1, p.itemId);
+        item->setData(Qt::UserRole + 2, p.error);
+        item->setToolTip(p.error ? tr("Error: it cannot be built as drawn") : tr("Warning"));
     }
     emit countChanged(int(problems.size()));
 }

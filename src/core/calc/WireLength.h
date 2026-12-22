@@ -183,7 +183,13 @@ struct Problem
         CableSplit,
         CableWithoutDiameter,
         ProtectionOutsideSegment, // itemId: the segment
-        ConnectorNotInLayout      // itemId: the connector
+        ConnectorNotInLayout,     // itemId: the connector
+        // #16 (D12-6): a supplied (pre-made) wire too short for its route, or its typed Trim to
+        // longer than the supplied length or shorter than the route needs. An error.
+        SuppliedTooShort, // itemId: the wire
+        // #16 (D12-7): a fixed-length supplied wire (both ends crimped) with much more length
+        // than its route needs (ProblemOptions). A warning.
+        SuppliedSlack // itemId: the wire
     };
     Kind kind;
     QString itemId; // wire, segment, connector, free end or cable id
@@ -192,6 +198,18 @@ struct Problem
     // or plug). Empty for a free end and for other kinds.
     QString pinId;
     std::optional<PinPartKind> partKind;
+    // An error (it cannot be built as drawn) rather than a warning. Only SuppliedTooShort.
+    bool error = false;
+};
+
+// User choices for findProblems() (Edit > Preferences). The slack warning: a supplied wire
+// with both ends crimped warns when its supplied length is over what its route needs by more
+// than slackPercent of that, and at least slackMinMm.
+struct ProblemOptions
+{
+    bool slackWarning = true;
+    double slackPercent = 20.0;
+    double slackMinMm = 152.4; // 6 in
 };
 
 // Issues the user should fix: unrouted wires, segments without a length, assigned
@@ -199,7 +217,7 @@ struct Problem
 // more than one wire (one problem per id, on its second wire), and connector parts that do
 // not suit their wires or housing (partProblems()), twisted cables whose routed conductors
 // do not all take the same route (the twist would split), and bought cables without a
-// jacket diameter.
-std::vector<Problem> findProblems(const Harness &harness, const Library &library);
+// jacket diameter; #16 the length check of supplied (pre-made) wires.
+std::vector<Problem> findProblems(const Harness &harness, const Library &library, const ProblemOptions &options = {});
 
 } // namespace tbh::calc

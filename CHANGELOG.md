@@ -133,7 +133,10 @@
   needs, or to a *Trim to* you type in the wire's Properties (to stagger splices or cut down a
   long lead). Its pinout heading names the part. What a copy's part fixes (housing, contacts,
   its leads' wire and supplied length) is read-only in Properties until you *Detach from
-  pre-made part*.
+  pre-made part*. The Problems panel checks supplied wires against their route: too short
+  (or a *Trim to* longer than the supplied length) is an error, shown with an error icon; a
+  cord crimped at both ends that is over its route by more than 20 % and 6 in is a warning
+  (Preferences, *Pre-made Parts*).
 
 ### Works offline
 - The program needs no internet connection for anything: copy it from a USB stick onto a shop
