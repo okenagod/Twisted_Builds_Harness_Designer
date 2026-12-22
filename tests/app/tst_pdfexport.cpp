@@ -363,6 +363,62 @@ private slots:
         QSettings().clear();
     }
 
+    // Phase 11 item 2, PM's rule (c): the description prints exactly once in every output by
+    // default: in the Notes box when a layout sheet prints, else on the title-block line
+    // (schematic only, the cut list alone, Current Sheet of a schematic sheet, Customer
+    // review). bomSample's outputs here are one sheet each, except the full package.
+    void descriptionNeverGoesMissing()
+    {
+        HarnessModel model;
+        Harness h = bomSample();
+        h.info.description = u"Camaro engine bay."_s;
+        model.reset(h);
+        auto printed = [&](PrintContent content, const PdfExportOptions &options) {
+            RecordingPrinter printer;
+            const int count = paintSheets(model, printer, content, options, nullptr);
+            QStringList all;
+            for (int i = 0; i < count; ++i)
+                all << printer.pageText(size_t(i)).split(u'\n');
+            return std::pair{count, all};
+        };
+        using Only = PdfExportOptions::Only;
+        PdfExportOptions full, schematicOnly, currentLayout, currentSchematic;
+        schematicOnly.layout = schematicOnly.cutList = schematicOnly.pinouts = false;
+        currentLayout.only = Only::Layout;
+        currentSchematic.only = Only::Schematic;
+        struct Case {
+            const char *name;
+            PrintContent content;
+            PdfExportOptions options;
+            bool notesBox;
+        };
+        for (const Case &c : {Case{"full package", PrintContent::BuildPackage, full, true},
+                              Case{"schematic only", PrintContent::BuildPackage, schematicOnly, false},
+                              Case{"cut list alone", PrintContent::CutList, PdfExportOptions{}, false},
+                              Case{"current layout sheet", PrintContent::BuildPackage, currentLayout, true},
+                              Case{"current schematic sheet", PrintContent::BuildPackage, currentSchematic, false}}) {
+            const auto [count, text] = printed(c.content, c.options);
+            QVERIFY2(count > 0, c.name);
+            QVERIFY2(text.count(u"Camaro engine bay."_s) == 1, c.name);
+            QVERIFY2(text.contains(u"Notes"_s) == c.notesBox, c.name);
+            QVERIFY2(text.contains(u"Description"_s) == !c.notesBox, c.name); // the title-block line
+        }
+        // The Customer review preset (schematic only, share-safe): once, on the line.
+        PdfExportOptions review;
+        for (const auto &preset : ExportOptionsDialog::presets())
+            if (preset.builtIn && !preset.choices.value(u"layout"_s).toBool())
+                ExportOptionsDialog::applyChoices(preset.choices, review);
+        QVERIFY(!review.layout);
+        QCOMPARE(printed(PrintContent::BuildPackage, review).second.count(u"Camaro engine bay."_s), 1);
+        // Description off: none anywhere, also without a layout sheet.
+        schematicOnly.description = false;
+        QCOMPARE(printed(PrintContent::BuildPackage, schematicOnly).second.count(u"Camaro engine bay."_s), 0);
+        // "also in the title block" still adds the line to every sheet with a layout sheet.
+        full.titleDescription = true;
+        const auto [count, all] = printed(PrintContent::BuildPackage, full);
+        QCOMPARE(all.count(u"Camaro engine bay."_s), count + 1);
+    }
+
     // #9: the harness description prints in full (line breaks kept) as Notes beside the
     // title block on the layout sheet only, and with "also in the title block" (off by
     // default since Phase 11, see descriptionPrintsOnce) on one line in every title block.
@@ -402,13 +458,13 @@ private slots:
         QVERIFY(notes.x() < caption.x() && line1.x() < caption.x());
         QVERIFY(notes.y() < line1.y() && line1.y() < line2.y());
 
-        // The cut list printed alone has the description in its title block too, no notes;
-        // by default (no title-block row) it has no description at all.
-        QCOMPARE(paintSheets(model, printer, PrintContent::CutList, withRow, nullptr), 1);
-        QVERIFY(texts(0).contains(u"Camaro engine bay. Route along the left frame rail."_s));
-        QVERIFY(!texts(0).contains(u"Notes"_s));
-        QCOMPARE(paintSheets(model, printer, PrintContent::CutList, PdfExportOptions{}, nullptr), 1);
-        QVERIFY(!texts(0).contains(u"Description"_s));
+        // The cut list printed alone has the description in its title block, no notes: by
+        // default too, as it has no layout sheet (descriptionNeverGoesMissing).
+        for (const PdfExportOptions &options : {withRow, PdfExportOptions{}}) {
+            QCOMPARE(paintSheets(model, printer, PrintContent::CutList, options, nullptr), 1);
+            QVERIFY(texts(0).contains(u"Camaro engine bay. Route along the left frame rail."_s));
+            QVERIFY(!texts(0).contains(u"Notes"_s));
+        }
 
         // Without a description: no description row, no notes.
         h.info.description = u"  \n "_s;
@@ -624,9 +680,15 @@ private slots:
         QVERIFY(!page.contains(u"of 4"_s));
         for (const QString &other : {u"Layout"_s, u"Wire Cut List"_s, u"Connector Pinouts"_s, u"Notes"_s})
             QVERIFY2(!page.split(u'\n').contains(other), qPrintable(other));
-        // The schematic sheet itself is the full package's sheet 2, but for the count.
+        // The schematic sheet itself is the full package's sheet 2, but for the count, and
+        // with no layout sheet the description is on its title-block line (Phase 11): as in a
+        // package with "also in the title block".
+        PdfExportOptions fullWithRow;
+        fullWithRow.titleDescription = true;
+        RecordingPrinter fullRow;
+        QCOMPARE(paintSheets(model, fullRow, PrintContent::BuildPackage, fullWithRow, nullptr), 4);
         QCOMPARE(withSheetCount(customer.pageText(0), 1).replace(u"1 of N"_s, u"n of N"_s),
-                 withSheetCount(full.pageText(1), 4).replace(u"2 of N"_s, u"n of N"_s));
+                 withSheetCount(fullRow.pageText(1), 4).replace(u"2 of N"_s, u"n of N"_s));
 
         // Layout and BOM (a supplier quote): 2 sheets, the layout keeps its Notes box.
         PdfExportOptions quote;

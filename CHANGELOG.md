@@ -6,7 +6,8 @@
 - **The harness description prints** ([#9](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/9)):
   in full in a *Notes* box beside the title block on the layout sheet, and if you tick *also in
   the title block of every sheet*, on one line in every sheet's title block too (off by default,
-  so it prints once).
+  so it prints once). Printouts without the layout sheet (schematic only, the cut list alone)
+  put it on the title-block line instead, so it is never left out.
 - **Choose what goes in the build package** ([#12](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/12)).
   Before exporting or printing you pick the page size and what to include; the choices are
   remembered. Untouched, the package prints exactly as before.

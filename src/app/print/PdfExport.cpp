@@ -168,17 +168,19 @@ bool hasCompanyRow(const PdfExportOptions &options)
     return !options.logo.isNull() || !companyLines(options).isEmpty();
 }
 
-// The title block's Description row ("" = none): only with Description and its "also in
-// the title block" sub-option (Phase 11: off by default, the Notes box has the text).
-QString titleRow(const HarnessInfo &info, const PdfExportOptions &options)
+// The title block's Description row ("" = none). Phase 11, the description prints exactly
+// once by default: with a layout sheet (`notesBox`) in its Notes box, so the row only with
+// "also in the title block"; without one (schematic only, the cut list alone, Current Sheet
+// of a schematic sheet) on this row of every title block. Nothing with Description off.
+QString titleRow(const HarnessInfo &info, const PdfExportOptions &options, bool notesBox)
 {
-    return options.description && options.titleDescription ? titleDescription(info) : QString();
+    return options.description && (options.titleDescription || !notesBox) ? titleDescription(info) : QString();
 }
 
-qreal titleBlockHeight(const HarnessInfo &info, const PdfExportOptions &options)
+qreal titleBlockHeight(const HarnessInfo &info, const PdfExportOptions &options, bool notesBox)
 {
     return (hasCompanyRow(options) ? kTitleCompanyHeight : 0) + kTitleNameHeight
-           + (titleRow(info, options).isEmpty() ? 3 : 4) * kTitleRowHeight;
+           + (titleRow(info, options, notesBox).isEmpty() ? 3 : 4) * kTitleRowHeight;
 }
 
 qreal titleBlockWidth(const QRectF &frame)
@@ -606,12 +608,12 @@ void drawCompanyRow(QPainter &p, const QRectF &row, const PdfExportOptions &opti
 }
 
 QRectF drawTitleBlock(QPainter &p, const QRectF &frame, const HarnessInfo &info, const PdfExportOptions &options,
-                      int sheet, int sheets)
+                      bool notesBox, int sheet, int sheets)
 {
     const qreal width = titleBlockWidth(frame);
     const qreal nameHeight = kTitleNameHeight;
     const qreal rowHeight = kTitleRowHeight;
-    const qreal height = titleBlockHeight(info, options);
+    const qreal height = titleBlockHeight(info, options, notesBox);
     QRectF box(frame.right() - width, frame.bottom() - height, width, height);
     p.setBrush(Qt::white);
     p.setPen(QPen(kInk, pt(0.8)));
@@ -637,7 +639,7 @@ QRectF drawTitleBlock(QPainter &p, const QRectF &frame, const HarnessInfo &info,
     const qreal half = width / 2;
     field(QRectF(box.left(), box.top(), width, nameHeight), Tr::tr("Harness"), info.name, 11, true);
     qreal top = box.top() + nameHeight;
-    if (const QString description = titleRow(info, options); !description.isEmpty()) {
+    if (const QString description = titleRow(info, options, notesBox); !description.isEmpty()) {
         field(QRectF(box.left(), top, width, rowHeight), Tr::tr("Description"), description, 8, false);
         top += rowHeight;
     }
@@ -889,7 +891,15 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
     // Content sits inside the frame, below the sheet heading and above the title block.
     const qreal inset = pt(10);
     const qreal headingHeight = pt(26);
-    const qreal titleHeight = titleBlockHeight(harness.info, options);
+    // Export / Print Current Sheet: that sheet alone, as in the package (the sheet boxes are
+    // not used).
+    using Only = PdfExportOptions::Only;
+    const bool drawings = what == PrintContent::BuildPackage;
+    const bool onlyOne = drawings && options.only != Only::Package;
+    const bool printLayout = onlyOne ? options.only == Only::Layout : options.layout;
+    // A layout sheet prints, so the description goes in its Notes box (see titleRow()).
+    const bool withNotesBox = drawings && printLayout;
+    const qreal titleHeight = titleBlockHeight(harness.info, options, withNotesBox);
     // The share-safe notice gets a strip under the heading (none by default).
     const QString notice =
         options.notice ? noticeText(options.noticeText,
@@ -918,12 +928,6 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
     }
 
     std::vector<Sheet> sheets;
-    const bool drawings = what == PrintContent::BuildPackage;
-    // Export / Print Current Sheet: that sheet alone, as in the package (the sheet boxes are
-    // not used).
-    using Only = PdfExportOptions::Only;
-    const bool onlyOne = drawings && options.only != Only::Package;
-    const bool printLayout = onlyOne ? options.only == Only::Layout : options.layout;
     const bool printSchematic = onlyOne ? options.only == Only::Schematic : options.schematic;
     const QString onlySheet = options.only == Only::Schematic
                                   ? harness.schematic.resolvedSheetId(options.onlySchematicSheet)
@@ -1072,7 +1076,7 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
         painter.restore();
         if (withNotes)
             drawNotes(painter, notesBox, notes);
-        drawTitleBlock(painter, frame, harness.info, options, i + 1, count);
+        drawTitleBlock(painter, frame, harness.info, options, withNotesBox, i + 1, count);
         drawFrame();
     }
     painter.end();
