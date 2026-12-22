@@ -88,6 +88,7 @@ private:
     QLabel *m_noSheets = nullptr;
     // Phase 9 D: share-safe copies.
     QCheckBox *m_hidePartNumbers = nullptr;
+    QCheckBox *m_hideHarnessPartNumber = nullptr;
     QCheckBox *m_hideManufacturers = nullptr;
     QCheckBox *m_hideLengths = nullptr;
     QCheckBox *m_notice = nullptr;

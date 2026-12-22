@@ -1084,6 +1084,8 @@ QString noticeText(const QString &text, const QString &company, int year)
 
 Harness shareSafeHarness(Harness h, const PdfExportOptions &options)
 {
+    if (options.hideHarnessPartNumber)
+        h.info.partNumber.clear();
     if (options.hidePartNumbers) {
         for (Connector &c : h.connectors) {
             c.partNumber.clear();

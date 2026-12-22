@@ -1003,6 +1003,81 @@ private slots:
         QSettings().clear();
     }
 
+    // Dale (#16 round): "Hide the harness part number", a share-safe box of its own, off by
+    // default and off in Customer review: the title block's part number on every sheet goes
+    // (its "Part number" label stays, empty); everything else prints as before.
+    void hideTheHarnessPartNumber()
+    {
+        QSettings().clear();
+        Harness h = bomSample();
+        h.info.partNumber = u"HN-4711"_s;
+        HarnessModel model;
+        model.reset(h);
+        PdfExportOptions all;
+        all.bom = true;
+        auto printed = [&](const PdfExportOptions &options) {
+            RecordingPrinter printer;
+            const int n = paintSheets(model, printer, PrintContent::BuildPackage, options, nullptr);
+            QStringList texts;
+            for (const auto &page : printer.pages())
+                for (const PrintedText &t : page)
+                    texts << t.text;
+            return std::pair{n, texts};
+        };
+        QVERIFY(!PdfExportOptions{}.hideHarnessPartNumber);
+        const auto [count, full] = printed(all);
+        QVERIFY(count >= 4);
+        QCOMPARE(full.count(u"HN-4711"_s), count); // once per sheet, in the title block
+        PdfExportOptions others = all;
+        others.hidePartNumbers = others.hideManufacturers = others.hideLengths = true;
+        QCOMPARE(printed(others).second.count(u"HN-4711"_s), count); // the other boxes keep it
+        PdfExportOptions hidden = all;
+        hidden.hideHarnessPartNumber = true;
+        const auto [hiddenCount, noNumber] = printed(hidden);
+        QCOMPARE(hiddenCount, count);
+        QVERIFY(std::none_of(noNumber.begin(), noNumber.end(), [](const QString &t) { return t.contains(u"HN-4711"_s); }));
+        QCOMPARE(noNumber.count(u"Part number"_s), full.count(u"Part number"_s)); // labels unchanged
+        QVERIFY(noNumber.contains(u"ECU-PN"_s)); // connector part numbers still print
+        QCOMPARE(noNumber.size(), full.size() - count);
+
+        // The dialog: its own box, off by default and in Customer review; chosen, it goes into
+        // the options, is remembered, and a preset keeps it.
+        auto harnessBox = [](ExportOptionsDialog &d) -> QCheckBox * {
+            for (QCheckBox *box : d.findChildren<QCheckBox *>())
+                if (box->text().remove(u'&').startsWith(u"Hide the harness part number"_s))
+                    return box;
+            return nullptr;
+        };
+        ExportOptionsDialog dialog(u"Export"_s, QPageSize::Letter, true);
+        QVERIFY(dialog.sizeHint().height() < 600);
+        QCheckBox *box = harnessBox(dialog);
+        QVERIFY(box && !box->isChecked());
+        QVERIFY(dialog.selectPreset(u"Customer review"_s));
+        QVERIFY(!box->isChecked());
+        PdfExportOptions review;
+        dialog.applyTo(review);
+        QVERIFY(review.hidePartNumbers && !review.hideHarnessPartNumber);
+        box->setChecked(true);
+        QVERIFY(dialog.currentPreset().isEmpty()); // no longer Customer review
+        PdfExportOptions chosen;
+        dialog.applyTo(chosen);
+        QVERIFY(chosen.hideHarnessPartNumber);
+        QVERIFY(ExportOptionsDialog::choicesOf(chosen).value(u"hideHarnessPartNumber"_s).toBool());
+        PdfExportOptions fromPreset;
+        ExportOptionsDialog::applyChoices(ExportOptionsDialog::choicesOf(chosen), fromPreset);
+        QVERIFY(fromPreset.hideHarnessPartNumber);
+        PdfExportOptions oldPreset; // saved before this box: off
+        ExportOptionsDialog::applyChoices({{u"hidePartNumbers"_s, true}}, oldPreset);
+        QVERIFY(!oldPreset.hideHarnessPartNumber);
+        dialog.accept();
+        PdfExportOptions saved;
+        ExportOptionsDialog::applySaved(saved);
+        QVERIFY(saved.hideHarnessPartNumber);
+        ExportOptionsDialog again(u"Export"_s, QPageSize::Letter, true);
+        QVERIFY(harnessBox(again)->isChecked());
+        QSettings().clear();
+    }
+
     // Phase 9 C: presets. Built in: Full build package (the defaults), Customer review (the
     // schematic alone, every share-safe option), Supplier quote (layout and BOM); the
     // user's own are saved, renamed and deleted in the app settings. The drop-down names the

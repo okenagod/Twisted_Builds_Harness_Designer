@@ -50,6 +50,9 @@ struct PdfExportOptions
     bool hidePartNumbers = false;
     bool hideManufacturers = false;
     bool hideLengths = false;
+    // Dale (#16 round): the harness's own part number in every title block (its label stays).
+    // Off by default and in the Customer review preset.
+    bool hideHarnessPartNumber = false;
     // A notice under every sheet's heading, e.g. "CONFIDENTIAL - for review only. © {year}
     // {company}" (see noticeText()). `companyName`: Preferences company name, used when the
     // harness names no copyright owner. Nothing is printed when `notice` is off.
@@ -79,8 +82,8 @@ QString defaultNoticeText();
 // from a "©" before {company} (or {company} alone) to the end of that sentence, so the
 // default reads "CONFIDENTIAL - for review only." (REQUIREMENTS.md R2: no built-in name).
 QString noticeText(const QString &text, const QString &company, int year);
-// The harness as printed with `options`' share-safe choices: part numbers and manufacturer
-// names cleared where they are asked to be hidden.
+// The harness as printed with `options`' share-safe choices: part numbers (the harness's own
+// too, with hideHarnessPartNumber) and manufacturer names cleared where they are asked to be hidden.
 Harness shareSafeHarness(Harness harness, const PdfExportOptions &options);
 
 // Keys of the wire cut list's columns, in the order of the BOM's Cut List tab: cut, number,

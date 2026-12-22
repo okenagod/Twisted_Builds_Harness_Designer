@@ -36,6 +36,7 @@ constexpr auto kSchematicKey = "export/schematic";
 constexpr auto kCutListKey = "export/cutList";
 constexpr auto kPinoutsKey = "export/pinouts";
 constexpr auto kHidePartNumbersKey = "export/hidePartNumbers";
+constexpr auto kHideHarnessPartNumberKey = "export/hideHarnessPartNumber";
 constexpr auto kHideManufacturersKey = "export/hideManufacturers";
 constexpr auto kHideLengthsKey = "export/hideLengths";
 constexpr auto kNoticeKey = "export/notice";
@@ -47,7 +48,8 @@ const QStringList &choiceKeys()
 {
     static const QStringList keys = {u"layout"_s, u"schematic"_s, u"cutList"_s, u"pinouts"_s, u"bom"_s,
                                      u"description"_s, u"titleDescription"_s, u"flagNotes"_s, u"hidePartNumbers"_s,
-                                     u"hideManufacturers"_s, u"hideLengths"_s, u"notice"_s, u"noticeText"_s};
+                                     u"hideManufacturers"_s, u"hideLengths"_s, u"hideHarnessPartNumber"_s,
+                                     u"notice"_s, u"noticeText"_s};
     return keys;
 }
 
@@ -188,11 +190,19 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
         auto *shareLayout = new QVBoxLayout(share);
         m_hidePartNumbers = new QCheckBox(tr("Hide part &numbers (connectors, terminals, seals, cables, BOM)"), share);
         m_hidePartNumbers->setChecked(saved.hidePartNumbers);
-        m_hidePartNumbers->setToolTip(tr("The harness's own part number in the title block still prints"));
+        m_hidePartNumbers->setToolTip(tr("The harness's own part number in the title block has its own box"));
         shareLayout->addWidget(m_hidePartNumbers);
+        m_hideHarnessPartNumber = new QCheckBox(tr("Hide the &harness part number (title block)"), share);
+        m_hideHarnessPartNumber->setChecked(saved.hideHarnessPartNumber);
+        m_hideHarnessPartNumber->setToolTip(tr("Leaves the Part number field of every sheet's title block empty"));
         m_hideManufacturers = new QCheckBox(tr("Hide &manufacturer names"), share);
         m_hideManufacturers->setChecked(saved.hideManufacturers);
-        shareLayout->addWidget(m_hideManufacturers);
+        // One row for both (the dialog stays under 600 px tall).
+        auto *namesRow = new QHBoxLayout;
+        namesRow->addWidget(m_hideManufacturers);
+        namesRow->addWidget(m_hideHarnessPartNumber);
+        namesRow->addStretch();
+        shareLayout->addLayout(namesRow);
         m_hideLengths = new QCheckBox(tr("Hide &lengths (layout dimensions, cut lengths, BOM lengths)"), share);
         m_hideLengths->setChecked(saved.hideLengths);
         shareLayout->addWidget(m_hideLengths);
@@ -224,7 +234,7 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
 QList<QCheckBox *> ExportOptionsDialog::choiceBoxes() const
 {
     return {m_layout, m_schematic, m_cutList, m_pinouts, m_bom, m_notes, m_flagNotes,
-            m_hidePartNumbers, m_hideManufacturers, m_hideLengths, m_notice};
+            m_hidePartNumbers, m_hideHarnessPartNumber, m_hideManufacturers, m_hideLengths, m_notice};
 }
 
 std::vector<ExportOptionsDialog::Preset> ExportOptionsDialog::presets()
@@ -259,6 +269,7 @@ QVariantMap ExportOptionsDialog::choicesOf(const PdfExportOptions &o)
             {u"hidePartNumbers"_s, o.hidePartNumbers},
             {u"hideManufacturers"_s, o.hideManufacturers},
             {u"hideLengths"_s, o.hideLengths},
+            {u"hideHarnessPartNumber"_s, o.hideHarnessPartNumber},
             {u"notice"_s, o.notice},
             {u"noticeText"_s, o.noticeText.trimmed().isEmpty() ? defaultNoticeText() : o.noticeText}};
 }
@@ -284,6 +295,7 @@ void ExportOptionsDialog::applyChoices(const QVariantMap &c, PdfExportOptions &o
     flag(u"hidePartNumbers"_s, o.hidePartNumbers);
     flag(u"hideManufacturers"_s, o.hideManufacturers);
     flag(u"hideLengths"_s, o.hideLengths);
+    flag(u"hideHarnessPartNumber"_s, o.hideHarnessPartNumber); // older presets: off
     flag(u"notice"_s, o.notice);
     if (c.contains(u"noticeText"_s))
         o.noticeText = c.value(u"noticeText"_s).toString();
@@ -303,6 +315,7 @@ void ExportOptionsDialog::setChoices(const PdfExportOptions &o)
     m_hidePartNumbers->setChecked(o.hidePartNumbers);
     m_hideManufacturers->setChecked(o.hideManufacturers);
     m_hideLengths->setChecked(o.hideLengths);
+    m_hideHarnessPartNumber->setChecked(o.hideHarnessPartNumber);
     m_notice->setChecked(o.notice);
     m_noticeText->setText(o.noticeText.trimmed().isEmpty() ? defaultNoticeText() : o.noticeText);
     m_settingChoices = false;
@@ -466,6 +479,7 @@ void ExportOptionsDialog::applyTo(PdfExportOptions &options) const
         options.hidePartNumbers = m_hidePartNumbers->isChecked();
         options.hideManufacturers = m_hideManufacturers->isChecked();
         options.hideLengths = m_hideLengths->isChecked();
+        options.hideHarnessPartNumber = m_hideHarnessPartNumber->isChecked();
         options.notice = m_notice->isChecked();
         options.noticeText = m_noticeText->text().trimmed().isEmpty() ? defaultNoticeText() : m_noticeText->text();
     }
@@ -494,6 +508,7 @@ void ExportOptionsDialog::save() const
         settings.setValue(QLatin1StringView(kHidePartNumbersKey), m_hidePartNumbers->isChecked());
         settings.setValue(QLatin1StringView(kHideManufacturersKey), m_hideManufacturers->isChecked());
         settings.setValue(QLatin1StringView(kHideLengthsKey), m_hideLengths->isChecked());
+        settings.setValue(QLatin1StringView(kHideHarnessPartNumberKey), m_hideHarnessPartNumber->isChecked());
         settings.setValue(QLatin1StringView(kNoticeKey), m_notice->isChecked());
         settings.setValue(QLatin1StringView(kNoticeTextKey), m_noticeText->text());
     }
@@ -542,6 +557,7 @@ void ExportOptionsDialog::applySaved(PdfExportOptions &options)
     options.hidePartNumbers = settings.value(QLatin1StringView(kHidePartNumbersKey), false).toBool();
     options.hideManufacturers = settings.value(QLatin1StringView(kHideManufacturersKey), false).toBool();
     options.hideLengths = settings.value(QLatin1StringView(kHideLengthsKey), false).toBool();
+    options.hideHarnessPartNumber = settings.value(QLatin1StringView(kHideHarnessPartNumberKey), false).toBool();
     options.notice = settings.value(QLatin1StringView(kNoticeKey), false).toBool();
     options.noticeText = settings.value(QLatin1StringView(kNoticeTextKey)).toString();
     if (options.noticeText.trimmed().isEmpty())
