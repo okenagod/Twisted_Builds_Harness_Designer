@@ -79,7 +79,6 @@ private:
     QCheckBox *m_notes = nullptr;
     QCheckBox *m_bom = nullptr;
     QCheckBox *m_flagNotes = nullptr;
-    QCheckBox *m_balloons = nullptr;
     // Phase 9 A: which sheets the build package has (with m_bom).
     QCheckBox *m_layout = nullptr;
     QCheckBox *m_schematic = nullptr;

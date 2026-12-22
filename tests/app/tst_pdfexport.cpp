@@ -855,81 +855,6 @@ private slots:
         QSettings().clear();
     }
 
-    // BOM balloons step 2: the Item column (numbers as bom::itemNumbers(), worked out by hand
-    // in tst_bom: ECU-PN 1, ... SPL-1 9, wires 10-11, sleeving 12-14, TAPE 15), the check box
-    // on the BOM's row, remembered and carried by presets. Off: the BOM is as before.
-    void bomItemColumn()
-    {
-        QSettings().clear();
-        HarnessModel model;
-        model.reset(bomSample());
-        auto bomPage = [&](bool balloons) {
-            PdfExportOptions options;
-            options.bom = true;
-            options.balloons = balloons;
-            RecordingPrinter printer;
-            const int count = paintSheets(model, printer, PrintContent::BuildPackage, options, nullptr);
-            return printer.pageText(size_t(count - 1)).split(u'\n');
-        };
-        const QStringList plain = bomPage(false);
-        QVERIFY(plain.contains(u"Bill of Materials"_s));
-        QVERIFY(!plain.contains(u"Item"_s));
-        const QStringList items = bomPage(true);
-        QCOMPARE(items.count(u"Item"_s), 4); // the header of Parts, Wires, Sleeving, Other items
-        // Each row starts with its number: drawn left to right, the number comes first.
-        auto rowStartingWith = [&](const QString &number, const QString &next) {
-            for (qsizetype i = 0; i + 1 < items.size(); ++i)
-                if (items[i] == number && items[i + 1] == next)
-                    return true;
-            return false;
-        };
-        QVERIFY(rowStartingWith(u"1"_s, u"Connector"_s));        // ECU-PN
-        QVERIFY(rowStartingWith(u"9"_s, u"Splice"_s));           // SPL-1
-        QVERIFY(rowStartingWith(u"10"_s, u"RED"_s));             // first wire line
-        QVERIFY(rowStartingWith(u"12"_s, u"pet-6"_s));           // first sleeving line (no library here: its id)
-        QVERIFY(rowStartingWith(u"15"_s, u"TAPE"_s));            // the extra item
-        QCOMPARE(items.indexOf(u"ECU-PN"_s) - items.indexOf(u"1"_s), 2); // 1, Connector, ECU-PN
-        // Everything else on the page is unchanged: the same text less the Item cells.
-        QStringList stripped = items;
-        stripped.removeAll(u"Item"_s);
-        for (int n = 1; n <= 15; ++n)
-            stripped.removeOne(QString::number(n)); // first match: the Item cell comes first in its row
-        QCOMPARE(stripped, plain);
-
-        // The dialog: on the BOM's row, only with the BOM.
-        QSettings().setValue(u"export/bom"_s, false);
-        ExportOptionsDialog dialog(u"Export"_s, QPageSize::Letter, true);
-        QCheckBox *bom = nullptr, *balloons = nullptr;
-        for (QCheckBox *box : dialog.findChildren<QCheckBox *>()) {
-            if (box->text().startsWith(u"&Bill"_s))
-                bom = box;
-            if (box->text().startsWith(u"with item ball"_s))
-                balloons = box;
-        }
-        QVERIFY(bom && balloons);
-        QVERIFY(!balloons->isChecked()); // off by default
-        QVERIFY(!balloons->isEnabled());
-        bom->setChecked(true);
-        QVERIFY(balloons->isEnabled());
-        balloons->setChecked(true);
-        PdfExportOptions chosen;
-        dialog.applyTo(chosen);
-        QVERIFY(chosen.balloons);
-        dialog.accept();
-        PdfExportOptions again;
-        ExportOptionsDialog::applySaved(again);
-        QVERIFY(again.balloons);
-        // Presets carry it; the built-in ones leave it off.
-        QCOMPARE(ExportOptionsDialog::choicesOf(chosen).value(u"balloons"_s).toBool(), true);
-        for (const auto &preset : ExportOptionsDialog::presets())
-            if (preset.builtIn)
-                QCOMPARE(preset.choices.value(u"balloons"_s).toBool(), false);
-        PdfExportOptions fromPreset;
-        ExportOptionsDialog::applyChoices({{u"balloons"_s, true}}, fromPreset);
-        QVERIFY(fromPreset.balloons);
-        QSettings().clear();
-    }
-
     // #12 step 2: Bill of materials sheets after the pinouts, only when ticked; the other
     // sheets do not change.
     void bomSheetsWhenTicked()
@@ -1382,7 +1307,7 @@ private slots:
         for (QCheckBox *box : dialog.findChildren<QCheckBox *>()) {
             const bool sheetBox = box->text().startsWith(u"&Layout"_s) || box->text().startsWith(u"&Schematic"_s)
                                   || box->text().startsWith(u"&Cut"_s) || box->text().startsWith(u"P&inouts"_s)
-                                  || box->text().startsWith(u"&Bill"_s) || box->text().startsWith(u"with item ball"_s);
+                                  || box->text().startsWith(u"&Bill"_s);
             QCOMPARE(box->isVisible(), !sheetBox); // share-safe and On the sheets stay
         }
         for (QComboBox *combo : dialog.findChildren<QComboBox *>())

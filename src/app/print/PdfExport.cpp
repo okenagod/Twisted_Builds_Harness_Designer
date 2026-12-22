@@ -438,27 +438,15 @@ std::vector<TableBlock> pinoutBlocks(const Harness &harness)
 
 // The BOM tab's tables (as in the BOM CSV): parts, wire, cables, sleeving, other items; the
 // cut list prints on its own sheets. Empty sections are left out. Column widths follow the
-// longest text; columns of numbers are right aligned. `itemColumn`: an Item column first, the
-// BOM balloons' numbers (bom::itemNumbers()).
-std::vector<TableBlock> bomBlocks(const Harness &harness, const Library &library, bool itemColumn)
+// longest text; columns of numbers are right aligned.
+std::vector<TableBlock> bomBlocks(const Harness &harness, const Library &library)
 {
     const bom::Bom built = bom::buildBom(harness, library);
-    const bom::ItemNumbers items = bom::itemNumbers(built);
     std::vector<TableBlock> blocks;
     for (bom::CsvSection section : bom::kPrintedBomSections) {
-        std::vector<QStringList> rows = bom::sectionRows(built, section, harness.info.units);
+        const std::vector<QStringList> rows = bom::sectionRows(built, section, harness.info.units);
         if (rows.size() < 2)
             continue;
-        if (itemColumn) {
-            const std::vector<int> &numbers = section == bom::CsvSection::Parts      ? items.parts
-                                              : section == bom::CsvSection::Wires    ? items.wires
-                                              : section == bom::CsvSection::Cables   ? items.cables
-                                              : section == bom::CsvSection::Sleeving ? items.sleeving
-                                                                                     : items.extras;
-            rows.front().prepend(Tr::tr("Item"));
-            for (size_t r = 1; r < rows.size(); ++r)
-                rows[r].prepend(r - 1 < numbers.size() ? QString::number(numbers[r - 1]) : QString());
-        }
         TableBlock block;
         block.heading = bom::bomSectionTitle(section);
         const QStringList &header = rows.front();
@@ -1017,7 +1005,7 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
     if (drawings && options.bom && !onlyOne) {
         PdfExportOptions makers;
         makers.hideManufacturers = options.hideManufacturers;
-        bomTables = bomBlocks(shareSafeHarness(source.harness(), makers), model.library(), options.balloons);
+        bomTables = bomBlocks(shareSafeHarness(source.harness(), makers), model.library());
         dropColumns(bomTables, options);
     }
     if (!bomTables.empty()) {
