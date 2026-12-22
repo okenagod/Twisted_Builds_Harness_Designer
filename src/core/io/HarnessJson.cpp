@@ -56,6 +56,11 @@ constexpr EnumName<PinPartKind> kPinPartKinds[] = {{PinPartKind::Terminal, "term
                                                    {PinPartKind::Plug, "plug"}};
 constexpr EnumName<PremadeKind> kPremadeKinds[] = {{PremadeKind::Pigtail, "pigtail"},
                                                    {PremadeKind::PatchCord, "patchCord"}};
+constexpr EnumName<SpliceCoveringKind> kCoveringKinds[] = {{SpliceCoveringKind::HeatShrink, "heatShrink"},
+                                                           {SpliceCoveringKind::Tape, "tape"},
+                                                           {SpliceCoveringKind::Other, "other"}};
+constexpr EnumName<ShrinkPick> kShrinkPicks[] = {{ShrinkPick::AdhesiveLined, "adhesiveLined"},
+                                                 {ShrinkPick::Standard, "standard"}};
 constexpr EnumName<Gender> kGenders[] = {
     {Gender::None, "none"}, {Gender::Male, "male"}, {Gender::Female, "female"}};
 constexpr EnumName<GaugeSystem> kGaugeSystems[] = {
@@ -458,6 +463,18 @@ Splice readSplice(ObjectReader r)
     s.partNumber = r.string("partNumber");
     s.symbol = r.enumValue("symbol", kSchematicSymbols, SchematicSymbol::None);
     s.points = readConnectionPoints(r);
+    // Splice covering: absent = none.
+    if (const QJsonObject o = r.object("covering"); !o.isEmpty()) {
+        ObjectReader c(o, r.context() + QStringLiteral(".covering"));
+        const QJsonValue kind = o.value(u"kind");
+        if (!kind.isString() || !enumFromString(kCoveringKinds, kind.toString()))
+            fail(Tr::tr("%1: unknown value \"%2\" for \"kind\".").arg(c.context(), kind.toVariant().toString()));
+        s.covering.kind = c.enumValue("kind", kCoveringKinds, SpliceCoveringKind::Other);
+        s.covering.sleevingId = c.string("sleevingId");
+        s.covering.text = c.string("text");
+        s.covering.lengthMm = c.number("lengthMm", 25.4);
+        s.covering.autoPick = c.enumValue("autoPick", kShrinkPicks, ShrinkPick::Either);
+    }
     s.extra = r.extra();
     return s;
 }
@@ -917,6 +934,18 @@ QJsonObject writeSplice(const Splice &s)
     o[u"partNumber"] = s.partNumber;
     writeSymbol(o, s.symbol);
     writeConnectionPoints(o, s.points);
+    if (s.covering.kind == SpliceCoveringKind::None) {
+        o.remove(u"covering");
+    } else {
+        QJsonObject c{{u"kind"_s, enumToString(kCoveringKinds, s.covering.kind)}, {u"lengthMm"_s, s.covering.lengthMm}};
+        if (!s.covering.sleevingId.isEmpty())
+            c[u"sleevingId"] = s.covering.sleevingId;
+        if (!s.covering.text.isEmpty())
+            c[u"text"] = s.covering.text;
+        if (s.covering.autoPick != ShrinkPick::Either)
+            c[u"autoPick"] = enumToString(kShrinkPicks, s.covering.autoPick);
+        o[u"covering"] = c;
+    }
     return o;
 }
 
@@ -1289,6 +1318,7 @@ Library readLibrary(ObjectReader r)
         s.innerDiameterMm = sr.number("innerDiameterMm", 0.0, true);
         s.recoveredDiameterMm = sr.optionalNumber("recoveredDiameterMm");
         s.approximate = sr.boolean("approximate", false);
+        s.adhesiveLined = sr.boolean("adhesiveLined", false);
         s.extra = sr.extra();
         if (library.sleeving(s.id))
             fail(Tr::tr("Duplicate sleeving id \"%1\".").arg(s.id));
@@ -1330,6 +1360,10 @@ QJsonObject writeLibrary(const Library &library)
             o[u"recoveredDiameterMm"] = *s.recoveredDiameterMm;
         else
             o.remove(u"recoveredDiameterMm");
+        if (s.adhesiveLined)
+            o[u"adhesiveLined"] = true;
+        else
+            o.remove(u"adhesiveLined");
         sleevings.append(o);
     }
     QJsonArray connectorParts;

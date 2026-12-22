@@ -53,6 +53,20 @@ struct SleevingRecommendation
 };
 
 // Smallest entry of `family` whose inner diameter is >= D * (1 + margin).
+// Splice covering: the part over `splice` and how it fits the wires there (all wires ending
+// on it, bundled as bundleDiameter(), with the harness's sleeving margin). Heat shrink: the
+// chosen part, or Auto: the smallest heat shrink allowed by covering.autoPick that Fits
+// (none: fit says why). Tape / Other: the chosen library part, not fitted (Fits). nullptr
+// sleeving: no covering, no library part chosen, or Auto found none.
+struct SpliceCoveringPick
+{
+    const Sleeving *sleeving = nullptr;
+    bool automatic = false;
+    double bundleMm = 0.0;
+    SleevingFit fit = SleevingFit::Fits;
+};
+SpliceCoveringPick spliceCoveringPart(const Harness &harness, const Library &library, const Splice &splice);
+
 SleevingRecommendation recommendSleeving(const Library &library, const QString &family, double bundleMm,
                                          double marginPercent);
 

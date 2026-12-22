@@ -178,6 +178,63 @@ private slots:
         QCOMPARE(checkSleeving(*lib.sleeving(u"pet-3"_s), 3.0, 10), SleevingFit::TooSmall);
     }
 
+    // Splice covering (Phase 12, Dale): a splice's heat shrink is a chosen part or Auto, the
+    // smallest heat shrink (of the splice's adhesive-lined / standard / either choice) that
+    // goes over the wires at the splice and grips them. Hand-worked: sample() splice s1 has
+    // w2 and w3, both GXL 18 (OD 2.0); packing factor 0.5: D = sqrt((4 + 4) / 0.5) = 4.0;
+    // margin 10 %: 4.4 needed. hs-5 4.8 / 2.4 fits (2.4 <= 4.0); hs-6 and ahs-6 6.4 / 3.2
+    // fit too but are larger; ahs-6 is the only adhesive-lined one.
+    void spliceCoveringPick()
+    {
+        Library lib = library();
+        Sleeving adhesive{u"ahs-6"_s, u"Shrink, adhesive"_s, SleevingKind::HeatShrink, u"1/4 in"_s, 6.4, 3.2, false, {}};
+        adhesive.adhesiveLined = true;
+        lib.sleevings.push_back(adhesive);
+        Harness h = sampleWithTypes();
+        for (Wire &w : h.wires)
+            if (w.id == u"w3"_s) {
+                w.wireTypeId = u"gxl"_s;
+                w.gauge = Gauge{18, GaugeSystem::Awg};
+            }
+        h.settings.packingFactor = 0.5;
+        h.settings.sleevingDiameterMarginPercent = 10;
+        Splice &s = h.splices[0];
+        QCOMPARE(spliceCoveringPart(h, lib, s).sleeving, nullptr); // no covering
+
+        s.covering.kind = SpliceCoveringKind::HeatShrink; // Auto, either kind
+        SpliceCoveringPick pick = spliceCoveringPart(h, lib, s);
+        QVERIFY(std::abs(pick.bundleMm - 4.0) < 1e-9);
+        QVERIFY(pick.automatic);
+        QCOMPARE(pick.sleeving->id, u"hs-5"_s);
+        QCOMPARE(pick.fit, SleevingFit::Fits);
+        s.covering.autoPick = ShrinkPick::AdhesiveLined;
+        QCOMPARE(spliceCoveringPart(h, lib, s).sleeving->id, u"ahs-6"_s);
+        s.covering.autoPick = ShrinkPick::Standard;
+        QCOMPARE(spliceCoveringPart(h, lib, s).sleeving->id, u"hs-5"_s);
+        // Auto never picks one that is too loose when shrunk: D 2.0 (packing 2.0): hs-5
+        // recovers to 2.4 > 2.0, every other is looser: none.
+        h.settings.packingFactor = 2.0;
+        pick = spliceCoveringPart(h, lib, s);
+        QCOMPARE(pick.sleeving, nullptr);
+        QCOMPARE(pick.fit, SleevingFit::ShrinkTooLoose);
+        // Nothing goes over D 8.94 (packing 0.1): none, too small.
+        h.settings.packingFactor = 0.1;
+        QCOMPARE(spliceCoveringPart(h, lib, s).fit, SleevingFit::TooSmall);
+        // A chosen part is used as chosen, and checked.
+        s.covering.sleevingId = u"hs-6"_s;
+        pick = spliceCoveringPart(h, lib, s);
+        QVERIFY(!pick.automatic);
+        QCOMPARE(pick.sleeving->id, u"hs-6"_s);
+        QCOMPARE(pick.fit, SleevingFit::TooSmall);
+        // Tape / Other: the chosen library part, not fitted; none chosen = typed text only.
+        s.covering = SpliceCovering{SpliceCoveringKind::Tape, u"pet-6"_s, {}, 25.4, ShrinkPick::Either};
+        pick = spliceCoveringPart(h, lib, s);
+        QCOMPARE(pick.sleeving->id, u"pet-6"_s);
+        QCOMPARE(pick.fit, SleevingFit::Fits);
+        s.covering = SpliceCovering{SpliceCoveringKind::Other, {}, u"Liquid tape"_s, 25.4, ShrinkPick::Either};
+        QCOMPARE(spliceCoveringPart(h, lib, s).sleeving, nullptr);
+    }
+
     void sleevingTooSmallIsAProblem()
     {
         Harness h = sampleWithTypes();

@@ -235,6 +235,23 @@ struct ConnectionPoint {
     bool operator==(const ConnectionPoint &) const = default;
 };
 
+// Splice covering (Phase 12, Dale): what goes over a splice. Heat shrink: a library part or
+// Auto (the smallest heat shrink that goes over the wires there and grips them); Tape and
+// Other: a library part or text as typed.
+enum class SpliceCoveringKind { None, HeatShrink, Tape, Other };
+// Which heat shrink Auto may pick (lined with adhesive, or not).
+enum class ShrinkPick { Either, AdhesiveLined, Standard };
+
+struct SpliceCovering {
+    SpliceCoveringKind kind = SpliceCoveringKind::None;
+    QString sleevingId; // library part; heat shrink: empty = Auto
+    QString text;       // what to use when no library part is chosen (or extra detail)
+    double lengthMm = 25.4; // one piece per splice
+    ShrinkPick autoPick = ShrinkPick::Either;
+
+    bool operator==(const SpliceCovering &) const = default;
+};
+
 struct Splice {
     QString id;
     QString label;
@@ -242,6 +259,7 @@ struct Splice {
     SchematicSymbol symbol = SchematicSymbol::None;
     std::vector<ConnectionPoint> points; // empty = one point per wire, in wire order
     QJsonObject extra;
+    SpliceCovering covering; // none in files without it
 
     bool operator==(const Splice &) const = default;
 };
@@ -490,6 +508,7 @@ struct Sleeving {
     std::optional<double> recoveredDiameterMm; // heat shrink: fully recovered diameter
     bool approximate = false; // see WireType::approximate
     QJsonObject extra;
+    bool adhesiveLined = false; // heat shrink lined with adhesive (splice covering Auto pick)
 
     bool operator==(const Sleeving &) const = default;
 };

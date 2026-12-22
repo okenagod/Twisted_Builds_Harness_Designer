@@ -103,4 +103,48 @@ SleevingRecommendation recommendSleeving(const Library &library, const QString &
     return result;
 }
 
+SpliceCoveringPick spliceCoveringPart(const Harness &harness, const Library &library, const Splice &splice)
+{
+    SpliceCoveringPick pick;
+    const SpliceCovering &covering = splice.covering;
+    if (covering.kind == SpliceCoveringKind::None)
+        return pick;
+    if (covering.kind != SpliceCoveringKind::HeatShrink) {
+        pick.sleeving = library.sleeving(covering.sleevingId);
+        return pick;
+    }
+    std::vector<QString> wireIds;
+    for (const Wire &w : harness.wires)
+        for (const WireEnd *end : {&w.endA, &w.endB})
+            if (const auto *s = std::get_if<SpliceRef>(end); s && s->spliceId == splice.id) {
+                wireIds.push_back(w.id);
+                break;
+            }
+    pick.bundleMm = bundleDiameter(harness, library, wireIds).diameterMm;
+    const double margin = harness.settings.sleevingDiameterMarginPercent;
+    if (!covering.sleevingId.isEmpty()) {
+        pick.sleeving = library.sleeving(covering.sleevingId);
+        if (pick.sleeving)
+            pick.fit = checkSleeving(*pick.sleeving, pick.bundleMm, margin);
+        return pick;
+    }
+    // Auto: the smallest allowed heat shrink that fits; if none, say why (any goes over but
+    // all are too loose: ShrinkTooLoose; none goes over: TooSmall).
+    pick.automatic = true;
+    pick.fit = SleevingFit::TooSmall;
+    for (const Sleeving &s : library.sleevings) {
+        if (s.kind != SleevingKind::HeatShrink || (covering.autoPick == ShrinkPick::AdhesiveLined && !s.adhesiveLined)
+            || (covering.autoPick == ShrinkPick::Standard && s.adhesiveLined))
+            continue;
+        const SleevingFit fit = checkSleeving(s, pick.bundleMm, margin);
+        if (fit == SleevingFit::ShrinkTooLoose && !pick.sleeving)
+            pick.fit = SleevingFit::ShrinkTooLoose;
+        if (fit == SleevingFit::Fits && (!pick.sleeving || s.innerDiameterMm < pick.sleeving->innerDiameterMm)) {
+            pick.sleeving = &s;
+            pick.fit = SleevingFit::Fits;
+        }
+    }
+    return pick;
+}
+
 } // namespace tbh::calc

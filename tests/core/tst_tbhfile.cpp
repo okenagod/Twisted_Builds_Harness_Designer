@@ -793,6 +793,63 @@ private slots:
         QVERIFY2(error.contains(u"bundle"_s), qPrintable(error));
     }
 
+    // Splice covering (Phase 12, Dale): optional "covering" on a splice and "adhesiveLined" on
+    // a library sleeving, written only when set; old files and libraries unchanged.
+    void spliceCoveringRoundTrip()
+    {
+        Harness h = sampleHarness();
+        const io::ZipEntries plain = io::serializeHarness(h);
+        auto json = [](const io::ZipEntries &e, const QString &entry) { return QJsonDocument::fromJson(e.at(entry)); };
+        for (const QJsonValue &s : json(plain, u"splices.json"_s).array())
+            QVERIFY(!s.toObject().contains(u"covering"_s));
+
+        h.splices[0].covering = SpliceCovering{SpliceCoveringKind::HeatShrink, {}, {}, 25.4, ShrinkPick::AdhesiveLined};
+        io::ZipEntries entries = io::serializeHarness(h);
+        QCOMPARE(json(entries, u"splices.json"_s).array()[0].toObject()[u"covering"].toObject(),
+                 (QJsonObject{{u"kind"_s, u"heatShrink"_s}, {u"lengthMm"_s, 25.4}, {u"autoPick"_s, u"adhesiveLined"_s}}));
+        auto loaded = io::deserializeHarness(entries, nullptr);
+        QVERIFY(loaded);
+        QCOMPARE(loaded->splices[0].covering, h.splices[0].covering);
+        QVERIFY(!loaded->splices[0].extra.contains(u"covering"_s));
+        QCOMPARE(io::serializeHarness(*loaded), entries);
+
+        h.splices[0].covering = SpliceCovering{SpliceCoveringKind::Tape, u"tape-19"_s, u"3/4 in vinyl"_s, 40.0, ShrinkPick::Either};
+        entries = io::serializeHarness(h);
+        QCOMPARE(json(entries, u"splices.json"_s).array()[0].toObject()[u"covering"].toObject(),
+                 (QJsonObject{{u"kind"_s, u"tape"_s}, {u"sleevingId"_s, u"tape-19"_s}, {u"text"_s, u"3/4 in vinyl"_s},
+                              {u"lengthMm"_s, 40.0}}));
+        loaded = io::deserializeHarness(entries, nullptr);
+        QCOMPARE(loaded->splices[0].covering, h.splices[0].covering);
+
+        Harness cleared = *loaded;
+        cleared.splices[0].covering = {};
+        QCOMPARE(io::serializeHarness(cleared), plain);
+
+        // An unknown kind is an error, by name.
+        const QString error = readErrorAfter([](io::ZipEntries &e) {
+            QJsonArray array = QJsonDocument::fromJson(e[u"splices.json"_s]).array();
+            QJsonObject s = array[0].toObject();
+            s[u"covering"] = QJsonObject{{u"kind"_s, u"glue"_s}};
+            array[0] = s;
+            e[u"splices.json"_s] = QJsonDocument(array).toJson();
+        });
+        QVERIFY2(error.contains(u"glue"_s), qPrintable(error));
+
+        // Library: "adhesiveLined": true only when set.
+        Library lib;
+        lib.sleevings = {Sleeving{u"a"_s, u"Shrink"_s, SleevingKind::HeatShrink, u"1/4"_s, 6.4, 3.2, false, {}},
+                         Sleeving{u"b"_s, u"Shrink AL"_s, SleevingKind::HeatShrink, u"1/4"_s, 6.4, 3.2, false, {}}};
+        lib.sleevings[1].adhesiveLined = true;
+        const QByteArray written = io::serializeLibrary(lib);
+        const QJsonArray sleevings = QJsonDocument::fromJson(written).object()[u"sleevings"].toArray();
+        QVERIFY(!sleevings[0].toObject().contains(u"adhesiveLined"_s));
+        QCOMPARE(sleevings[1].toObject()[u"adhesiveLined"], QJsonValue(true));
+        const std::optional<Library> reread = io::deserializeLibrary(written, nullptr);
+        QVERIFY(reread);
+        QCOMPARE(*reread, lib);
+        QVERIFY(reread->sleevings[1].extra.isEmpty());
+    }
+
     void connectorBootRoundTrips()
     {
         Harness h = sampleHarness();

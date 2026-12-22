@@ -270,6 +270,15 @@ its own ends.
   error) leaves the point spare, and wires no point names fill spare points without `circuit`
   first, then get points at the end. Older versions keep the key unchanged on save (unknown
   keys are preserved).
+- `covering` (v0.1.3, optional, written only when the splice has one; no schema bump): what
+  goes over the splice, e.g. `{"kind": "heatShrink", "lengthMm": 25.4, "autoPick":
+  "adhesiveLined"}`. `kind`: `heatShrink` | `tape` | `other` (unknown values are refused);
+  absent = none. `sleevingId` (written only when set): a library sleeving entry; for heat
+  shrink, absent = Auto (the smallest heat shrink that goes over the wires at the splice and
+  grips them when shrunk). `text` (written only when set): what to use, as typed, when no
+  library part is chosen. `lengthMm`: one piece per splice. `autoPick` (heat shrink Auto
+  only, written only when not `either`): `adhesiveLined` | `standard`, which heat shrink Auto
+  may pick. Older versions keep the key unchanged on save.
 
 ## `freeEnds.json`
 
@@ -465,6 +474,9 @@ with new ids; embedded parts the user's libraries lack are added to the drawing'
 - Wires reference a wire type by `wireTypeId`; segments reference sleeving by `sleevingId`.
 - `kind`: `braided` | `splitLoom` | `heatShrink` | `other`. `recoveredDiameterMm` is only
   meaningful for heat shrink and is omitted otherwise.
+- `adhesiveLined` (v0.1.3, optional, heat shrink, written only when `true`): lined with
+  adhesive. A splice covering set to Auto picks from these, from the others, or from either
+  (its `autoPick`). Older versions keep the key.
 - `expands` (v0.1.2, optional, braided only): `false` = braid of a fixed size that does not
   expand (e.g. nylon multifilament; "Braided, non-expanding" in the app), written only then.
   Missing = expandable. Kept out of `kind` so older versions still read the entry (as braid);
