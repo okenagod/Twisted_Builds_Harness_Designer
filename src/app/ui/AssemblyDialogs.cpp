@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/AssemblyDialogs.h"
 
+#include "ui/properties/PremadeIncludesEditor.h"
+
 #include "model/Assembly.h"
 
 #include <QCheckBox>
@@ -57,11 +59,12 @@ SaveAssemblyDialog::SaveAssemblyDialog(const QString &libraryName, QWidget *pare
         m_kind->addItem(tr("Patch cord (wire with contacts)"), int(PremadeKind::PatchCord));
         m_kind->setCurrentIndex(m_kind->findData(int(guessPremadeKind(*premade))));
         form->addRow(tr("&Kind:"), m_kind);
-        // D12-4: otherwise the wedgelock, TPA... of its housing are counted on their own.
-        m_accessories = new QCheckBox(tr("Includes the housing's &accessories (wedgelock, TPA...)"), this);
-        m_accessories->setVisible(!premade->connectors.empty());
+        // Included parts: what comes with it besides the leads (a patch cord has no housing:
+        // only its crimped ends, below). Anything not ticked is counted in the BOM.
+        m_includes = new PremadeIncludesEditor(this);
+        m_includes->setVisible(!premade->connectors.empty());
         if (!premade->connectors.empty())
-            form->addRow(QString(), m_accessories);
+            form->addRow(tr("Comes with:"), m_includes);
         QSet<QString> wiredFreeEnds;
         for (const Wire &w : premade->wires)
             for (const WireEnd *end : {&w.endA, &w.endB})
@@ -129,9 +132,9 @@ QString SaveAssemblyDialog::partNumber() const
     return m_partNumber ? m_partNumber->text().trimmed() : QString();
 }
 
-bool SaveAssemblyDialog::accessoriesIncluded() const
+PremadeIncludes SaveAssemblyDialog::includes() const
 {
-    return m_accessories && m_accessories->isChecked();
+    return m_includes ? m_includes->includes() : PremadeIncludes{};
 }
 
 PremadeKind SaveAssemblyDialog::kind() const

@@ -14,6 +14,8 @@ class QTableWidget;
 
 namespace tbh::app {
 
+class PremadeIncludesEditor;
+
 // #13: Save Selection as Assembly: a name (required) and a description, saved into the
 // library named `libraryName` (the one under Preferences > Save my edits to).
 // #16: with `premade` (the selection), Save Selection as Pre-made Part: also the part number
@@ -30,7 +32,7 @@ public:
     QString description() const;
     QString partNumber() const;                      // "" unless pre-made
     PremadeKind kind() const;                        // None unless pre-made
-    bool accessoriesIncluded() const;                // D12-4
+    PremadeIncludes includes() const;                // the Included parts checklist
     QHash<QString, QString> crimpedFreeEnds() const; // free end id -> contact part number
 
 private:
@@ -38,7 +40,7 @@ private:
     QPlainTextEdit *m_description;
     QLineEdit *m_partNumber = nullptr;
     QComboBox *m_kind = nullptr;
-    QCheckBox *m_accessories = nullptr;
+    PremadeIncludesEditor *m_includes = nullptr;
     QTableWidget *m_freeEnds = nullptr;
 };
 

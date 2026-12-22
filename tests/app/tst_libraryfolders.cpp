@@ -587,6 +587,7 @@ private slots:
         pick.freeEnds = {u"f1"_s, u"f2"_s};
         const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR");
         QString warning;
+        QStringList boxNames, startTicked;
         QTimer driver;
         driver.setInterval(10);
         connect(&driver, &QTimer::timeout, [&] {
@@ -600,6 +601,20 @@ private slots:
                     if (edit->accessibleName() == u"Part number"_s)
                         edit->setText(u"PT-DT06-2"_s);
                 }
+                // Included parts: Housing + Seals ticked to start with; this one comes
+                // without seals, with its cavity plugs and its boot.
+                // (Checked after the dialog: a failure in here would leave it open.)
+                QMap<QString, QCheckBox *> boxes;
+                for (QCheckBox *box : dialog->findChildren<QCheckBox *>())
+                    boxes[box->accessibleName()] = box;
+                boxNames = boxes.keys();
+                startTicked.clear();
+                for (auto it = boxes.cbegin(); it != boxes.cend(); ++it)
+                    if (it.value()->isChecked())
+                        startTicked << it.key();
+                for (const QString &name : {u"Seals"_s, u"Cavity plugs"_s, u"Boot / backshell"_s})
+                    if (QCheckBox *box = boxes.value(name))
+                        box->setChecked(name != u"Seals"_s);
                 if (!out.isEmpty())
                     dialog->grab().save(out + u"/save-premade.png"_s);
                 dialog->accept();
@@ -623,11 +638,16 @@ private slots:
         selection->setSelection(pick);
         actionNamed(&window, u"Save Selection as Pre-made &Part..."_s)->trigger();
         driver.stop();
+        QCOMPARE(boxNames, (QStringList{u"Boot / backshell"_s, u"Cavity plugs"_s, u"Housing"_s, u"Seals"_s,
+                                        u"Wedgelock, TPA, CPA and other accessories"_s}));
+        QCOMPARE(startTicked, (QStringList{u"Housing"_s, u"Seals"_s})); // the defaults
         QVERIFY(QFile::exists(saved));
         const auto part = io::readTbhFile(saved, nullptr);
         QVERIFY(part);
         QCOMPARE(part->info.premade, PremadeKind::Pigtail);
         QCOMPARE(part->info.partNumber, u"PT-DT06-2"_s);
+        const PremadeIncludes ticked{true, false, true, false, true};
+        QCOMPARE(part->info.premadeIncludes, ticked);
         QCOMPARE(part->wires.size(), size_t(2));
         for (const Wire &w : part->wires) {
             QCOMPARE(w.crimpA, std::optional<QString>(u""_s));
@@ -659,6 +679,7 @@ private slots:
         QSet<QString> instances;
         for (size_t c = 1; c < 3; ++c) {
             QCOMPARE(h.connectors[c].premade.partNumber, u"PT-DT06-2"_s);
+            QCOMPARE(h.connectors[c].premade.includes, ticked); // each copy gets the checklist
             instances.insert(h.connectors[c].premade.instance);
         }
         QCOMPARE(instances.size(), 2);
