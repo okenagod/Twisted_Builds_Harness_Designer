@@ -36,6 +36,7 @@
 #include <QLabel>
 #include <QAction>
 #include <QTest>
+#include <QTextStream>
 
 #include <algorithm>
 #include <ranges>
@@ -1212,6 +1213,49 @@ private slots:
         }
     }
 
+    // #16 (Phase 12 step 3c): a pigtail's connector heading on the pinouts says which pre-made
+    // part it is ("Pre-made: PT-1"). A share-safe copy with part numbers hidden says only
+    // "Pre-made", and its wires stay supplied (not cut). Untagged headings are as before.
+    void premadePinoutHeading()
+    {
+        Harness h = bomSample();
+        h.connectors[1].premade = PremadeTag{u"PT-1"_s, u"i1"_s}; // SENSOR
+        h.wires[0].premade = PremadeTag{u"PT-1"_s, u"i1"_s};       // w1, crimped at SENSOR
+        h.wires[0].crimpB = u"T-2"_s;
+        h.wires[0].lengthOverrideMm = 1200.0;
+        HarnessModel model;
+        model.reset(h);
+        auto pages = [&](const PdfExportOptions &options) {
+            RecordingPrinter printer;
+            const int count = paintSheets(model, printer, PrintContent::BuildPackage, options, nullptr);
+            QStringList pinout, cut;
+            for (int i = 0; i < count; ++i) {
+                const QStringList page = printer.pageText(size_t(i)).split(u'\n');
+                if (page.contains(u"Connector Pinouts"_s))
+                    pinout << page;
+                if (page.contains(u"Wire Cut List"_s))
+                    cut << page;
+            }
+            return std::pair{pinout, cut};
+        };
+        auto heading = [](const QStringList &texts, const QString &start) { // "<label>" or "<label> — ..."
+            for (const QString &t : texts)
+                if (t == start || t.startsWith(start + u" \u2014 "_s))
+                    return t;
+            return QString();
+        };
+        const auto [pinout, cut] = pages(PdfExportOptions{});
+        QVERIFY2(heading(pinout, u"SENSOR"_s).endsWith(u"Pre-made: PT-1"_s), qPrintable(heading(pinout, u"SENSOR"_s)));
+        QVERIFY(!heading(pinout, u"ECU"_s).contains(u"Pre-made"_s));
+        PdfExportOptions hidden;
+        hidden.hidePartNumbers = true;
+        const auto [safePinout, safeCut] = pages(hidden);
+        QVERIFY2(heading(safePinout, u"SENSOR"_s).endsWith(u"Pre-made"_s), qPrintable(heading(safePinout, u"SENSOR"_s)));
+        for (const QString &t : safePinout + safeCut)
+            QVERIFY2(!t.contains(u"PT-1"_s) && !t.contains(u"T-2"_s), qPrintable(t));
+        QVERIFY(safeCut.contains(u"Supplied (pre-made)"_s)); // still supplied, not cut
+    }
+
     // #12 follow-up (PM, item 5b): long names wrap: in the cut list's Wire, From and To
     // columns and the pinouts' text columns a row grows to two lines or more instead of
     // cutting the name short. On S10 (long connector and circuit names): no cut list or
@@ -1846,6 +1890,37 @@ private slots:
             QCOMPARE(view->sheetActions().front()->text(), u"Export This Sheet (PDF)..."_s);
         }
         QCOMPARE(views, 2); // the schematic and the layout
+    }
+
+    // THROWAWAY: dump printed text for before/after comparison.
+    void dumpPrintedText()
+    {
+        const QString out = qEnvironmentVariable("TBH_PRINT_DUMP");
+        if (out.isEmpty())
+            QSKIP("no dump");
+        QFile file(out);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QTextStream ts(&file);
+        std::vector<std::pair<QString, Harness>> cases;
+        Harness withNotes = bomSample();
+        withNotes.info.description = u"Line one.\nLine two."_s;
+        cases.push_back({u"sample"_s, bomSample()});
+        cases.push_back({u"sample+desc"_s, withNotes});
+        const auto s10 = io::readTbhFile(qEnvironmentVariable("TBH_S10"), nullptr);
+        QVERIFY(s10);
+        cases.push_back({u"S10"_s, *s10});
+        for (auto &[name, h] : cases) {
+            HarnessModel model;
+            model.reset(h);
+            for (PrintContent content : {PrintContent::BuildPackage, PrintContent::CutList}) {
+                RecordingPrinter printer;
+                const int n = paintSheets(model, printer, content, PdfExportOptions{}, nullptr);
+                ts << "== " << name << " content " << int(content) << " sheets " << n << "\n";
+                for (size_t p = 0; p < printer.pages().size(); ++p)
+                    for (const PrintedText &t : printer.pages()[p])
+                        ts << p << " " << qRound(t.position.x()) << "," << qRound(t.position.y()) << " " << t.text << "\n";
+            }
+        }
     }
 
     void unwritablePathFails()
