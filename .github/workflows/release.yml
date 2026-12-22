@@ -69,6 +69,12 @@ jobs:
         run: |
           $name = "TwistedHarnessDesigner-$env:VERSION-windows-x64"
           Copy-Item -Recurse stage $name
+          # Portable mode on: settings and the parts library live in portable-data\ beside the
+          # program (a file, because Compress-Archive leaves out empty folders).
+          Set-Content -Path "$name\portable.ini" -Value @(
+            "; Harness Designer portable mode: settings, parts library, assemblies and recovery",
+            "; files are kept in the portable-data folder beside the program, so they travel with",
+            "; a USB stick. Delete this file (and portable-data) to keep them on the computer instead.")
           Compress-Archive -Path $name -DestinationPath "dist\$name.zip"
       - uses: actions/upload-artifact@v4
         with:

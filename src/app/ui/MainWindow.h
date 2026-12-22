@@ -41,6 +41,8 @@ class MainWindow : public QMainWindow
     Q_OBJECT
 
 public:
+    // Help > About: version, offline note, licence, and the mode / data folder (portable.h).
+    static QString aboutText();
     explicit MainWindow(Theme *theme, QWidget *parent = nullptr);
     ~MainWindow() override;
 

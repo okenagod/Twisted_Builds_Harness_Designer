@@ -8,6 +8,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include "Portable.h"
+
 #include <QStandardPaths>
 #include <QUuid>
 
@@ -98,7 +100,7 @@ void Autosave::discard()
 
 QString Autosave::recoveryDirectory()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/recovery");
+    return portable::dataLocation() + QStringLiteral("/recovery");
 }
 
 std::vector<RecoveryInfo> Autosave::orphanedRecoveries()

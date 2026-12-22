@@ -16,6 +16,8 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
+#include "Portable.h"
+
 #include <QStandardPaths>
 
 namespace tbh::app::libraryStore {
@@ -154,7 +156,7 @@ Library withNewSeedEntries(const Library &library, const Library &seed)
 
 QString userLibraryPath()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/library.json");
+    return portable::dataLocation() + QStringLiteral("/library.json");
 }
 
 Library defaultLibrary()

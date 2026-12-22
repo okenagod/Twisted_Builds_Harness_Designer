@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/MainWindow.h"
 
+#include "Portable.h"
+
 #include "Document.h"
 #include "io/FileFormat.h"
 #include "Autosave.h"
@@ -1491,14 +1493,18 @@ void MainWindow::updateTitle()
 
 void MainWindow::showAbout()
 {
-    QMessageBox::about(
-        this, tr("About %1").arg(QApplication::applicationDisplayName()),
-        tr("<h3>%1 %2</h3>"
+    QMessageBox::about(this, tr("About %1").arg(QApplication::applicationDisplayName()), aboutText());
+}
+
+QString MainWindow::aboutText()
+{
+    return tr("<h3>%1 %2</h3>"
            "<p>Free, open-source wiring harness design software.</p>"
            "<p>This application makes no network connections. Your designs never leave "
            "this computer.</p>"
            "<p>Licensed under the GNU General Public License v3 or later.</p>")
-            .arg(QApplication::applicationDisplayName(), QApplication::applicationVersion()));
+                .arg(QApplication::applicationDisplayName(), QApplication::applicationVersion())
+            + portable::aboutText();
 }
 
 } // namespace tbh::app

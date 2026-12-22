@@ -85,6 +85,12 @@
 - The program needs no internet connection for anything: copy it from a USB stick onto a shop
   computer with no network and every feature works. Shared libraries and assemblies are plain
   folders; nothing is downloaded, and there are no accounts or update checks.
+- **Run from a USB stick.** With a `portable.ini` file or a `portable-data` folder beside the
+  program, your settings, parts library, assemblies and recovery files live in `portable-data`
+  and travel with the stick. The Windows zip comes with it turned on; the installer and the
+  macOS app are unchanged, and the AppImage turns portable with a `portable-data` folder beside
+  it. On a read-only stick you get one warning and the computer's usual places are used.
+  *Help > About* shows the mode and the data folder.
 
 ### Compatibility
 - No schema change: files saved by 0.1.3 open in 0.1.2, which keeps the new information

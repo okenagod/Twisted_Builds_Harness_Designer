@@ -29,6 +29,14 @@ merged. If testing finds a problem, delete the draft and the tag
 - **Windows:** run the new `-setup.exe`. It finds the installed copy (same `AppId`), installs into
   the same folder with the same per-user/all-users choice, and replaces the old program files.
   No uninstall is needed. The portable zip is replaced by unzipping the new one.
+- **Portable mode** ("run from the USB stick"): the program keeps its settings (as an INI
+  file), the personal parts library, its assemblies and the recovery files in a
+  `portable-data` folder beside it whenever a `portable.ini` file or a `portable-data` folder
+  is there. The Windows zip ships a `portable.ini`, so it is portable out of the box (copy the
+  `portable-data` folder along when updating). The AppImage turns portable when a
+  `portable-data` folder sits beside the `.AppImage` file. The installer and the macOS app do
+  not. On a read-only drive the program warns once and uses the usual places. Help > About
+  shows the mode and the data folder.
 - **macOS:** drag the new app onto Applications and choose Replace.
 - **Linux:** replace the AppImage file.
 

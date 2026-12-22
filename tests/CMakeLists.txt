@@ -29,5 +29,6 @@ tbh_add_test(tst_accessibility SOURCES app/tst_accessibility.cpp LIBS tbh_app_li
 tbh_add_test(tst_canvasview SOURCES app/tst_canvasview.cpp LIBS tbh_app_lib)
 tbh_add_test(tst_pagewindows SOURCES app/tst_pagewindows.cpp LIBS tbh_app_lib)
 tbh_add_test(tst_libraryfolders SOURCES app/tst_libraryfolders.cpp LIBS tbh_app_lib)
+tbh_add_test(tst_portable SOURCES app/tst_portable.cpp LIBS tbh_app_lib)
 tbh_add_test(tst_tablecolumns SOURCES app/tst_tablecolumns.cpp LIBS tbh_app_lib)
 tbh_add_test(tst_connectionpoints SOURCES app/tst_connectionpoints.cpp LIBS tbh_app_lib)

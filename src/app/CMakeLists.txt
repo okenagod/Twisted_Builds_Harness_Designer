@@ -8,6 +8,7 @@ add_library(tbh_app_lib STATIC
     bom/CheckBoxDelegate.h bom/CheckBoxDelegate.cpp
     Highlighter.h Highlighter.cpp
     LibraryStore.h LibraryStore.cpp
+    Portable.h Portable.cpp
     Preferences.h Preferences.cpp
     PartWarnings.h PartWarnings.cpp
     Translations.h Translations.cpp
