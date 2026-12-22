@@ -33,6 +33,13 @@ run the `screenshots`/`screenshot` test functions in `tests/app`.
 
 ## Status (keep this current)
 
+- **v0.1.3 in progress on branch `v.0.1.3_work`; not merged or tagged until Dale says so (about a 3-week release cadence).**
+  Plan, decisions and the Resume point are in `docs/V0.1.3_PLAN.md`; standing rules in `docs/REQUIREMENTS.md`
+  (R1 works fully offline, R2 no built-in company identity). Done: #5 #7 #8 #9 #11 #12 #13 #14 #15, metric wire
+  ratings, sheet selection/presets/share-safe copies, portable USB mode, pigtails steps 1-3 (#16). Next: splice
+  covering, wedgelock verification, rest of #16. BOM balloons are parked on `feature/bom-balloons`.
+  CI/releases build with Qt 6.8.3 (also installed at `~/Qt-aqt/6.8.3/gcc_64`); build against it before committing.
+
 - M1-M5 done and on `main`. M6 polish done (autosave/recovery, help, accessibility,
   translations scaffolding). Hands-on testing fixes on `main`: splices inside the loom
   (type a splice stub's length to place it that far from the connector, or drag it onto the
