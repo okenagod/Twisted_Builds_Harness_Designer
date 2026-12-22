@@ -170,6 +170,24 @@ private:
     // A new wire from `start` in the current default wire style.
     Wire newWire(const WireEnd &start) const;
     Anchor startAnchor(const QPointF &towards) const;
+    // #15, several wires at once: the selected pins shown on this sheet, top to bottom as
+    // drawn, when `pressed` is one of them and there are two or more; else empty (one wire).
+    std::vector<PinRef> groupStarts(const PinRef &pressed) const;
+    // Where the group's wires would end if dropped at `scenePos`: one anchor per wire, or
+    // empty when refused (`why` then says why). `ends` gets the planned ends (pins, splice,
+    // flying lead) where they exist; dropped on empty space they are new flying leads at
+    // `freeEndPositions`.
+    struct GroupDrop
+    {
+        std::vector<Anchor> anchors;
+        std::vector<std::optional<WireEnd>> ends;
+        std::vector<QPointF> freeEndPositions;
+        WireLead lead = WireLead::Auto;
+        QString why;
+    };
+    GroupDrop groupDrop(const QPointF &scenePos) const;
+    Anchor pinStartAnchor(const PinRef &pin, const QPointF &towards) const;
+    void finishGroup(const QPointF &scenePos);
 
     // Re-attach: end of the single selected wire under `viewPos` (pin or splice end).
     std::optional<bool> selectedWireEndAt(const QPoint &viewPos) const;
@@ -210,6 +228,7 @@ private:
     QPoint m_pressPos;
     WireEnd m_wireStart;
     WireLead m_wireStartLead = WireLead::Auto;
+    std::vector<PinRef> m_groupStarts; // #15: drawing from several pins (see groupStarts())
     QGraphicsPathItem *m_preview = nullptr;
     ConnectorItem *m_hoverConnector = nullptr;
     SpliceItem *m_hoverSplice = nullptr;

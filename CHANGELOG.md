@@ -52,6 +52,12 @@
   side where it crosses no wire if it can. The spacing is in *Edit > Preferences > Space new
   schematic wires apart* (1 grid step; Off draws them as before). Wires already drawn, and
   files made before, do not move.
+- **Draw several wires at once** ([#15](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/15)):
+  Ctrl+click several pins, then drag from one of them. Dropped on a pin, the wires go to it
+  and the pins below it, top to bottom as drawn (Reverse Rows included), so none cross;
+  dropped on a splice or flying lead they all end there; dropped on empty space each gets its
+  own flying lead. If there are not enough pins below, the preview turns red and nothing is
+  drawn. One undo removes the whole group.
 
 ### Layout
 - **Single-line view** ([#12](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/12)):

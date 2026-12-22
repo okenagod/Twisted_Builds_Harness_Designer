@@ -668,11 +668,12 @@ std::optional<qreal> SchematicScene::freeRunX(const QString &wireId, qreal spaci
         const qreal b = vertical ? l.p2().y() : l.p2().x();
         return {std::min(a, b), std::max(a, b)};
     };
-    // A run at x lies on another's run: closer than `spacing` beside it, level with it.
+    // A run at x lies on another's run: closer than `spacing` beside it, level with it. Runs
+    // that only meet end to end count too (#15: A1-B2 then A2-B3 on one x read as one line).
     auto blocked = [&](qreal x) {
         return std::any_of(others.begin(), others.end(), [&](const std::array<QLineF, 3> &o) {
             const auto [t, b] = span(o[1], true);
-            return std::abs(o[1].p1().x() - x) < spacing - 1e-6 && b > top + 1e-6 && t < bottom - 1e-6;
+            return std::abs(o[1].p1().x() - x) < spacing - 1e-6 && b >= top - 1e-6 && t <= bottom + 1e-6;
         });
     };
     // Crossings of a horizontal leg with a vertical one, strictly inside both.

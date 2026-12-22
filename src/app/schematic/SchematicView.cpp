@@ -3,6 +3,7 @@
 
 #include "Document.h"
 #include "Preferences.h"
+#include "schematic/MultiWire.h"
 #include "schematic/WireLanes.h"
 #include "SelectionModel.h"
 #include "calc/Highlight.h"
@@ -226,13 +227,18 @@ void SchematicView::mousePressEvent(QMouseEvent *event)
             return;
         case ConnectorItem::Part::PinLabel:
         case ConnectorItem::Part::PinCircuit:
-        case ConnectorItem::Part::PinStub:
-            if (!(event->modifiers() & Qt::ControlModifier) && !connector->isSelected()) {
+        case ConnectorItem::Part::PinStub: {
+            const PinRef pressed{connector->id(), connector->connector().pins[size_t(hit.row)].id};
+            // #15: from one of several selected pins, a wire from each (keep the selection).
+            std::vector<PinRef> group = groupStarts(pressed);
+            if (group.empty() && !(event->modifiers() & Qt::ControlModifier) && !connector->isSelected()) {
                 m_scene->clearSelection();
                 connector->setSelected(true);
             }
-            beginWire(PinRef{connector->id(), connector->connector().pins[size_t(hit.row)].id}, event->pos());
+            beginWire(pressed, event->pos());
+            m_groupStarts = std::move(group);
             return;
+        }
         default:
             break;
         }
@@ -507,6 +513,22 @@ void SchematicView::updateWirePreview(const QPointF &scenePos)
 {
     const DropTarget target = targetAt(scenePos);
     setHover(target);
+    if (!m_groupStarts.empty()) { // #15: one rubber band per wire, red where refused
+        const GroupDrop drop = groupDrop(scenePos);
+        QPainterPath path;
+        for (size_t k = 0; k < drop.anchors.size(); ++k)
+            path.addPath(WireItem::routePath(pinStartAnchor(m_groupStarts[k], drop.anchors[k].point), drop.anchors[k]));
+        if (drop.anchors.empty()) // refused: the bands to the pointer, in red
+            for (const PinRef &start : m_groupStarts)
+                path.addPath(WireItem::routePath(pinStartAnchor(start, scenePos), Anchor{scenePos, 0}));
+        QPen pen = m_preview->pen();
+        pen.setColor(drop.why.isEmpty() ? palette().color(QPalette::Highlight) : QColor(Qt::red));
+        m_preview->setPen(pen);
+        m_preview->setPath(path);
+        if (!drop.why.isEmpty())
+            emit statusMessage(drop.why);
+        return;
+    }
     Anchor end{scenePos, 0};
     if (target.connector)
         end = target.connector->pinAnchor(target.row, startAnchor(scenePos).point);
@@ -519,6 +541,10 @@ void SchematicView::updateWirePreview(const QPointF &scenePos)
 
 void SchematicView::finishWire(const QPointF &scenePos)
 {
+    if (!m_groupStarts.empty()) {
+        finishGroup(scenePos);
+        return;
+    }
     const DropTarget target = targetAt(scenePos);
     const WireEnd start = m_wireStart;
     const WireLead startLead = m_wireStartLead;
@@ -561,8 +587,115 @@ Wire SchematicView::newWire(const WireEnd &start) const
     return wire;
 }
 
+std::vector<PinRef> SchematicView::groupStarts(const PinRef &pressed) const
+{
+    const QSet<QString> &keys = m_selection->selection().pins;
+    if (keys.size() < 2 || !keys.contains(calc::pinKey(pressed.connectorId, pressed.pinId)))
+        return {};
+    std::vector<MultiWireSource> sources;
+    for (const QString &key : keys) {
+        const QString connectorId = key.section(u'/', 0, 0), pinId = key.section(u'/', 1);
+        ConnectorItem *item = m_scene->connectorItem(connectorId);
+        const int row = item ? item->rowOfPin(pinId) : -1;
+        if (row < 0 || !item->isRowShown(row))
+            continue; // only pins shown on this sheet take part
+        sources.push_back({PinRef{connectorId, pinId}, item->mapToScene(item->rowRect(row).center())});
+    }
+    if (sources.size() < 2)
+        return {};
+    return sourcesInDrawnOrder(std::move(sources));
+}
+
+Anchor SchematicView::pinStartAnchor(const PinRef &pin, const QPointF &towards) const
+{
+    if (ConnectorItem *item = m_scene->connectorItem(pin.connectorId))
+        return item->pinAnchor(item->rowOfPin(pin.pinId), towards);
+    return {};
+}
+
+SchematicView::GroupDrop SchematicView::groupDrop(const QPointF &scenePos) const
+{
+    const DropTarget target = targetAt(scenePos);
+    const int wires = int(m_groupStarts.size());
+    GroupDrop drop;
+    drop.lead = target.lead;
+    if (target.connector) {
+        // Wire k to the k-th shown pin from the dropped one down (D11-7-1 a, D11-7-2 a).
+        QStringList pinsFromDrop;
+        for (int row = target.row; row >= 0; row = target.connector->shownRowAfter(row, 1))
+            pinsFromDrop << target.connector->connector().pins[size_t(row)].id;
+        const MultiWirePlan plan = planToConnector(m_groupStarts, target.connector->id(), pinsFromDrop);
+        if (!plan.fits()) {
+            const QString label = target.connector->connector().label;
+            const QString pin = target.connector->connector().pins[size_t(target.row)].label;
+            drop.why = plan.available < wires
+                           ? tr("%1 has %2 pins from pin %3 down; %4 wires are selected. Nothing was drawn.")
+                                 .arg(label)
+                                 .arg(plan.available)
+                                 .arg(pin)
+                                 .arg(wires)
+                           : tr("A wire would end on its own pin. Nothing was drawn.");
+            return drop;
+        }
+        for (size_t k = 0; k < plan.ends.size(); ++k) {
+            const auto &end = std::get<PinRef>(plan.ends[k]);
+            const int row = target.connector->rowOfPin(end.pinId);
+            drop.anchors.push_back(target.connector->pinAnchor(row, pinStartAnchor(m_groupStarts[k], scenePos).point));
+            drop.ends.push_back(plan.ends[k]);
+        }
+    } else if (target.splice || target.freeEnd) {
+        for (const PinRef &start : m_groupStarts) { // all to the one splice / flying lead
+            drop.anchors.push_back(target.splice ? target.splice->anchor(target.lead)
+                                                 : target.freeEnd->anchor(pinStartAnchor(start, scenePos).point, target.lead));
+            drop.ends.push_back(target.end);
+        }
+    } else { // empty space: a flying lead per wire, a row apart (D11-7-3 a)
+        drop.freeEndPositions = flyingLeadPositions(scenePos, wires, ConnectorItem::kRowHeight);
+        for (const QPointF &p : drop.freeEndPositions) {
+            drop.anchors.push_back(Anchor{p, 0});
+            drop.ends.push_back(std::nullopt);
+        }
+    }
+    return drop;
+}
+
+void SchematicView::finishGroup(const QPointF &scenePos)
+{
+    const GroupDrop drop = groupDrop(scenePos);
+    const std::vector<PinRef> starts = m_groupStarts;
+    cancelWire();
+    if (drop.anchors.empty()) { // refused: nothing added, nothing on the undo stack
+        emit statusMessage(drop.why);
+        return;
+    }
+    const QString text = tr("Add %1 wires").arg(starts.size());
+    QUndoStack *stack = m_document->undoStack();
+    stack->beginMacro(text);
+    QStringList ids;
+    for (size_t k = 0; k < starts.size(); ++k) {
+        Wire wire = newWire(starts[k]);
+        wire.leadB = drop.lead;
+        wire.endB = drop.ends[k] ? *drop.ends[k] : WireEnd(addFreeEndAt(FreeEndKind::FlyingLead, drop.freeEndPositions[k]));
+        ids << wire.id;
+        SchematicPlacement drawnOn;
+        drawnOn.sheetId = m_scene->currentSheet();
+        const QString wireSheet = Schematic::wireSheetKey(wire.id);
+        // addWire() names the wire and copies circuit text to an empty pin at the other end.
+        stack->push(addWire(m_document->model(), std::move(wire), {{wireSheet, drawnOn}}, text).release());
+    }
+    // #14: the group's lanes laid out together, in drawn order.
+    if (auto lanes = newWireLanes(m_document->model(), ids, text))
+        stack->push(lanes.release());
+    stack->endMacro();
+    Selection selection;
+    for (const QString &id : std::as_const(ids))
+        selection.wires.insert(id);
+    m_selection->setSelection(selection);
+}
+
 void SchematicView::cancelWire()
 {
+    m_groupStarts.clear();
     m_reattachWire.clear();
     m_wirePending = false;
     m_wireDrawing = false;

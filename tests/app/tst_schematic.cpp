@@ -29,6 +29,7 @@
 #include <QLineEdit>
 #include <QPainter>
 #include <QSettings>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QDir>
@@ -833,6 +834,152 @@ private slots:
         const QString original = f.model()->harness().wires.front().id;
         const QString pasted = f.model()->harness().wires.back().id;
         QVERIFY(f.scene()->wireItem(pasted)->runX() != f.scene()->wireItem(original)->runX());
+    }
+
+    // Phase 11 item 7 step 2 (#15): with several pins selected, a drag from one of their
+    // leads draws a wire from every selected pin, paired top to bottom as drawn, in one undo
+    // step, each in its own lane. Hand-worked from the setup: A (4 pins) at (0,0), B (4 pins,
+    // no circuit text) at (500,0), splice S1 at (400,400); rows are 20 apart.
+    void multiWireDrag()
+    {
+        Fixture f;
+        const qreal half = ConnectorItem::kStubLength / 2;
+        Harness h;
+        h.connectors = {makeConnector(u"A"_s, 4), makeConnector(u"B"_s, 4)};
+        for (Pin &p : h.connectors[1].pins)
+            p.circuitText.clear();
+        const Splice splice{newId(), u"S1"_s, {}, {}};
+        h.splices.push_back(splice);
+        h.schematic.placements[h.connectors[0].id] = SchematicPlacement{QPointF(0, 0), false, 0, {}};
+        h.schematic.placements[h.connectors[1].id] = SchematicPlacement{QPointF(500, 0), false, 0, {}};
+        h.schematic.placements[splice.id] = SchematicPlacement{QPointF(400, 400), false, 0, {}};
+        const QString aId = h.connectors[0].id, bId = h.connectors[1].id;
+        auto pinA = [&](int i) { return h.connectors[0].pins[size_t(i)].id; };
+        auto pinB = [&](int i) { return h.connectors[1].pins[size_t(i)].id; };
+        // A's right lead on `row`, B's left lead on `row` (view coordinates).
+        auto leadA = [&](int row) {
+            ConnectorItem *a = f.scene()->connectorItem(aId);
+            return f.toView(a->mapToScene(QPointF(ConnectorItem::kWidth + half, a->rowRect(row).center().y())));
+        };
+        auto leadB = [&](int row) {
+            ConnectorItem *b = f.scene()->connectorItem(bId);
+            return f.toView(b->mapToScene(QPointF(-half, b->rowRect(row).center().y())));
+        };
+        auto selectPins = [&](std::initializer_list<int> rows) {
+            Selection selection;
+            selection.connectors.insert(aId);
+            for (int row : rows)
+                selection.pins.insert(calc::pinKey(aId, pinA(row)));
+            f.selection.setSelection(selection);
+        };
+        auto drag = [&](QPoint from, QPoint to) {
+            QTest::mousePress(f.view.viewport(), Qt::LeftButton, {}, from);
+            QTest::mouseMove(f.view.viewport(), from + QPoint(20, 0));
+            QTest::mouseMove(f.view.viewport(), to);
+            QTest::mouseRelease(f.view.viewport(), Qt::LeftButton, {}, to);
+        };
+        const auto &wires = f.model()->harness().wires;
+        auto pinEnds = [&](size_t k) {
+            return std::pair{std::get<PinRef>(wires[k].endA).pinId, std::get<PinRef>(wires[k].endB).pinId};
+        };
+
+        // A:1-3 dragged from A:1 to B:2: wires A1-B2, A2-B3, A3-B4.
+        f.reset(h);
+        selectPins({0, 1, 2});
+        const int stackBefore = f.document.undoStack()->count();
+        drag(leadA(0), leadB(1));
+        QCOMPARE(wires.size(), size_t(3));
+        QCOMPARE(pinEnds(0), (std::pair{pinA(0), pinB(1)}));
+        QCOMPARE(pinEnds(1), (std::pair{pinA(1), pinB(2)}));
+        QCOMPARE(pinEnds(2), (std::pair{pinA(2), pinB(3)}));
+        // Circuit text copied to the empty pins, wires named after it, as for one wire.
+        QCOMPARE(f.model()->find<Connector>(bId)->pins[1].circuitText, h.connectors[0].pins[0].circuitText);
+        QCOMPARE(wires[2].name, h.connectors[0].pins[2].circuitText);
+        // Lanes (#14 code, laid out as one group): the runs of A1-B2 (rows 0-1) and A2-B3
+        // (rows 1-2) would meet end to end on one x and read as one line; neighbours never
+        // share a run line (A1-B2 and A3-B4 do not meet, so they may).
+        auto runOf = [&](size_t k) { return f.scene()->wireItem(wires[k].id)->runX(); };
+        QVERIFY(runOf(0) != runOf(1));
+        QVERIFY(runOf(1) != runOf(2));
+        QCOMPARE(f.selection.selection().wires.size(), 3); // the new wires selected
+        if (!imageDir().isEmpty())
+            f.view.grab().save(imageDir() + u"/multi-wire.png"_s);
+        // One undo step.
+        QCOMPARE(f.document.undoStack()->count(), stackBefore + 1);
+        f.document.undoStack()->undo();
+        QVERIFY(wires.empty());
+        QVERIFY(f.model()->find<Connector>(bId)->pins[1].circuitText.isEmpty());
+
+        // Not enough pins (D11-7-2 a): to B:3 leaves 2 pins for 3 wires: nothing is added,
+        // nothing goes on the undo stack, and the status bar says why.
+        f.reset(h);
+        selectPins({0, 1, 2});
+        QSignalSpy status(&f.view, &SchematicView::statusMessage);
+        const int stackRefused = f.document.undoStack()->count();
+        // While over B:3 the preview is red.
+        QTest::mousePress(f.view.viewport(), Qt::LeftButton, {}, leadA(0));
+        QTest::mouseMove(f.view.viewport(), leadA(0) + QPoint(20, 0));
+        QTest::mouseMove(f.view.viewport(), leadB(2));
+        const auto *preview = [&]() -> const QGraphicsPathItem * {
+            for (QGraphicsItem *item : f.scene()->items())
+                if (item->type() == QGraphicsPathItem::Type && item->zValue() == 10)
+                    return static_cast<QGraphicsPathItem *>(item);
+            return nullptr;
+        }();
+        QVERIFY(preview);
+        QCOMPARE(preview->pen().color(), QColor(Qt::red));
+        QTest::mouseRelease(f.view.viewport(), Qt::LeftButton, {}, leadB(2));
+        QVERIFY(wires.empty());
+        QCOMPARE(f.document.undoStack()->count(), stackRefused);
+        QVERIFY(!status.isEmpty());
+        QVERIFY(status.last().first().toString().contains(u"Nothing was drawn"_s));
+
+        // To a splice: every wire ends there.
+        f.reset(h);
+        selectPins({0, 1, 2});
+        drag(leadA(1), f.toView(f.scene()->spliceItem(splice.id)->scenePos()));
+        QCOMPARE(wires.size(), size_t(3));
+        for (const Wire &w : wires)
+            QCOMPARE(std::get<SpliceRef>(w.endB).spliceId, splice.id);
+
+        // To empty space (D11-7-3 a): a flying lead per wire, a row (20) apart, top to bottom.
+        f.reset(h);
+        selectPins({0, 1, 2});
+        drag(leadA(0), f.toView(QPointF(300, 500)));
+        QCOMPARE(wires.size(), size_t(3));
+        QCOMPARE(f.model()->harness().freeEnds.size(), size_t(3));
+        for (size_t k = 0; k < 3; ++k) {
+            const QString end = std::get<FreeEndRef>(wires[k].endB).freeEndId;
+            QCOMPARE(f.model()->harness().schematic.placements.at(end).position, QPointF(300, 500 + 20 * qreal(k)));
+            QCOMPARE(std::get<PinRef>(wires[k].endA).pinId, pinA(int(k)));
+        }
+        f.document.undoStack()->undo(); // one step, flying leads too
+        QVERIFY(wires.empty());
+        QVERIFY(f.model()->harness().freeEnds.empty());
+
+        // Reverse Rows on A: A:4 is drawn at the top, so A:1-3 are drawn A3, A2, A1 and go to
+        // B:1, B:2, B:3: no wire crosses another.
+        h.connectors[0].schematicReverseRows = true;
+        f.reset(h);
+        selectPins({0, 1, 2});
+        drag(leadA(0), leadB(0));
+        QCOMPARE(wires.size(), size_t(3));
+        QHash<QString, QString> pairs; // A pin -> B pin
+        for (size_t k = 0; k < 3; ++k)
+            pairs.insert(pinEnds(k).first, pinEnds(k).second);
+        QCOMPARE(pairs.value(pinA(2)), pinB(0));
+        QCOMPARE(pairs.value(pinA(1)), pinB(1));
+        QCOMPARE(pairs.value(pinA(0)), pinB(2));
+        if (!imageDir().isEmpty())
+            f.view.grab().save(imageDir() + u"/multi-wire-reversed.png"_s);
+
+        // A drag from a pin that is not selected still draws one wire.
+        h.connectors[0].schematicReverseRows = false;
+        f.reset(h);
+        selectPins({0, 1});
+        drag(leadA(3), leadB(3));
+        QCOMPARE(wires.size(), size_t(1));
+        QCOMPARE(pinEnds(0), (std::pair{pinA(3), pinB(3)}));
     }
 
     void dragFromLeadCreatesWireAndCopiesCircuit()
