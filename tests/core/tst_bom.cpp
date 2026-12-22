@@ -251,6 +251,73 @@ private slots:
         QVERIFY(bom.parts[1].partNumber.isEmpty());
     }
 
+    // #16 (Phase 12 step 3a): a pre-made part is one BOM line (category Pre-made, listed
+    // first), quantity = parts placed (instances); what it contains is not counted again: its
+    // housing, the terminals and seals at its crimped ends, its wires. Hand-worked on
+    // bomSample(): SENSOR is pigtail PT-1 (leads w1 ECU1-SENSOR1, w4 ECU3-SENSOR2, crimped at
+    // SENSOR, bare at ECU); w5 (ECU4-LAMP1) and w2 (ECU2-S1) are patch cords PC-1, w5 crimped
+    // both ends, w2 at ECU 2 only.
+    void premadeParts()
+    {
+        Harness h = bomSample();
+        Library library = bomLibrary();
+        ConnectorPart housing;
+        housing.partNumber = u"DT06-2S"_s;
+        housing.cavityLabels = {u"1"_s, u"2"_s};
+        housing.accessories = {HousingAccessory{u"Wedgelock"_s, u"W2S"_s, 1}};
+        library.connectorParts.push_back(housing);
+        Connector &sensor = h.connectors[1];
+        sensor.partNumber = u"DT06-2S"_s;
+        sensor.premade = PremadeTag{u"PT-1"_s, u"i1"_s};
+        auto tag = [&](const QString &id, const QString &pn, const QString &instance, std::optional<QString> a,
+                       std::optional<QString> b) {
+            for (Wire &w : h.wires)
+                if (w.id == id) {
+                    w.premade = PremadeTag{pn, instance};
+                    w.crimpA = a;
+                    w.crimpB = b;
+                }
+        };
+        tag(u"w1"_s, u"PT-1"_s, u"i1"_s, std::nullopt, u""_s);
+        tag(u"w4"_s, u"PT-1"_s, u"i1"_s, std::nullopt, u""_s);
+        tag(u"w5"_s, u"PC-1"_s, u"i2"_s, u"T-9"_s, u""_s);
+        tag(u"w2"_s, u"PC-1"_s, u"i3"_s, u""_s, std::nullopt);
+        Bom bom = buildBom(h, library);
+
+        const PartLine *pigtail = findPart(bom, PartCategory::Premade, u"PT-1"_s);
+        QVERIFY(pigtail);
+        QCOMPARE(pigtail->quantity, 1);
+        QCOMPARE(pigtail->references, QStringList{u"SENSOR"_s});
+        QCOMPARE(findPart(bom, PartCategory::Premade, u"PC-1"_s)->quantity, 2); // two instances
+        QCOMPARE(bom.parts.front().category, PartCategory::Premade);
+        // SENSOR's housing is in PT-1; ECU and LAMP still count.
+        QVERIFY(!findPart(bom, PartCategory::Connector, u"DT06-2S"_s));
+        QCOMPARE(findPart(bom, PartCategory::Connector, {})->references, QStringList{u"LAMP"_s});
+        // Terminals: SENSOR 1, 2 crimped (T-2 none); ECU 2 crimped (PC-1); ECU 4 and LAMP 1
+        // crimped (PC-1): no "(no part number)" terminals left. ECU 1, 3 bare: T-1 x2.
+        QVERIFY(!findPart(bom, PartCategory::Terminal, u"T-2"_s));
+        QVERIFY(!findPart(bom, PartCategory::Terminal, {}));
+        QCOMPARE(findPart(bom, PartCategory::Terminal, u"T-1"_s)->quantity, 2);
+        QCOMPARE(findPart(bom, PartCategory::Seal, u"S-1"_s)->references, QStringList{u"ECU : 1"_s}); // ECU 2 crimped
+        // Not in the part: the plug, the splice (w2's bare end), the ring on w3.
+        QCOMPARE(findPart(bom, PartCategory::CavityPlug, u"PLUG-1"_s)->quantity, 1);
+        QCOMPARE(findPart(bom, PartCategory::Splice, u"SPL-1"_s)->quantity, 1);
+        QCOMPARE(findPart(bom, PartCategory::Terminal, u"RING-6"_s)->quantity, 1);
+        // D12-4: the housing's wedgelock counts, unless the part includes it.
+        QCOMPARE(findPart(bom, PartCategory::Accessory, u"W2S"_s)->references, QStringList{u"SENSOR"_s});
+        // Wires: only w3 is bought by the metre (red w2 and black w1, w4, w5 come pre-made).
+        QCOMPARE(bom.wires.size(), size_t(1));
+        QCOMPARE(bom.wires[0].pieces, 1);
+        // The CSV names the category.
+        QVERIFY(bomToCsv(bom, h.info.units).contains(u"Pre-made"_s));
+
+        sensor.premade.accessoriesIncluded = true;
+        bom = buildBom(h, library);
+        QVERIFY(!findPart(bom, PartCategory::Accessory, u"W2S"_s));
+        // Untagged, everything counts as before.
+        QCOMPARE(buildBom(bomSample(), library).parts.front().category, PartCategory::Connector);
+    }
+
     void factoryItemsAreNotCounted()
     {
         // An add-on to a factory harness: SENSOR is a factory connector; w1, w2 and w3 are

@@ -73,6 +73,8 @@ QString partNumberOrNone(const QString &pn)
 QString categoryName(PartCategory c)
 {
     switch (c) {
+    case PartCategory::Premade:
+        return Tr::tr("Pre-made");
     case PartCategory::Connector:
         return Tr::tr("Connector");
     case PartCategory::Backshell:

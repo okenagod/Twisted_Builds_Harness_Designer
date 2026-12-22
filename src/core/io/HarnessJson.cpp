@@ -303,14 +303,17 @@ PremadeTag readPremadeTag(ObjectReader &r)
     if (o.isEmpty())
         return {};
     ObjectReader tag(o, r.context() + QStringLiteral(".premade"));
-    return PremadeTag{tag.string("partNumber", true), tag.string("instance")};
+    return PremadeTag{tag.string("partNumber", true), tag.string("instance"), tag.boolean("accessories", false)};
 }
 
 void writePremadeTag(QJsonObject &o, const PremadeTag &tag)
 {
-    if (tag.isSet())
-        o[u"premade"] = QJsonObject{{u"partNumber"_s, tag.partNumber}, {u"instance"_s, tag.instance}};
-    else
+    if (tag.isSet()) {
+        QJsonObject t{{u"partNumber"_s, tag.partNumber}, {u"instance"_s, tag.instance}};
+        if (tag.accessoriesIncluded)
+            t[u"accessories"] = true;
+        o[u"premade"] = t;
+    } else
         o.remove(u"premade");
 }
 
@@ -1519,6 +1522,10 @@ ZipEntries serializeHarness(const Harness &h)
         harness.remove(u"premade");
     else
         harness[u"premade"] = enumToString(kPremadeKinds, h.info.premade);
+    if (h.info.premadeAccessories)
+        harness[u"premadeAccessories"] = true;
+    else
+        harness.remove(u"premadeAccessories");
     harness[u"units"] = unitsSymbol(h.info.units);
     harness[u"settings"] = writeSettings(h.settings);
     entries[QString(kHarnessEntry)] = QJsonDocument(harness).toJson(QJsonDocument::Indented);
@@ -1601,6 +1608,7 @@ std::optional<Harness> deserializeHarness(const ZipEntries &entries, QString *er
         h.info.author = r.string("author");
         h.info.copyrightOwner = r.string("copyrightOwner");
         h.info.premade = r.enumValue("premade", kPremadeKinds, PremadeKind::None);
+        h.info.premadeAccessories = r.boolean("premadeAccessories", false);
         const QString units = r.string("units");
         if (!units.isEmpty()) {
             const auto parsed = unitsFromSymbol(units);

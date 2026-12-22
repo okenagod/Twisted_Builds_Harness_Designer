@@ -114,6 +114,8 @@ QString colorText(const QString &base, const QString &stripe)
 QString categoryName(bom::PartCategory c)
 {
     switch (c) {
+    case bom::PartCategory::Premade:
+        return QCoreApplication::translate("tbh::app::BomView", "Pre-made");
     case bom::PartCategory::Connector:
         return QCoreApplication::translate("tbh::app::BomView", "Connector");
     case bom::PartCategory::Backshell:

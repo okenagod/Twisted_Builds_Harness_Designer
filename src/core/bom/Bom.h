@@ -85,7 +85,8 @@ struct SleevingLine
 };
 
 // Accessory: a housing's wedgelock, TPA, CPA... (ConnectorPart::accessories).
-enum class PartCategory { Connector, Backshell, Boot, Accessory, Terminal, Seal, CavityPlug, Splice, Label, Tie };
+// Premade (#16): a pigtail or patch cord bought as one part, listed first.
+enum class PartCategory { Premade, Connector, Backshell, Boot, Accessory, Terminal, Seal, CavityPlug, Splice, Label, Tie };
 
 // Parts counted from connectors, pins and wire ends. An empty part number groups the
 // items that lack one; those lines are flagged in the UI.

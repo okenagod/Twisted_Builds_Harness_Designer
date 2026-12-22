@@ -85,6 +85,8 @@ enum class PremadeKind { None, Pigtail, PatchCord };
 struct PremadeTag {
     QString partNumber;
     QString instance; // one id per part placed, so the BOM counts how many
+    // On its connector: the housing's accessories (wedgelock, TPA...) come with it (D12-4).
+    bool accessoriesIncluded = false;
 
     bool isSet() const { return !partNumber.isEmpty(); }
     bool operator==(const PremadeTag &) const = default;
@@ -103,6 +105,8 @@ struct HarnessInfo {
     // #16: this harness file is an assembly saved as a pre-made part (bought as one part
     // number: info.partNumber). None for drawings and ordinary assemblies.
     PremadeKind premade = PremadeKind::None;
+    // #16: its housing's accessories (wedgelock, TPA...) come with it (D12-4).
+    bool premadeAccessories = false;
 
     bool operator==(const HarnessInfo &) const = default;
 };

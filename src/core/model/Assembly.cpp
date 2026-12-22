@@ -46,8 +46,10 @@ void prepareAssembly(Harness &assembly, const Harness &target)
     assignNewIds(assembly);
     if (assembly.info.premade != PremadeKind::None) {
         const PremadeTag tag{assembly.info.partNumber.trimmed(), newId()};
-        for (Connector &c : assembly.connectors)
+        for (Connector &c : assembly.connectors) {
             c.premade = tag;
+            c.premade.accessoriesIncluded = assembly.info.premadeAccessories; // D12-4
+        }
         for (Wire &w : assembly.wires)
             w.premade = tag;
     }
@@ -81,9 +83,10 @@ QString premadeProblem(const Harness &assembly, const QString &partNumber)
 }
 
 void makePremade(Harness &assembly, PremadeKind kind, const QString &partNumber,
-                 const QHash<QString, QString> &crimpedFreeEnds)
+                 const QHash<QString, QString> &crimpedFreeEnds, bool accessoriesIncluded)
 {
     assembly.info.premade = kind;
+    assembly.info.premadeAccessories = accessoriesIncluded && !assembly.connectors.empty();
     assembly.info.partNumber = partNumber.trimmed();
     QSet<QString> connectorIds;
     for (const Connector &c : assembly.connectors)

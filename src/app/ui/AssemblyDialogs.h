@@ -5,6 +5,7 @@
 
 #include <QDialog>
 
+class QCheckBox;
 class QComboBox;
 class QLineEdit;
 class QPlainTextEdit;
@@ -29,6 +30,7 @@ public:
     QString description() const;
     QString partNumber() const;                      // "" unless pre-made
     PremadeKind kind() const;                        // None unless pre-made
+    bool accessoriesIncluded() const;                // D12-4
     QHash<QString, QString> crimpedFreeEnds() const; // free end id -> contact part number
 
 private:
@@ -36,6 +38,7 @@ private:
     QPlainTextEdit *m_description;
     QLineEdit *m_partNumber = nullptr;
     QComboBox *m_kind = nullptr;
+    QCheckBox *m_accessories = nullptr;
     QTableWidget *m_freeEnds = nullptr;
 };
 

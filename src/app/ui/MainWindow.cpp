@@ -1188,7 +1188,7 @@ void MainWindow::saveSelectionAsPremade()
         QMessageBox::warning(this, tr("Save as Pre-made Part"), problem);
         return;
     }
-    makePremade(*part, dialog.kind(), dialog.partNumber(), dialog.crimpedFreeEnds());
+    makePremade(*part, dialog.kind(), dialog.partNumber(), dialog.crimpedFreeEnds(), dialog.accessoriesIncluded());
     const QString path = libraryStore::assemblyPath(folder, dialog.name());
     if (QFileInfo::exists(path)
         && QMessageBox::question(this, tr("Save as Pre-made Part"),

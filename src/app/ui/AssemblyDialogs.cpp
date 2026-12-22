@@ -3,6 +3,7 @@
 
 #include "model/Assembly.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -56,6 +57,11 @@ SaveAssemblyDialog::SaveAssemblyDialog(const QString &libraryName, QWidget *pare
         m_kind->addItem(tr("Patch cord (wire with contacts)"), int(PremadeKind::PatchCord));
         m_kind->setCurrentIndex(m_kind->findData(int(guessPremadeKind(*premade))));
         form->addRow(tr("&Kind:"), m_kind);
+        // D12-4: otherwise the wedgelock, TPA... of its housing are counted on their own.
+        m_accessories = new QCheckBox(tr("Includes the housing's &accessories (wedgelock, TPA...)"), this);
+        m_accessories->setVisible(!premade->connectors.empty());
+        if (!premade->connectors.empty())
+            form->addRow(QString(), m_accessories);
         QSet<QString> wiredFreeEnds;
         for (const Wire &w : premade->wires)
             for (const WireEnd *end : {&w.endA, &w.endB})
@@ -121,6 +127,11 @@ QString SaveAssemblyDialog::description() const
 QString SaveAssemblyDialog::partNumber() const
 {
     return m_partNumber ? m_partNumber->text().trimmed() : QString();
+}
+
+bool SaveAssemblyDialog::accessoriesIncluded() const
+{
+    return m_accessories && m_accessories->isChecked();
 }
 
 PremadeKind SaveAssemblyDialog::kind() const

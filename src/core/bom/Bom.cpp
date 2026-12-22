@@ -139,7 +139,7 @@ Bom buildBom(const Harness &harness, const Library &library)
                             if (p.id == pin->pinId && !p.notes.trimmed().isEmpty())
                                 cut.pinNotes << describeWireEnd(harness, *end) + QStringLiteral(": ") + p.notes.trimmed();
         bom.cutList.push_back(cut);
-        if (notWire.contains(w.id))
+        if (notWire.contains(w.id) || w.premade.isSet()) // #16: a pre-made part's wire comes with it
             continue;
 
         const WireKey key{w.baseColor.toUpper(), w.stripeColor.toUpper(), int(w.gauge.system), w.gauge.value,
@@ -300,26 +300,63 @@ Bom buildBom(const Harness &harness, const Library &library)
     QSet<QString> wiredPins;
     QSet<QString> endsWithFactoryWires; // splices and free ends
     QSet<QString> endsWithBuiltWires;
+    // #16: pins and free ends where every wire end comes crimped in a pre-made part: their
+    // terminals and seals come with it.
+    QSet<QString> crimpedEnds, bareEnds;
     for (const Wire &w : harness.wires) {
-        for (const WireEnd *end : {&w.endA, &w.endB}) {
-            if (const auto *pin = std::get_if<PinRef>(end)) {
+        for (const auto &[end, crimp] : {std::pair{&w.endA, &w.crimpA}, std::pair{&w.endB, &w.crimpB}}) {
+            const QString key = std::holds_alternative<PinRef>(*end)
+                                    ? std::get<PinRef>(*end).connectorId + QLatin1Char('/') + std::get<PinRef>(*end).pinId
+                                    : wireEndItemId(*end);
+            if (!w.factory)
+                (w.premade.isSet() && crimp->has_value() ? crimpedEnds : bareEnds).insert(key);
+            if (std::holds_alternative<PinRef>(*end)) {
                 if (!w.factory)
-                    wiredPins.insert(pin->connectorId + QLatin1Char('/') + pin->pinId);
+                    wiredPins.insert(key);
             } else {
                 (w.factory ? endsWithFactoryWires : endsWithBuiltWires).insert(wireEndItemId(*end));
             }
         }
     }
+    auto suppliedCrimped = [&](const QString &key) { return crimpedEnds.contains(key) && !bareEnds.contains(key); };
     // Splices and free ends whose wires are all factory wires already exist.
     auto alreadyExists = [&](const QString &id) {
         return endsWithFactoryWires.contains(id) && !endsWithBuiltWires.contains(id);
     };
     PartCounter parts;
+    // #16: one line per pre-made part number, one each per instance placed; references: its
+    // connectors' labels, else its wires' names (or ends).
+    {
+        using Instance = std::pair<QString, QString>; // part number, instance
+        std::map<Instance, QStringList> instances;          // -> references
+        QSet<Instance> withConnector;
+        for (const Connector &c : harness.connectors)
+            if (c.premade.isSet() && !c.factory) {
+                const Instance key{c.premade.partNumber, c.premade.instance};
+                instances[key] << c.label;
+                withConnector.insert(key);
+            }
+        for (const Wire &w : harness.wires)
+            if (w.premade.isSet() && !w.factory) {
+                const Instance key{w.premade.partNumber, w.premade.instance};
+                QStringList &refs = instances[key];
+                if (!withConnector.contains(key)) // a patch cord: named by its wire
+                    refs << (!w.name.isEmpty() ? w.name
+                                               : describeWireEnd(harness, w.endA) + QStringLiteral(" - ")
+                                                     + describeWireEnd(harness, w.endB));
+            }
+        for (const auto &[key, refs] : instances) {
+            parts.add(PartCategory::Premade, key.first, {}, QString());
+            for (const QString &ref : refs)
+                parts.add(PartCategory::Premade, key.first, {}, ref, 0);
+        }
+    }
     for (const Connector &c : harness.connectors) {
         if (c.factory) {
             // The housing is already there; add-on wires in its cavities still need terminals.
             for (const Pin &p : c.pins) {
-                if (p.isCavityPlug || !wiredPins.contains(c.id + QLatin1Char('/') + p.id))
+                if (p.isCavityPlug || !wiredPins.contains(c.id + QLatin1Char('/') + p.id)
+                    || suppliedCrimped(c.id + QLatin1Char('/') + p.id))
                     continue;
                 const QString reference = QStringLiteral("%1 : %2").arg(c.label, p.label);
                 parts.add(PartCategory::Terminal, p.terminalPartNumber, {}, reference);
@@ -328,8 +365,9 @@ Bom buildBom(const Harness &harness, const Library &library)
             }
             continue;
         }
-        parts.add(PartCategory::Connector, c.partNumber, c.description.isEmpty() ? c.manufacturer : c.description,
-                  c.label);
+        if (!c.premade.isSet()) // #16: else the housing comes with the pre-made part
+            parts.add(PartCategory::Connector, c.partNumber, c.description.isEmpty() ? c.manufacturer : c.description,
+                      c.label);
         if (!c.backshellPartNumber.trimmed().isEmpty())
             parts.add(PartCategory::Backshell, c.backshellPartNumber, {}, c.label);
         if (!c.bootPartNumber.trimmed().isEmpty())
@@ -342,7 +380,7 @@ Bom buildBom(const Harness &harness, const Library &library)
         if (!c.strainReliefPartNumber.trimmed().isEmpty())
             parts.add(PartCategory::Tie, c.strainReliefPartNumber, {}, c.label);
         // The housing's wedgelock, TPA, CPA...: every connector of that housing needs them.
-        if (const ConnectorPart *housing = library.connectorPart(c.partNumber)) {
+        if (const ConnectorPart *housing = library.connectorPart(c.partNumber); housing && !c.premade.accessoriesIncluded) {
             for (const HousingAccessory &a : housing->accessories)
                 parts.add(PartCategory::Accessory, a.partNumber, a.name, c.label, a.quantity);
         }
@@ -354,7 +392,7 @@ Bom buildBom(const Harness &harness, const Library &library)
                     parts.add(PartCategory::Seal, p.sealPartNumber, {}, reference);
                 continue;
             }
-            if (!wiredPins.contains(c.id + QLatin1Char('/') + p.id))
+            if (!wiredPins.contains(c.id + QLatin1Char('/') + p.id) || suppliedCrimped(c.id + QLatin1Char('/') + p.id))
                 continue;
             parts.add(PartCategory::Terminal, p.terminalPartNumber, {}, reference);
             if (!p.sealPartNumber.trimmed().isEmpty())
@@ -362,7 +400,7 @@ Bom buildBom(const Harness &harness, const Library &library)
         }
     }
     for (const FreeEnd &f : harness.freeEnds) {
-        if (f.kind == FreeEndKind::Cut || alreadyExists(f.id))
+        if (f.kind == FreeEndKind::Cut || alreadyExists(f.id) || suppliedCrimped(f.id))
             continue;
         const bool needsTerminal = f.kind == FreeEndKind::Eyelet || f.kind == FreeEndKind::RingTerminal;
         if (needsTerminal || !f.terminalPartNumber.trimmed().isEmpty())

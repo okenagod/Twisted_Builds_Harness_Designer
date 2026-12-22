@@ -166,6 +166,15 @@ QByteArray toBytes(const QJsonArray &a)
 
 } // namespace
 
+// #16: no wire's "premade" object carries "accessories" (written only when true).
+bool wires_has_accessories(const QJsonArray &wires)
+{
+    for (const QJsonValue &w : wires)
+        if (w.toObject()[u"premade"].toObject().contains(u"accessories"_s))
+            return true;
+    return false;
+}
+
 class TestTbhFile : public QObject
 {
     Q_OBJECT
@@ -726,7 +735,8 @@ private slots:
         }
 
         h.info.premade = PremadeKind::Pigtail;
-        h.connectors[0].premade = PremadeTag{u"PT-DT04-2"_s, u"inst1"_s};
+        h.info.premadeAccessories = true; // D12-4
+        h.connectors[0].premade = PremadeTag{u"PT-DT04-2"_s, u"inst1"_s, true};
         h.wires[0].premade = PremadeTag{u"PT-DT04-2"_s, u"inst1"_s};
         h.wires[0].crimpA = u""_s;          // on the pigtail's pin: its terminal part number
         h.wires[1].premade = PremadeTag{u"PC-12"_s, u"inst2"_s};
@@ -735,7 +745,10 @@ private slots:
         const io::ZipEntries entries = io::serializeHarness(h);
         QCOMPARE(json(entries, u"harness.json"_s).object()[u"premade"].toString(), u"pigtail"_s);
         const QJsonObject c0 = json(entries, u"connectors.json"_s).array()[0].toObject();
-        QCOMPARE(c0[u"premade"].toObject(), (QJsonObject{{u"partNumber"_s, u"PT-DT04-2"_s}, {u"instance"_s, u"inst1"_s}}));
+        QCOMPARE(c0[u"premade"].toObject(), (QJsonObject{{u"partNumber"_s, u"PT-DT04-2"_s}, {u"instance"_s, u"inst1"_s},
+                                                          {u"accessories"_s, true}}));
+        QCOMPARE(json(entries, u"harness.json"_s).object()[u"premadeAccessories"], QJsonValue(true));
+        QVERIFY(!wires_has_accessories(json(entries, u"wires.json"_s).array()));
         QVERIFY(!json(entries, u"connectors.json"_s).array()[1].toObject().contains(u"premade"_s));
         const QJsonArray wires = json(entries, u"wires.json"_s).array();
         QCOMPARE(wires[0].toObject()[u"crimpedEnds"].toObject(), (QJsonObject{{u"A"_s, u""_s}}));
@@ -746,6 +759,7 @@ private slots:
         const auto loaded = io::deserializeHarness(entries, nullptr);
         QVERIFY(loaded);
         QCOMPARE(loaded->info.premade, PremadeKind::Pigtail);
+        QVERIFY(loaded->info.premadeAccessories);
         QCOMPARE(loaded->connectors[0].premade, h.connectors[0].premade);
         QVERIFY(!loaded->connectors[1].premade.isSet());
         QCOMPARE(loaded->wires[0].crimpA, std::optional<QString>(u""_s));
@@ -761,6 +775,7 @@ private slots:
         // Cleared again: the keys go away.
         Harness cleared = *loaded;
         cleared.info.premade = PremadeKind::None;
+        cleared.info.premadeAccessories = false;
         cleared.connectors[0].premade = {};
         for (Wire &w : cleared.wires) {
             w.premade = {};
