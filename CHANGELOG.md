@@ -121,6 +121,16 @@
   on the current sheet (change it freely; the saved one stays as it is), and *Insert from
   File...* there takes any harness file. A label already in the drawing gets a number
   (`ECU-2`), and parts you don't have come along with the assembly.
+- **Pre-made parts: pigtails and patch cords** ([#16](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/16)).
+  *Edit > Save Selection as Pre-made Part...* saves a pigtail (a connector with leads) or a
+  patch cord (a wire with contacts) under the part number you order it as, with which ends
+  come crimped. Its *Comes with* checklist says what else is in the bag: housing, seals,
+  cavity plugs, wedgelock/TPA/CPA and other accessories, boot or backshell (housing and
+  seals ticked to start with). Each copy you insert is one *Pre-made* line in the bill of
+  materials, and everything not ticked is still counted; a copy's connector Properties show
+  the same check boxes, to change what that copy comes with. Its wires leave the cut list for
+  a *Supplied (pre-made)* table (with *Trim to* for a lead with a bare end), and its pinout
+  heading names the part.
 
 ### Works offline
 - The program needs no internet connection for anything: copy it from a USB stick onto a shop
