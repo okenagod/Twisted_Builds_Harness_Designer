@@ -1104,6 +1104,57 @@ private slots:
         }
     }
 
+    // Item 5c (#12, PM: (a) on all three): nothing on the printed schematic is cut short.
+    // Connector titles use the whole header (the -/count/+ controls are not printed); a
+    // title, part number, pin label or circuit text too long even then is drawn smaller (to
+    // two thirds) rather than ending in an ellipsis. S10's four "Relay Box N ... Connector"
+    // titles were cut short on 24 sheets' boxes.
+    void schematicTextNotCutOff()
+    {
+        QString error;
+        const auto s10 = io::readTbhFile(QStringLiteral(TBH_EXAMPLES_DIR "/S10_harness_design.tbh"), &error);
+        QVERIFY2(s10, qPrintable(error));
+        HarnessModel model;
+        model.reset(*s10);
+        RecordingPrinter printer;
+        const int count = paintSheets(model, printer, PrintContent::BuildPackage, PdfExportOptions{}, nullptr);
+        int schematicPages = 0;
+        QString all;
+        for (int i = 0; i < count; ++i) {
+            const QStringList page = printer.pageText(size_t(i)).split(u'\n');
+            if (!page.first().startsWith(u"Schematic"_s))
+                continue;
+            ++schematicPages;
+            for (const QString &t : page)
+                QVERIFY2(!t.endsWith(u"\u2026"_s), qPrintable(u"sheet %1: %2"_s.arg(i + 1).arg(t)));
+            all += page.join(u'\n');
+        }
+        QCOMPARE(schematicPages, 6); // All Sheets, ECU Connector 1-1, 1-2, 2, 3, 4
+        QVERIFY(all.contains(u"Relay Box 4 Green Connector"_s));
+
+        // Longer than even the whole header, part number line, label and circuit cells at
+        // full size (measured, Noto Sans: title 305 px / room 270, circuit 280 / 224), so each
+        // must be drawn smaller to print whole.
+        Harness h = bomSample();
+        Connector &ecu = h.connectors[0];
+        ecu.label = u"Engine control unit main connector, driver side"_s;
+        ecu.partNumber = u"1-1234567-8 with TPA, secondary lock and seal, black, 12 way"_s; // 285 px at 10 px, room 270
+        ecu.pins[0].label = u"ABCD12345"_s; // wider than the 54 px label cell
+        ecu.pins[0].circuitText = u"Throttle position sensor 2 signal return to ECU ground"_s;
+        HarnessModel longModel;
+        longModel.reset(h);
+        RecordingPrinter longPrinter;
+        PdfExportOptions options;
+        options.layout = false;
+        options.cutList = options.pinouts = false;
+        QCOMPARE(paintSheets(longModel, longPrinter, PrintContent::BuildPackage, options, nullptr), 1);
+        const QStringList page = longPrinter.pageText(0).split(u'\n');
+        for (const QString &t : page)
+            QVERIFY2(!t.endsWith(u"\u2026"_s), qPrintable(t));
+        for (const QString &whole : {ecu.label, ecu.partNumber, ecu.pins[0].label, ecu.pins[0].circuitText})
+            QVERIFY2(page.contains(whole), qPrintable(whole));
+    }
+
     // Phase 11 item 5 (#12, blessedbiped: connector notes and pin-table notes "don't have a
     // home yet"): a connector's Notes print under its pinout table; pin notes in a Notes
     // column of that pinout table (only tables with a note get the column) and in the cut

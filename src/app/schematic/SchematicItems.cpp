@@ -32,6 +32,35 @@ class Tr
 
 namespace {
 
+// Draws `text` in `rect`. On screen (`printing` false) it is cut short with an ellipsis when
+// too long, as always. Printed (item 5c, #12): a text that fits is drawn exactly as on screen;
+// one too long is drawn in a smaller font, down to two thirds of the size, and only cut short
+// below that, so nothing on a printed schematic ends in "..." (D11-5c-2 a, 5c-3 a).
+void drawFittedText(QPainter *painter, const QRectF &rect, Qt::Alignment align, const QString &text, bool printing)
+{
+    const QString elided = painter->fontMetrics().elidedText(text, Qt::ElideRight, int(rect.width()));
+    if (!printing || elided == text) {
+        painter->drawText(rect, int(align), elided);
+        return;
+    }
+    const QFont original = painter->font();
+    QFont font = original;
+    const bool pixels = original.pixelSize() > 0;
+    const qreal size = pixels ? original.pixelSize() : original.pointSizeF();
+    const qreal smallest = size * 2 / 3;
+    for (qreal s = size - 0.5; s >= smallest - 1e-6; s -= 0.5) {
+        if (pixels)
+            font.setPixelSize(int(std::floor(s))); // whole pixels: some steps repeat a size
+        else
+            font.setPointSizeF(s);
+        if (QFontMetricsF(font, painter->device()).horizontalAdvance(text) <= rect.width())
+            break;
+    }
+    painter->setFont(font);
+    painter->drawText(rect, int(align), painter->fontMetrics().elidedText(text, Qt::ElideRight, int(rect.width())));
+    painter->setFont(original);
+}
+
 // Height of a schematic symbol hanging below a splice or free end (see paintSymbol).
 constexpr qreal kSymbolHeight = 24;
 
@@ -442,6 +471,9 @@ void ConnectorItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *opt
     const QColor header = mix(pal.color(QPalette::Button), pal.color(QPalette::Highlight), 0.12);
     const QRectF body = bodyRect();
     const qreal lod = option->levelOfDetailFromTransform(painter->worldTransform());
+    // Printing (no edit controls): texts are fitted, never cut short (drawFittedText()).
+    auto *schematicScene = qobject_cast<SchematicScene *>(scene());
+    const bool printing = schematicScene && !schematicScene->editControlsShown();
 
     // A factory connector (already there, not built) has a dashed outline.
     painter->setPen(m_connector.factory ? QPen(text, 1.5, Qt::DashLine) : QPen(border, 1));
@@ -463,9 +495,11 @@ void ConnectorItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *opt
         painter->setPen(text);
         const QString title = m_connector.label.isEmpty() ? QStringLiteral("?") : m_connector.label;
         const qreal markRoom = hasPartWarnings() ? 22 : 0; // keep text off the header mark
-        const QRectF titleArea = titleRect().adjusted(0, 0, -markRoom, 0);
-        painter->drawText(titleArea, Qt::AlignLeft | Qt::AlignVCenter,
-                          painter->fontMetrics().elidedText(title, Qt::ElideRight, int(titleArea.width())));
+        // Printed, the -/count/+ controls are not drawn: the title and part number may use
+        // the whole header (D11-5c-1 a).
+        const qreal controlsRoom = printing ? 6 : 100;
+        const QRectF titleArea = QRectF(24, 4, kWidth - 24 - controlsRoom, 22).adjusted(0, 0, -markRoom, 0);
+        drawFittedText(painter, titleArea, Qt::AlignLeft | Qt::AlignVCenter, title, printing);
         font.setBold(false);
         font.setPixelSize(10);
         painter->setFont(font);
@@ -478,9 +512,8 @@ void ConnectorItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *opt
             const QString shown = Tr::tr("%1 of %2 pins").arg(shownRowCount()).arg(rowCount());
             subtitle = subtitle.isEmpty() ? shown : subtitle + QStringLiteral("  ·  ") + shown;
         }
-        painter->drawText(QRectF(24, 26, kWidth - 124 - markRoom, 16), Qt::AlignLeft | Qt::AlignVCenter,
-                          painter->fontMetrics().elidedText(subtitle, Qt::ElideRight,
-                                                            int(kWidth - 124 - markRoom)));
+        drawFittedText(painter, QRectF(24, 26, kWidth - 24 - controlsRoom - markRoom, 16), Qt::AlignLeft | Qt::AlignVCenter,
+                       subtitle, printing);
 
         // The on-screen controls (not printed).
         auto *schematic = qobject_cast<SchematicScene *>(scene());
@@ -566,18 +599,16 @@ void ConnectorItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *opt
                 }
                 const QColor rowText = (m_relatedActive && !related) ? mix(text, base, 0.6) : text;
                 painter->setPen(rowText);
-                painter->drawText(QRectF(6, r.top(), kLabelColumn - 10, kRowHeight),
-                                  Qt::AlignLeft | Qt::AlignVCenter,
-                                  metrics.elidedText(pin.label, Qt::ElideRight, int(kLabelColumn - 10)));
+                drawFittedText(painter, QRectF(6, r.top(), kLabelColumn - 10, kRowHeight), Qt::AlignLeft | Qt::AlignVCenter,
+                               pin.label, printing);
                 const QString circuit = pin.isCavityPlug && pin.circuitText.isEmpty()
                                             ? QApplication::translate("tbh::app::ConnectorItem", "(plug)")
                                             : pin.circuitText;
                 const bool warned = m_partWarnings.contains(pin.id);
                 const qreal circuitWidth = kWidth - kLabelColumn - 12 - (warned ? 22 : 0);
                 painter->setPen(pin.isCavityPlug ? mix(rowText, base, 0.5) : rowText);
-                painter->drawText(QRectF(kLabelColumn + 6, r.top(), circuitWidth, kRowHeight),
-                                  Qt::AlignLeft | Qt::AlignVCenter,
-                                  metrics.elidedText(circuit, Qt::ElideRight, int(circuitWidth)));
+                drawFittedText(painter, QRectF(kLabelColumn + 6, r.top(), circuitWidth, kRowHeight),
+                               Qt::AlignLeft | Qt::AlignVCenter, circuit, printing);
                 if (warned)
                     drawWarningMark(painter, partWarningRect(row), pal);
             }
