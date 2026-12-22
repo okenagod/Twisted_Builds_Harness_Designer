@@ -43,6 +43,27 @@ struct CutLine
     QStringList pinNotes;
 };
 
+// #16 (D12-5 a): a wire that comes with a pre-made part, not cut: what to check, and for
+// a lead with a bare end what to trim it to.
+struct SuppliedLine
+{
+    QString wireId;
+    QString circuitId;
+    QString name;
+    QString endA; // describeWireEnd()
+    QString endB;
+    QString baseColor;
+    QString stripeColor;
+    Gauge gauge;
+    QString wireTypeName;
+    QString partNumber;               // the pre-made part
+    std::optional<double> suppliedMm; // its supplied length (lengthOverrideMm)
+    // A bare end (the builder terminates it): the cut length the route needs, as if it were
+    // cut (calc::wireLength without the supplied length). nullopt: both ends crimped (fixed
+    // length), or not routed.
+    std::optional<double> trimToMm;
+};
+
 // The cut list's Note text: "not routed" / "manual length" (`notRouted`, `manual`) and the
 // pin notes, joined with "; ".
 QString cutLineNote(const CutLine &line, const QString &notRouted, const QString &manual);
@@ -103,6 +124,7 @@ struct Bom
 {
     std::vector<WireLine> wires;
     std::vector<CutLine> cutList;
+    std::vector<SuppliedLine> supplied; // #16: pre-made wires, in harness order
     std::vector<CableLine> cables;
     std::vector<SleevingLine> sleeving;
     std::vector<PartLine> parts;

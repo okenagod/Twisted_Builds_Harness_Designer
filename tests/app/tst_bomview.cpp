@@ -92,6 +92,36 @@ private slots:
         QTRY_COMPARE(view.currentBom().wires.size(), size_t(3));
     }
 
+    // #16 (Phase 12 step 3b): the Cut List tab lists supplied (pre-made) wires under the
+    // wires to cut, hidden when there are none.
+    void suppliedTableOnTheCutListTab()
+    {
+        Document document;
+        document.model()->setUserLibrary(bomLibrary());
+        Harness h = bomSample();
+        h.info.units = Units::Millimeters;
+        document.model()->reset(h);
+        BomView view(&document);
+        QTRY_COMPARE(view.currentBom().cutList.size(), size_t(5));
+        auto *supplied = view.findChild<QTableWidget *>(u"suppliedTable"_s);
+        QVERIFY(supplied);
+        QVERIFY(supplied->isHidden());
+        h.wires[0].premade = PremadeTag{u"PT-1"_s, u"i1"_s};
+        h.wires[0].crimpB = u""_s;
+        h.wires[0].lengthOverrideMm = 1200.0;
+        document.model()->reset(h);
+        QTRY_COMPARE(view.currentBom().supplied.size(), size_t(1));
+        QCOMPARE(view.findChild<QTableWidget *>(u"cutListTable"_s)->rowCount(), 4);
+        QVERIFY(!supplied->isHidden());
+        QCOMPARE(supplied->rowCount(), 1);
+        QStringList row;
+        for (int c = 0; c < supplied->columnCount(); ++c)
+            row << (supplied->item(0, c) ? supplied->item(0, c)->text() : QString());
+        QVERIFY2(row.contains(u"PT-1"_s), qPrintable(row.join(u" | "_s)));
+        QVERIFY(row.contains(formatLength(1200, Units::Millimeters)));
+        QVERIFY(row.contains(formatLength(810, Units::Millimeters)));
+    }
+
     void extrasAreUndoable()
     {
         Document document;

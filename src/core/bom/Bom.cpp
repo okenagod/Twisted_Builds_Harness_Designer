@@ -138,8 +138,31 @@ Bom buildBom(const Harness &harness, const Library &library)
                         for (const Pin &p : c.pins)
                             if (p.id == pin->pinId && !p.notes.trimmed().isEmpty())
                                 cut.pinNotes << describeWireEnd(harness, *end) + QStringLiteral(": ") + p.notes.trimmed();
+        if (w.premade.isSet()) {
+            // #16: comes with a pre-made part: not cut, not bought by the metre (D12-5 a).
+            SuppliedLine line;
+            line.wireId = w.id;
+            line.circuitId = w.circuitId;
+            line.name = w.name;
+            line.endA = cut.endA;
+            line.endB = cut.endB;
+            line.baseColor = w.baseColor;
+            line.stripeColor = w.stripeColor;
+            line.gauge = w.gauge;
+            line.wireTypeName = cut.wireTypeName;
+            line.partNumber = w.premade.partNumber;
+            line.suppliedMm = w.lengthOverrideMm;
+            if (!w.crimpA || !w.crimpB) { // a bare end: trimmed to what the route needs
+                Wire asCut = w;
+                asCut.lengthOverrideMm.reset();
+                if (const calc::WireLength needed = calc::wireLength(harness, graph, asCut); needed.isKnown())
+                    line.trimToMm = needed.cutMm;
+            }
+            bom.supplied.push_back(line);
+            continue;
+        }
         bom.cutList.push_back(cut);
-        if (notWire.contains(w.id) || w.premade.isSet()) // #16: a pre-made part's wire comes with it
+        if (notWire.contains(w.id))
             continue;
 
         const WireKey key{w.baseColor.toUpper(), w.stripeColor.toUpper(), int(w.gauge.system), w.gauge.value,

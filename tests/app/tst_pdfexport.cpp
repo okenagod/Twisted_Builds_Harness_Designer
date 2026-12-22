@@ -1177,6 +1177,41 @@ private slots:
         QVERIFY(found);
     }
 
+    // #16 (Phase 12 step 3b): the cut list sheet lists supplied (pre-made) wires in their own
+    // "Supplied (pre-made)" table after the wires to cut: part number, supplied length, trim
+    // to. Without pre-made wires the sheet is as before (the recording checks that).
+    void suppliedWiresPrint()
+    {
+        Harness h = bomSample();
+        h.wires[0].premade = PremadeTag{u"PT-1"_s, u"i1"_s}; // w1: bare at ECU, 1200 supplied
+        h.wires[0].crimpB = u""_s;
+        h.wires[0].lengthOverrideMm = 1200.0;
+        HarnessModel model;
+        model.reset(h);
+        for (PrintContent content : {PrintContent::BuildPackage, PrintContent::CutList}) {
+            RecordingPrinter printer;
+            const int count = paintSheets(model, printer, content, PdfExportOptions{}, nullptr);
+            QStringList cut;
+            for (int i = 0; i < count; ++i) {
+                const QStringList page = printer.pageText(size_t(i)).split(u'\n');
+                if (page.contains(u"Wire Cut List"_s))
+                    cut << page;
+            }
+            const qsizetype heading = cut.indexOf(u"Supplied (pre-made)"_s);
+            QVERIFY(heading > 0);
+            QVERIFY(cut.indexOf(u"Trim to"_s) > heading);
+            QVERIFY(cut.indexOf(u"PT-1"_s) > heading);
+            // Lengths in inches: 1200 mm = 47.24 in, trim to 810 mm = 31.89 in.
+            const QStringList after = cut.mid(heading);
+            QVERIFY2(std::any_of(after.begin(), after.end(), [](const QString &t) { return t.startsWith(u"47.24"_s); }),
+                     qPrintable(after.join(u" | "_s)));
+            QVERIFY2(std::any_of(after.begin(), after.end(), [](const QString &t) { return t.startsWith(u"31.89"_s); }),
+                     qPrintable(after.join(u" | "_s)));
+            for (const QString &t : cut)
+                QVERIFY2(!t.endsWith(u"\u2026"_s), qPrintable(t));
+        }
+    }
+
     // #12 follow-up (PM, item 5b): long names wrap: in the cut list's Wire, From and To
     // columns and the pinouts' text columns a row grows to two lines or more instead of
     // cutting the name short. On S10 (long connector and circuit names): no cut list or

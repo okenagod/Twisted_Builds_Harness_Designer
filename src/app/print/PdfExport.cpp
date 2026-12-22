@@ -506,6 +506,33 @@ TableBlock cutListBlock(const Harness &harness, const Library &library, const QS
     return block;
 }
 
+// #16 (D12-5 a): wires that come with a pre-made part, not cut: check them against their
+// part, and trim a lead with a bare end to the length shown. Empty without any.
+std::vector<TableBlock> suppliedBlocks(const Harness &harness, const Library &library)
+{
+    const bom::Bom bom = bom::buildBom(harness, library);
+    if (bom.supplied.empty())
+        return {};
+    const Units units = harness.info.units;
+    TableBlock block;
+    block.heading = Tr::tr("Supplied (pre-made)");
+    block.columns = {{Tr::tr("Circuit"), 0.8},
+                     {Tr::tr("Wire"), 1.7, Qt::AlignLeft, false, true},
+                     {Tr::tr("From"), 2.2, Qt::AlignLeft, false, true},
+                     {Tr::tr("To"), 2.2, Qt::AlignLeft, false, true},
+                     {Tr::tr("Color"), 1.5},
+                     {Tr::tr("Gauge"), 1.0},
+                     {Tr::tr("Pre-made part"), 1.6, Qt::AlignLeft, false, true},
+                     {Tr::tr("Supplied"), 1.1, Qt::AlignRight},
+                     {Tr::tr("Trim to"), 1.1, Qt::AlignRight}};
+    for (const bom::SuppliedLine &s : bom.supplied)
+        block.rows.push_back({textCell(s.circuitId), textCell(s.name), textCell(s.endA), textCell(s.endB),
+                              colorCell(s.baseColor, s.stripeColor), textCell(gaugeText(s.gauge)), textCell(s.partNumber),
+                              textCell(s.suppliedMm ? formatLength(*s.suppliedMm, units) : QStringLiteral("—")),
+                              textCell(s.trimToMm ? formatLength(*s.trimToMm, units) : QStringLiteral("—"))});
+    return {block};
+}
+
 // One row per cable: what it is, its wires by circuit id, the twist and the run its wires
 // share (where the jacket or braid goes). Empty without cables.
 std::vector<TableBlock> cableBlocks(const Harness &harness)
@@ -1230,6 +1257,8 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
 
     const QStringList cutColumns = options.cutListColumns.isEmpty() ? cutListPrintColumnKeys() : options.cutListColumns;
     std::vector<TableBlock> cutList{cutListBlock(harness, model.library(), cutColumns)};
+    for (TableBlock &block : suppliedBlocks(harness, model.library()))
+        cutList.push_back(std::move(block));
     for (TableBlock &block : cableBlocks(harness))
         cutList.push_back(std::move(block));
     dropColumns(cutList, options);

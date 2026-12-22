@@ -257,6 +257,17 @@ BomView::BomView(Document *document, QWidget *parent)
     cutLayout->setContentsMargins(0, 0, 0, 0);
     cutLayout->addLayout(cutBar);
     cutLayout->addWidget(m_cutList, 1);
+    // #16 (D12-5 a): wires that come with a pre-made part: check, and trim bare-ended leads.
+    m_supplied = makeTable({tr("Circuit ID"), tr("Wire"), tr("End A"), tr("End B"), tr("Color"), tr("Gauge"),
+                            tr("Pre-made part"), tr("Supplied length"), tr("Trim to")},
+                           cutPage);
+    m_supplied->setObjectName(QStringLiteral("suppliedTable"));
+    m_supplied->setAccessibleName(tr("Supplied (pre-made) wires"));
+    m_supplied->setToolTip(tr("Wires that come with a pre-made part (pigtail, patch cord): not cut. Check the length, "
+                              "and trim a lead with a bare end to the Trim to length."));
+    m_supplied->setMaximumHeight(160);
+    m_supplied->hide();
+    cutLayout->addWidget(m_supplied);
     m_cutSummary->setObjectName(QStringLiteral("cutSummary"));
 
     tabs->addTab(cutPage, tr("Cut List"));
@@ -362,6 +373,20 @@ void BomView::refresh()
         m_wires->setItem(r, 6, note);
         colorRow(m_wires, r, 0, false);
     }
+
+    // #16: supplied (pre-made) wires.
+    m_supplied->setRowCount(int(m_bom.supplied.size()));
+    for (int r = 0; r < int(m_bom.supplied.size()); ++r) {
+        const bom::SuppliedLine &s = m_bom.supplied[size_t(r)];
+        const QStringList texts{s.circuitId, s.name, s.endA, s.endB,
+                                s.stripeColor.isEmpty() ? s.baseColor : s.baseColor + u'/' + s.stripeColor,
+                                gaugeText(s.gauge), s.partNumber,
+                                s.suppliedMm ? formatLength(*s.suppliedMm, units) : QString(),
+                                s.trimToMm ? formatLength(*s.trimToMm, units) : QString()};
+        for (int c = 0; c < int(texts.size()); ++c)
+            m_supplied->setItem(r, c, cell(texts[c], c >= 7));
+    }
+    m_supplied->setVisible(!m_bom.supplied.empty());
 
     // In cutting order, so # is the order the printed cut list uses.
     const std::vector<bom::CutLine> cutLines = bom::cutListInCuttingOrder(m_bom.cutList);
@@ -558,7 +583,7 @@ void BomView::applyPreferences()
 
 std::vector<QTableWidget *> BomView::tables() const
 {
-    return {m_wires, m_cutList, m_cables, m_sleeving, m_parts, m_extras};
+    return {m_wires, m_cutList, m_supplied, m_cables, m_sleeving, m_parts, m_extras};
 }
 
 void BomView::setTextSizeSetting(TextSizeSetting setting)
@@ -722,6 +747,8 @@ bool BomView::writeCsv(const QString &path, bool perSection, const QString &base
     if (!perSection)
         return write(path, bom::bomToCsv(m_bom, units));
     for (bom::CsvSection section : bom::kCsvSections) {
+        if (!bom::sectionExported(m_bom, section))
+            continue;
         const QString file = QDir(path).filePath(
             QStringLiteral("%1-%2.csv").arg(baseName, bom::sectionFileName(section)));
         if (!write(file, bom::sectionToCsv(m_bom, section, units)))

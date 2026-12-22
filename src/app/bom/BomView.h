@@ -92,6 +92,7 @@ private:
     QComboBox *m_textSize;
     QTableWidget *m_wires;
     QTableWidget *m_cutList;
+    QTableWidget *m_supplied; // #16: pre-made wires, not cut (hidden when none)
     QTableWidget *m_cables;
     QTableWidget *m_sleeving;
     QTableWidget *m_parts;

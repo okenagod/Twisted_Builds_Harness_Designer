@@ -106,6 +106,8 @@ QString sectionTitle(CsvSection section)
         return Tr::tr("Wire");
     case CsvSection::CutList:
         return Tr::tr("Cut list");
+    case CsvSection::Supplied:
+        return Tr::tr("Supplied (pre-made)");
     case CsvSection::Cables:
         return Tr::tr("Cables");
     case CsvSection::Sleeving:
@@ -144,6 +146,8 @@ QString sectionFileName(CsvSection section)
         return QStringLiteral("wires");
     case CsvSection::CutList:
         return QStringLiteral("cut-list");
+    case CsvSection::Supplied:
+        return QStringLiteral("supplied");
     case CsvSection::Cables:
         return QStringLiteral("cables");
     case CsvSection::Sleeving:
@@ -168,6 +172,15 @@ std::vector<QStringList> sectionRows(const Bom &bom, CsvSection section, Units u
             csv.push_back({w.baseColor, w.stripeColor, gauge(w.gauge), w.wireTypeName.isEmpty() ? w.wireTypeId : w.wireTypeName,
                         QString::number(w.pieces), length(w.lengthMm, units), length(w.lengthWithWasteMm, units),
                         QString::number(w.piecesWithoutLength)});
+        break;
+    case CsvSection::Supplied:
+        csv.push_back({Tr::tr("Circuit ID"), Tr::tr("Wire"), Tr::tr("End A"), Tr::tr("End B"), Tr::tr("Color"),
+                       Tr::tr("Stripe"), Tr::tr("Gauge"), Tr::tr("Wire type"), Tr::tr("Pre-made part"),
+                       Tr::tr("Supplied length (%1)").arg(u), Tr::tr("Trim to (%1)").arg(u)});
+        for (const SuppliedLine &s : bom.supplied)
+            csv.push_back({s.circuitId, s.name, s.endA, s.endB, s.baseColor, s.stripeColor, gauge(s.gauge), s.wireTypeName,
+                           s.partNumber, s.suppliedMm ? length(*s.suppliedMm, units) : QString(),
+                           s.trimToMm ? length(*s.trimToMm, units) : QString()});
         break;
     case CsvSection::CutList:
         csv.push_back({Tr::tr("Circuit ID"), Tr::tr("Wire"), Tr::tr("End A"), Tr::tr("End B"), Tr::tr("Color"), Tr::tr("Stripe"), Tr::tr("Gauge"), Tr::tr("Wire type"),
@@ -215,10 +228,17 @@ QString sectionToCsv(const Bom &bom, CsvSection section, Units units)
     return csv;
 }
 
+bool sectionExported(const Bom &bom, CsvSection section)
+{
+    return section != CsvSection::Supplied || !bom.supplied.empty();
+}
+
 QString bomToCsv(const Bom &bom, Units units)
 {
     QString csv;
     for (CsvSection section : kCsvSections) {
+        if (!sectionExported(bom, section))
+            continue;
         if (!csv.isEmpty())
             csv += QStringLiteral("\r\n");
         csv += row({sectionTitle(section)});

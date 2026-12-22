@@ -5,10 +5,15 @@
 
 namespace tbh::bom {
 
-enum class CsvSection { Wires, CutList, Cables, Sleeving, Parts, Extras };
+// Supplied (#16): pre-made wires; written only when there are any (bomToCsv(), per-section
+// export), so a CSV without pre-made parts is unchanged.
+enum class CsvSection { Wires, CutList, Supplied, Cables, Sleeving, Parts, Extras };
 // Every section, in the order bomToCsv() writes them.
-inline constexpr CsvSection kCsvSections[] = {CsvSection::Wires,    CsvSection::CutList, CsvSection::Cables,
-                                              CsvSection::Sleeving, CsvSection::Parts,   CsvSection::Extras};
+inline constexpr CsvSection kCsvSections[] = {CsvSection::Wires,  CsvSection::CutList,  CsvSection::Supplied,
+                                              CsvSection::Cables, CsvSection::Sleeving, CsvSection::Parts,
+                                              CsvSection::Extras};
+// False for the Supplied section of a BOM without pre-made wires: left out of exports.
+bool sectionExported(const Bom &bom, CsvSection section);
 
 // RFC 4180 CSV (comma separated, CRLF line ends, fields quoted when needed). Numbers use
 // '.' as the decimal point so spreadsheets import them the same everywhere; lengths are in

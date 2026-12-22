@@ -318,6 +318,49 @@ private slots:
         QCOMPARE(buildBom(bomSample(), library).parts.front().category, PartCategory::Connector);
     }
 
+    // #16 (Phase 12 step 3b, D12-5 a): supplied (pre-made) wires leave the cut list for a
+    // Supplied list: part number, supplied length, and "trim to" (the cut length the route
+    // needs, without the supplied length) for a wire with a bare end. Hand-worked on
+    // bomSample: w1 ECU1-SENSOR1 routed seg1+seg2 = 750, ends 10+10, loop 5% -> 808.5,
+    // rounded up to 5 -> 810. w4 has a manual 1000 (it is crimped both ends: no trim).
+    void suppliedWires()
+    {
+        Harness h = bomSample();
+        for (Wire &w : h.wires) {
+            if (w.id == u"w1"_s) { // pigtail lead: crimped at SENSOR, bare at ECU
+                w.premade = PremadeTag{u"PT-1"_s, u"i1"_s};
+                w.crimpB = u""_s;
+                w.lengthOverrideMm = 1200.0;
+            }
+            if (w.id == u"w4"_s) { // patch cord, both ends crimped
+                w.premade = PremadeTag{u"PC-1"_s, u"i2"_s};
+                w.crimpA = u""_s;
+                w.crimpB = u""_s;
+            }
+        }
+        const Bom bom = buildBom(h, bomLibrary());
+        QCOMPARE(bom.cutList.size(), size_t(3)); // w2, w3, w5 are cut
+        for (const CutLine &c : bom.cutList)
+            QVERIFY(c.wireId != u"w1"_s && c.wireId != u"w4"_s);
+        QCOMPARE(bom.supplied.size(), size_t(2));
+        const SuppliedLine &lead = bom.supplied[0];
+        QCOMPARE(lead.wireId, u"w1"_s);
+        QCOMPARE(lead.partNumber, u"PT-1"_s);
+        QCOMPARE(lead.suppliedMm, std::optional<double>(1200.0));
+        QCOMPARE(lead.trimToMm, std::optional<double>(810.0));
+        QCOMPARE(lead.endA, u"ECU : 1"_s);
+        const SuppliedLine &cord = bom.supplied[1];
+        QCOMPARE(cord.partNumber, u"PC-1"_s);
+        QCOMPARE(cord.suppliedMm, std::optional<double>(1000.0));
+        QCOMPARE(cord.trimToMm, std::nullopt); // fixed length: nothing to trim
+        // CSV: a Supplied section, only when there are supplied wires (default CSV unchanged).
+        const QString csv = bomToCsv(bom, Units::Millimeters);
+        QVERIFY(csv.contains(u"Supplied (pre-made)"_s));
+        QVERIFY(csv.contains(u"PT-1"_s));
+        QVERIFY(csv.contains(u"1200"_s) && csv.contains(u"810"_s));
+        QVERIFY(!bomToCsv(buildBom(bomSample(), bomLibrary()), Units::Millimeters).contains(u"Supplied"_s));
+    }
+
     void factoryItemsAreNotCounted()
     {
         // An add-on to a factory harness: SENSOR is a factory connector; w1, w2 and w3 are
