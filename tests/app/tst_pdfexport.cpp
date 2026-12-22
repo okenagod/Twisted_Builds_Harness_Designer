@@ -363,6 +363,65 @@ private slots:
         QSettings().clear();
     }
 
+    // Release build (AlmaLinux fonts): S10's description was cut short on the title-block
+    // line, the only place it prints without a layout sheet. PM: it wraps onto up to 3 lines,
+    // the title block growing upward; what is left after 3 lines prints in full as a numbered
+    // note on that sheet, the third line ending "(see note 1)". A one-line description prints
+    // as before. The title block is 320 pt wide, 8 pt text: 150 characters are too long for
+    // one line in any font (over 450 pt at 3 pt a character) yet under 3 lines in a wide one
+    // (825 pt at 5.5); 1200 characters never fit 3 lines.
+    void longDescriptionInTitleBlock()
+    {
+        QStringList words;
+        for (int i = 0; words.join(u' ').size() < 150; ++i)
+            words << u"word%1"_s.arg(i);
+        const QString medium = words.join(u' '); // 2-3 lines
+        while (words.join(u' ').size() < 1200)
+            words << u"more%1"_s.arg(words.size());
+        const QString huge = words.join(u' '); // more than 3 lines
+        auto cutListText = [](const QString &description, qreal *titleTop = nullptr) {
+            Harness h = bomSample();
+            h.info.description = description;
+            HarnessModel model;
+            model.reset(h);
+            RecordingPrinter printer;
+            const int count = paintSheets(model, printer, PrintContent::CutList, PdfExportOptions{}, nullptr);
+            if (titleTop) // the title block's "Harness" caption, its top row
+                for (const PrintedText &t : printer.pages().at(0))
+                    if (t.text == u"Harness"_s)
+                        *titleTop = t.position.y();
+            return count > 0 ? printer.pageText(0) : QString();
+        };
+        qreal shortTop = 0, mediumTop = 0;
+        cutListText(u"Short description."_s, &shortTop);
+        const QString mediumText = cutListText(medium, &mediumTop);
+        for (const QString &t : mediumText.split(u'\n'))
+            QVERIFY2(!t.endsWith(u"\u2026"_s), qPrintable(t));
+        // Every word prints, the title block grew upward, no numbered note.
+        QVERIFY(mediumText.contains(u"word0"_s));
+        QVERIFY(mediumText.split(u'\n').join(u' ').contains(medium.section(u' ', -3)));
+        QVERIFY(mediumTop < shortTop);
+        QVERIFY(!mediumText.contains(u"(see note 1)"_s)); // (the cut list's own "see note 1" is its manual length)
+
+        const QString hugeText = cutListText(huge);
+        const QStringList lines = hugeText.split(u'\n');
+        for (const QString &t : lines)
+            QVERIFY2(!t.endsWith(u"\u2026"_s), qPrintable(t));
+        QVERIFY(lines.join(u' ').contains(u"(see note 1)"_s));
+        QVERIFY(std::any_of(lines.begin(), lines.end(), [](const QString &t) { return t.startsWith(u"1. "_s); }));
+        // The last words print, in the note.
+        QVERIFY(lines.join(u' ').contains(huge.section(u' ', -1)));
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            Harness h = bomSample();
+            h.info.description = huge;
+            HarnessModel model;
+            model.reset(h);
+            PdfExportOptions o;
+            o.layout = o.schematic = o.pinouts = false;
+            QVERIFY(exportBuildPackage(model, out + u"/long-description.pdf"_s, o, nullptr) > 0);
+        }
+    }
+
     // Phase 11 item 2, PM's rule (c): the description prints exactly once in every output by
     // default: in the Notes box when a layout sheet prints, else on the title-block line
     // (schematic only, the cut list alone, Current Sheet of a schematic sheet, Customer

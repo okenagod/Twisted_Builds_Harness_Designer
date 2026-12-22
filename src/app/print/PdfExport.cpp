@@ -190,12 +190,6 @@ QString titleRow(const HarnessInfo &info, const PdfExportOptions &options, bool 
     return options.description && (options.titleDescription || !notesBox) ? titleDescription(info) : QString();
 }
 
-qreal titleBlockHeight(const HarnessInfo &info, const PdfExportOptions &options, bool notesBox)
-{
-    return (hasCompanyRow(options) ? kTitleCompanyHeight : 0) + kTitleNameHeight
-           + (titleRow(info, options, notesBox).isEmpty() ? 3 : 4) * kTitleRowHeight;
-}
-
 qreal titleBlockWidth(const QRectF &frame)
 {
     return std::min(pt(320), frame.width() * 0.6);
@@ -757,17 +751,91 @@ void drawCompanyRow(QPainter &p, const QRectF &row, const PdfExportOptions &opti
     p.drawText(text, Qt::AlignLeft | Qt::AlignVCenter, elided.join(u'\n'));
 }
 
+// The title block's Description row laid out (release build: never cut short). Up to
+// kDescriptionLines lines, wrapped at spaces in the cell's width; text left after them prints
+// in full as note 1 in a cell joined above the title block, the last line ending "(see note
+// 1)". A description that fits one line is that one line, as before.
+constexpr int kDescriptionLines = 3;
+constexpr qreal kTitleLineStep = pt(10); // each further line of a title-block cell (8 pt)
+
+struct TitleDescription
+{
+    QStringList lines;     // in the Description row; empty = no row
+    QStringList noteLines; // note 1, wrapped; empty = none
+};
+
+TitleDescription layoutTitleDescription(QPainter &p, const QString &description, qreal width)
+{
+    TitleDescription layout;
+    if (description.isEmpty())
+        return layout;
+    const qreal room = width - 2 * pt(3); // as field()'s inner rect
+    const QFontMetricsF metrics(font(8), p.device());
+    if (metrics.horizontalAdvance(description) <= room) {
+        layout.lines << description;
+        return layout;
+    }
+    QStringList lines = wrapText(description, metrics, room);
+    if (lines.size() <= kDescriptionLines) {
+        layout.lines = lines;
+        return layout;
+    }
+    const QString suffix = u' ' + Tr::tr("(see note 1)");
+    layout.lines = lines.mid(0, kDescriptionLines - 1);
+    const QStringList last =
+        wrapText(lines.mid(kDescriptionLines - 1).join(u' '), metrics, room - metrics.horizontalAdvance(suffix));
+    layout.lines << last.front() + suffix;
+    layout.noteLines = wrapText(u"1. " + last.mid(1).join(u' '), metrics, room);
+    return layout;
+}
+
+qreal cellHeight(int lines)
+{
+    return kTitleRowHeight + qreal(std::max(lines, 1) - 1) * kTitleLineStep;
+}
+
+qreal titleBlockHeight(QPainter &p, const QRectF &frame, const HarnessInfo &info, const PdfExportOptions &options,
+                       bool notesBox)
+{
+    const TitleDescription d = layoutTitleDescription(p, titleRow(info, options, notesBox), titleBlockWidth(frame));
+    return (hasCompanyRow(options) ? kTitleCompanyHeight : 0) + kTitleNameHeight + 3 * kTitleRowHeight
+           + (d.lines.isEmpty() ? 0 : cellHeight(int(d.lines.size())))
+           + (d.noteLines.isEmpty() ? 0 : cellHeight(int(d.noteLines.size())));
+}
+
 QRectF drawTitleBlock(QPainter &p, const QRectF &frame, const HarnessInfo &info, const PdfExportOptions &options,
                       bool notesBox, int sheet, int sheets)
 {
     const qreal width = titleBlockWidth(frame);
     const qreal nameHeight = kTitleNameHeight;
     const qreal rowHeight = kTitleRowHeight;
-    const qreal height = titleBlockHeight(info, options, notesBox);
+    const qreal height = titleBlockHeight(p, frame, info, options, notesBox);
+    const TitleDescription description = layoutTitleDescription(p, titleRow(info, options, notesBox), width);
     QRectF box(frame.right() - width, frame.bottom() - height, width, height);
     p.setBrush(Qt::white);
     p.setPen(QPen(kInk, pt(0.8)));
     p.drawRect(box);
+    // Lines of a wrapped cell, the last at the bottom as field() draws one.
+    auto drawLines = [&](const QRectF &cell, const QString &caption, const QStringList &lines) {
+        p.setPen(QPen(kInk, pt(0.5)));
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(cell);
+        const QRectF inner = cell.adjusted(pt(3), pt(1.5), -pt(3), -pt(2));
+        p.setFont(font(5.5));
+        p.setPen(kCaption);
+        p.drawText(inner, Qt::AlignLeft | Qt::AlignTop, caption);
+        p.setFont(font(8));
+        p.setPen(kInk);
+        for (qsizetype i = 0; i < lines.size(); ++i) {
+            const qreal up = qreal(lines.size() - 1 - i) * kTitleLineStep;
+            p.drawText(inner.adjusted(0, 0, 0, -up), Qt::AlignLeft | Qt::AlignBottom, lines[i]);
+        }
+    };
+    if (!description.noteLines.isEmpty()) { // note 1, joined above the title block
+        const qreal noteHeight = cellHeight(int(description.noteLines.size()));
+        drawLines(QRectF(box.left(), box.top(), width, noteHeight), Tr::tr("Note"), description.noteLines);
+        box.setTop(box.top() + noteHeight);
+    }
     if (hasCompanyRow(options)) {
         drawCompanyRow(p, QRectF(box.left(), box.top(), width, kTitleCompanyHeight), options);
         box.setTop(box.top() + kTitleCompanyHeight);
@@ -789,9 +857,13 @@ QRectF drawTitleBlock(QPainter &p, const QRectF &frame, const HarnessInfo &info,
     const qreal half = width / 2;
     field(QRectF(box.left(), box.top(), width, nameHeight), Tr::tr("Harness"), info.name, 11, true);
     qreal top = box.top() + nameHeight;
-    if (const QString description = titleRow(info, options, notesBox); !description.isEmpty()) {
-        field(QRectF(box.left(), top, width, rowHeight), Tr::tr("Description"), description, 8, false);
+    if (description.lines.size() == 1) { // exactly as before
+        field(QRectF(box.left(), top, width, rowHeight), Tr::tr("Description"), description.lines.front(), 8, false);
         top += rowHeight;
+    } else if (!description.lines.isEmpty()) {
+        const qreal descriptionHeight = cellHeight(int(description.lines.size()));
+        drawLines(QRectF(box.left(), top, width, descriptionHeight), Tr::tr("Description"), description.lines);
+        top += descriptionHeight;
     }
     const QString rows[3][4] = {
         {Tr::tr("Part number"), info.partNumber, Tr::tr("Revision"), info.revision},
@@ -1050,7 +1122,7 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
     const bool printLayout = onlyOne ? options.only == Only::Layout : options.layout;
     // A layout sheet prints, so the description goes in its Notes box (see titleRow()).
     const bool withNotesBox = drawings && printLayout;
-    const qreal titleHeight = titleBlockHeight(harness.info, options, withNotesBox);
+    const qreal titleHeight = titleBlockHeight(painter, frame, harness.info, options, withNotesBox);
     // The share-safe notice gets a strip under the heading (none by default).
     const QString notice =
         options.notice ? noticeText(options.noticeText,
