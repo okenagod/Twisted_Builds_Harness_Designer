@@ -34,6 +34,7 @@ constexpr auto kFlagNotesKey = "export/flagNotes";
 constexpr auto kLayoutKey = "export/layout";
 constexpr auto kSchematicKey = "export/schematic";
 constexpr auto kCutListKey = "export/cutList";
+constexpr auto kSuppliedWiresKey = "export/suppliedWires";
 constexpr auto kPinoutsKey = "export/pinouts";
 constexpr auto kHidePartNumbersKey = "export/hidePartNumbers";
 constexpr auto kHideHarnessPartNumberKey = "export/hideHarnessPartNumber";
@@ -46,7 +47,7 @@ constexpr auto kPresetsKey = "export/presets";
 // The choice keys a preset holds (PdfExportOptions fields).
 const QStringList &choiceKeys()
 {
-    static const QStringList keys = {u"layout"_s, u"schematic"_s, u"cutList"_s, u"pinouts"_s, u"bom"_s,
+    static const QStringList keys = {u"layout"_s, u"schematic"_s, u"cutList"_s, u"suppliedWires"_s, u"pinouts"_s, u"bom"_s,
                                      u"description"_s, u"titleDescription"_s, u"flagNotes"_s, u"hidePartNumbers"_s,
                                      u"hideManufacturers"_s, u"hideLengths"_s, u"hideHarnessPartNumber"_s,
                                      u"notice"_s, u"noticeText"_s};
@@ -156,6 +157,24 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
         m_schematic = addSheet(tr("&Schematic"), saved.schematic, tr("Every schematic sheet"));
         m_cutList = addSheet(tr("&Cut list (wires and cables)"), saved.cutList,
                              tr("The wire cut list and the cable list"));
+        // Dale (#16): the cut list's Supplied (pre-made) table, on the cut list's row (the
+        // dialog stays under 600 px tall); only with the cut list.
+        m_suppliedWires = new QCheckBox(tr("with S&upplied (pre-made) wires"), sheetsBox);
+        m_suppliedWires->setAccessibleName(tr("Supplied (pre-made) wires"));
+        m_suppliedWires->setToolTip(tr("The table of wires that come with pre-made parts (not cut), with their "
+                                       "part numbers, supplied lengths and Trim to"));
+        m_suppliedWires->setChecked(saved.suppliedWires);
+        m_suppliedWires->setEnabled(saved.cutList);
+        connect(m_cutList, &QCheckBox::toggled, m_suppliedWires, &QWidget::setEnabled);
+        {
+            const int at = sheetsLayout->indexOf(m_cutList);
+            sheetsLayout->removeWidget(m_cutList);
+            auto *cutRow = new QHBoxLayout;
+            cutRow->addWidget(m_cutList);
+            cutRow->addWidget(m_suppliedWires);
+            cutRow->addStretch();
+            sheetsLayout->insertLayout(at, cutRow);
+        }
         m_pinouts = addSheet(tr("P&inouts"), saved.pinouts, tr("A pin table for each connector"));
         m_bom = addSheet(tr("&Bill of materials (parts, wire, cables, sleeving, other items)"), saved.bom,
                          tr("BOM sheets after the pinouts, as on the BOM tab"));
@@ -233,7 +252,7 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
 
 QList<QCheckBox *> ExportOptionsDialog::choiceBoxes() const
 {
-    return {m_layout, m_schematic, m_cutList, m_pinouts, m_bom, m_notes, m_flagNotes,
+    return {m_layout, m_schematic, m_cutList, m_suppliedWires, m_pinouts, m_bom, m_notes, m_flagNotes,
             m_hidePartNumbers, m_hideHarnessPartNumber, m_hideManufacturers, m_hideLengths, m_notice};
 }
 
@@ -261,6 +280,7 @@ QVariantMap ExportOptionsDialog::choicesOf(const PdfExportOptions &o)
     return {{u"layout"_s, o.layout},
             {u"schematic"_s, o.schematic},
             {u"cutList"_s, o.cutList},
+            {u"suppliedWires"_s, o.suppliedWires},
             {u"pinouts"_s, o.pinouts},
             {u"bom"_s, o.bom},
             {u"description"_s, o.description},
@@ -283,6 +303,8 @@ void ExportOptionsDialog::applyChoices(const QVariantMap &c, PdfExportOptions &o
     flag(u"layout"_s, o.layout);
     flag(u"schematic"_s, o.schematic);
     flag(u"cutList"_s, o.cutList);
+    // A preset saved before the box: the Supplied table was always printed.
+    o.suppliedWires = c.value(u"suppliedWires"_s, true).toBool();
     flag(u"pinouts"_s, o.pinouts);
     flag(u"bom"_s, o.bom);
     flag(u"description"_s, o.description);
@@ -307,6 +329,7 @@ void ExportOptionsDialog::setChoices(const PdfExportOptions &o)
     m_layout->setChecked(o.layout);
     m_schematic->setChecked(o.schematic);
     m_cutList->setChecked(o.cutList);
+    m_suppliedWires->setChecked(o.suppliedWires);
     m_pinouts->setChecked(o.pinouts);
     m_bom->setChecked(o.bom);
     m_notes->setChecked(o.description);
@@ -487,6 +510,7 @@ void ExportOptionsDialog::applyTo(PdfExportOptions &options) const
         options.layout = m_layout->isChecked();
         options.schematic = m_schematic->isChecked();
         options.cutList = m_cutList->isChecked();
+        options.suppliedWires = m_suppliedWires->isChecked();
         options.pinouts = m_pinouts->isChecked();
     }
 }
@@ -516,6 +540,7 @@ void ExportOptionsDialog::save() const
         settings.setValue(QLatin1StringView(kLayoutKey), m_layout->isChecked());
         settings.setValue(QLatin1StringView(kSchematicKey), m_schematic->isChecked());
         settings.setValue(QLatin1StringView(kCutListKey), m_cutList->isChecked());
+        settings.setValue(QLatin1StringView(kSuppliedWiresKey), m_suppliedWires->isChecked());
         settings.setValue(QLatin1StringView(kPinoutsKey), m_pinouts->isChecked());
     }
 }
@@ -553,6 +578,7 @@ void ExportOptionsDialog::applySaved(PdfExportOptions &options)
     options.layout = settings.value(QLatin1StringView(kLayoutKey), PdfExportOptions{}.layout).toBool();
     options.schematic = settings.value(QLatin1StringView(kSchematicKey), PdfExportOptions{}.schematic).toBool();
     options.cutList = settings.value(QLatin1StringView(kCutListKey), PdfExportOptions{}.cutList).toBool();
+    options.suppliedWires = settings.value(QLatin1StringView(kSuppliedWiresKey), true).toBool();
     options.pinouts = settings.value(QLatin1StringView(kPinoutsKey), PdfExportOptions{}.pinouts).toBool();
     options.hidePartNumbers = settings.value(QLatin1StringView(kHidePartNumbersKey), false).toBool();
     options.hideManufacturers = settings.value(QLatin1StringView(kHideManufacturersKey), false).toBool();

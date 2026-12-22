@@ -84,6 +84,7 @@ private:
     QCheckBox *m_layout = nullptr;
     QCheckBox *m_schematic = nullptr;
     QCheckBox *m_cutList = nullptr;
+    QCheckBox *m_suppliedWires = nullptr; // Dale (#16): the Supplied (pre-made) table
     QCheckBox *m_pinouts = nullptr;
     QLabel *m_noSheets = nullptr;
     // Phase 9 D: share-safe copies.

@@ -1297,7 +1297,7 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
 
     const QStringList cutColumns = options.cutListColumns.isEmpty() ? cutListPrintColumnKeys() : options.cutListColumns;
     std::vector<TableBlock> cutList{cutListBlock(harness, model.library(), cutColumns)};
-    for (TableBlock &block : suppliedBlocks(harness, model.library()))
+    for (TableBlock &block : options.suppliedWires ? suppliedBlocks(harness, model.library()) : std::vector<TableBlock>{})
         cutList.push_back(std::move(block));
     for (TableBlock &block : spliceCoveringBlocks(harness, model.library()))
         cutList.push_back(std::move(block));

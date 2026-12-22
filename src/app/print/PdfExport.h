@@ -41,6 +41,8 @@ struct PdfExportOptions
     bool layout = true;
     bool schematic = true;
     bool cutList = true;
+    // Dale (#16): the cut list's Supplied (pre-made) table; on by default.
+    bool suppliedWires = true;
     bool pinouts = true;
     // Phase 9 D, share-safe copies (all off by default): leave out part numbers (connectors,
     // terminals, seals, plugs, backshells, boots, cables, splices, ring terminals, ties and

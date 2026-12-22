@@ -1284,7 +1284,69 @@ private slots:
                      qPrintable(after.join(u" | "_s)));
             for (const QString &t : cut)
                 QVERIFY2(!t.endsWith(u"\u2026"_s), qPrintable(t));
+            // Dale: an on/off box in the export options. Off: no Supplied table, the wires to
+            // cut as before.
+            PdfExportOptions off;
+            off.suppliedWires = false;
+            RecordingPrinter without;
+            const int n = paintSheets(model, without, content, off, nullptr);
+            QStringList cutOff;
+            for (int i = 0; i < n; ++i) {
+                const QStringList page = without.pageText(size_t(i)).split(u'\n');
+                if (page.contains(u"Wire Cut List"_s))
+                    cutOff << page;
+            }
+            QVERIFY(!cutOff.isEmpty());
+            QVERIFY(!cutOff.contains(u"Supplied (pre-made)"_s));
+            QVERIFY(!cutOff.contains(u"PT-1"_s));
+            QCOMPARE(cutOff.mid(0, cut.indexOf(u"Supplied (pre-made)"_s)), cut.mid(0, heading));
         }
+    }
+
+    // Dale (2026-12-22): "Supplied (pre-made) wires" in the export options, beside the cut
+    // list (enabled with it), on by default, remembered, part of presets; presets saved
+    // before it print the table (it was always printed).
+    void suppliedWiresOption()
+    {
+        QSettings().clear();
+        QCOMPARE(PdfExportOptions{}.suppliedWires, true);
+        ExportOptionsDialog dialog(u"Export"_s, QPageSize::Letter, true);
+        QCheckBox *cut = nullptr, *supplied = nullptr;
+        for (QCheckBox *box : dialog.findChildren<QCheckBox *>()) {
+            if (box->text().startsWith(u"&Cut list"_s))
+                cut = box;
+            if (box->accessibleName() == u"Supplied (pre-made) wires"_s)
+                supplied = box;
+        }
+        QVERIFY(cut && supplied);
+        QVERIFY(supplied->isChecked());
+        cut->setChecked(false);
+        QVERIFY(!supplied->isEnabled());
+        cut->setChecked(true);
+        QVERIFY(supplied->isEnabled());
+        supplied->setChecked(false);
+        PdfExportOptions chosen;
+        dialog.applyTo(chosen);
+        QVERIFY(!chosen.suppliedWires);
+        QVERIFY(dialog.currentPreset().isEmpty()); // no built-in preset leaves it out
+        dialog.accept();
+        PdfExportOptions again;
+        ExportOptionsDialog::applySaved(again);
+        QVERIFY(!again.suppliedWires);
+        QVERIFY(dialog.sizeHint().height() < 600);
+        QSettings().clear();
+        PdfExportOptions fresh;
+        ExportOptionsDialog::applySaved(fresh);
+        QVERIFY(fresh.suppliedWires);
+        for (const auto &preset : ExportOptionsDialog::presets())
+            QCOMPARE(preset.choices.value(u"suppliedWires"_s).toBool(), true);
+        PdfExportOptions oldPreset;
+        oldPreset.suppliedWires = false;
+        ExportOptionsDialog::applyChoices({{u"cutList"_s, true}}, oldPreset);
+        QVERIFY(oldPreset.suppliedWires); // a preset from before: printed, as it always was
+        ExportOptionsDialog::applyChoices({{u"suppliedWires"_s, false}}, oldPreset);
+        QVERIFY(!oldPreset.suppliedWires);
+        QSettings().clear();
     }
 
     // Splice covering (Phase 12, step 3): the cut list sheet lists the pieces to cut for
@@ -1960,7 +2022,8 @@ private slots:
         for (QCheckBox *box : dialog.findChildren<QCheckBox *>()) {
             const bool sheetBox = box->text().startsWith(u"&Layout"_s) || box->text().startsWith(u"&Schematic"_s)
                                   || box->text().startsWith(u"&Cut"_s) || box->text().startsWith(u"P&inouts"_s)
-                                  || box->text().startsWith(u"&Bill"_s);
+                                  || box->text().startsWith(u"&Bill"_s)
+                                  || box->accessibleName() == u"Supplied (pre-made) wires"_s; // the cut list's
             QCOMPARE(box->isVisible(), !sheetBox); // share-safe and On the sheets stay
         }
         for (QComboBox *combo : dialog.findChildren<QComboBox *>())
