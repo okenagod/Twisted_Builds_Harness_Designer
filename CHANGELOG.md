@@ -40,6 +40,13 @@
   each title block.
 - BOM lengths now use the same number of decimals throughout a column (52.50, not 52.5).
 
+### Schematic
+- **New wires no longer stack on one line** ([#14](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/14)):
+  a wire you draw whose vertical run would lie on another wire's is drawn beside it, on the
+  side where it crosses no wire if it can. The spacing is in *Edit > Preferences > Space new
+  schematic wires apart* (1 grid step; Off draws them as before). Wires already drawn, and
+  files made before, do not move.
+
 ### Splices and eyelets
 - **Connection points** ([#11](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/11)):
   a splice, flying lead or eyelet has numbered points, like connector pins. Properties lists

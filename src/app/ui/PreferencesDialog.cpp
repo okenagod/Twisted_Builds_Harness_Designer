@@ -82,6 +82,15 @@ PreferencesDialog::PreferencesDialog(QWidget *parent)
                                 "insulation, or a part is not listed for its housing. Parts that are not "
                                 "in the library are never checked."));
     form->addRow(m_checkParts);
+    // #14: new schematic wires beside, not on, another wire's vertical run.
+    m_newWireSpacing = new QSpinBox(this);
+    m_newWireSpacing->setRange(0, preferences::kMaxNewWireSpacing);
+    m_newWireSpacing->setSpecialValueText(tr("Off"));
+    m_newWireSpacing->setValue(preferences::newWireSpacing());
+    m_newWireSpacing->setAccessibleName(tr("New wire spacing"));
+    m_newWireSpacing->setToolTip(tr("A wire you draw on the schematic whose vertical part would lie on another "
+                                    "wire's is moved over by this much. Wires already drawn do not move."));
+    form->addRow(tr("Space &new schematic wires apart (grid steps):"), m_newWireSpacing);
 
     // The Printing tab: BOM tables, table columns and the printed title block.
     QFormLayout *general = form;
@@ -191,6 +200,7 @@ void PreferencesDialog::accept()
     preferences::setCircuitSuggestions(m_circuitSuggestions->isChecked());
     preferences::setAlwaysShowPanels(m_alwaysShowPanels->isChecked());
     preferences::setCheckParts(m_checkParts->isChecked());
+    preferences::setNewWireSpacing(m_newWireSpacing->value());
     preferences::setWireColorDisplay(preferences::WireColorDisplay(m_wireColorDisplay->currentData().toInt()));
     preferences::setBomTextSize(comboTextSize(m_bomTextSize));
     preferences::setBomWindowTextSize(comboTextSize(m_bomWindowTextSize));

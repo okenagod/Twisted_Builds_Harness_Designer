@@ -41,6 +41,13 @@ void setAlwaysShowPanels(bool on);
 bool checkParts();
 void setCheckParts(bool on);
 
+// Phase 11 (#14): a newly drawn schematic wire whose vertical run would lie on another
+// wire's run is moved this many grid steps away from it; 0 = off (drawn halfway between
+// its ends, on top of the other). Kept within 0..kMaxNewWireSpacing. Default: 1.
+inline constexpr int kMaxNewWireSpacing = 10;
+int newWireSpacing();
+void setNewWireSpacing(int steps);
+
 // How wire colors show in the BOM Wire and Cut List tables: not at all (text only), a
 // swatch of the base color with its stripe beside the color text, or the swatch plus each
 // row tinted with the base color. Default: swatch.

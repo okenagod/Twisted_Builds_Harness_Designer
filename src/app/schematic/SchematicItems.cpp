@@ -1064,6 +1064,17 @@ qreal WireItem::runX() const
     return m_runX.value_or((stubEnd(m_a).x() + stubEnd(m_b).x()) / 2);
 }
 
+std::optional<std::array<QLineF, 3>> WireItem::legsWithRunAt(qreal x) const
+{
+    if (isOffSheet() || m_detoured || m_wire.schematicRouteStyle == SchematicRouteStyle::Direct
+        || std::abs(m_a.point.y() - m_b.point.y()) < 1e-6)
+        return std::nullopt;
+    const QPointF outA = stubEnd(m_a);
+    const QPointF outB = stubEnd(m_b);
+    return std::array{QLineF(outA, QPointF(x, outA.y())), QLineF(QPointF(x, outA.y()), QPointF(x, outB.y())),
+                      QLineF(QPointF(x, outB.y()), outB)};
+}
+
 std::optional<qreal> WireItem::runDistance(const QPointF &scenePos) const
 {
     const qreal top = std::min(m_a.point.y(), m_b.point.y());

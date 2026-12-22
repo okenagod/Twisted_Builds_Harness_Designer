@@ -600,6 +600,100 @@ private slots:
         QCOMPARE(f.model()->harness().wires.size(), size_t(2));
     }
 
+    // Phase 11 item 4 (#14, "new wires overlap vertically"): a newly drawn wire whose vertical
+    // run would lie on another wire's run gets its own lane, the spacing from Preferences
+    // (default 1 grid step, 10), on the side where it does not cross that wire. Only new
+    // wires: what is drawn already never moves; spacing Off draws them as before.
+    void newWiresTakeTheirOwnLane()
+    {
+        QSettings().remove(u"preferences/newWireSpacing"_s);
+        QCOMPARE(preferences::newWireSpacing(), 1);
+        Fixture f;
+        Harness h;
+        // A lower left, B upper right (blessedbiped's screenshot): A's wires go up to B.
+        h.connectors = {makeConnector(u"A"_s, 4), makeConnector(u"B"_s, 4)};
+        h.schematic.placements[h.connectors[0].id] = SchematicPlacement{QPointF(0, 300), false, 0, {}};
+        h.schematic.placements[h.connectors[1].id] = SchematicPlacement{QPointF(500, 0), false, 0, {}};
+        f.reset(h);
+        ConnectorItem *a = f.scene()->connectorItem(h.connectors[0].id);
+        ConnectorItem *b = f.scene()->connectorItem(h.connectors[1].id);
+        const qreal half = ConnectorItem::kStubLength / 2;
+        auto draw = [&](int rowA, int rowB) {
+            const QPoint from = f.toView(a->mapToScene(QPointF(ConnectorItem::kWidth + half, a->rowRect(rowA).center().y())));
+            const QPoint to = f.toView(b->mapToScene(QPointF(-half, b->rowRect(rowB).center().y())));
+            QTest::mousePress(f.view.viewport(), Qt::LeftButton, {}, from);
+            QTest::mouseMove(f.view.viewport(), from + QPoint(20, 0));
+            QTest::mouseMove(f.view.viewport(), to);
+            QTest::mouseRelease(f.view.viewport(), Qt::LeftButton, {}, to);
+            return f.model()->harness().wires.back().id;
+        };
+        auto run = [&](const QString &id) { return f.scene()->wireItem(id)->runX(); };
+        const QString w1 = draw(0, 0);
+        const qreal middle = run(w1);
+        QVERIFY(!f.model()->placement(w1)); // nothing in its way: halfway, as before
+        // Row 1 to row 1: the same run would cover w1's; one step right, where its legs pass
+        // below and above w1's (to the left it would cross w1 twice).
+        const QString w2 = draw(1, 1);
+        QCOMPARE(run(w2), middle + 10);
+        QCOMPARE(run(w1), middle); // w1 stays
+        QVERIFY(f.model()->placement(w2)); // kept with the drawing
+        const QString w3 = draw(2, 2);
+        QCOMPARE(run(w3), middle + 20);
+        // One undo takes the wire and its lane.
+        f.document.undoStack()->undo();
+        QCOMPARE(f.model()->harness().wires.size(), size_t(2));
+        QVERIFY(!f.model()->placement(w3));
+        f.document.undoStack()->redo();
+        QCOMPARE(run(w3), middle + 20);
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            f.selection.setSelection({});
+            f.view.fitInView(f.scene()->itemsBoundingRect().adjusted(-40, -40, 40, 40), Qt::KeepAspectRatio);
+            QTest::qWait(30);
+            f.view.grab().save(out + u"/new-wire-lanes.png"_s);
+        }
+
+        // Drawn the other way round (the lower pin first), the next goes left: on the right
+        // its legs would cross.
+        Fixture g;
+        g.reset(h);
+        a = g.scene()->connectorItem(h.connectors[0].id);
+        b = g.scene()->connectorItem(h.connectors[1].id);
+        auto drawG = [&](int rowA, int rowB) {
+            const QPoint from = g.toView(a->mapToScene(QPointF(ConnectorItem::kWidth + half, a->rowRect(rowA).center().y())));
+            const QPoint to = g.toView(b->mapToScene(QPointF(-half, b->rowRect(rowB).center().y())));
+            QTest::mousePress(g.view.viewport(), Qt::LeftButton, {}, from);
+            QTest::mouseMove(g.view.viewport(), from + QPoint(20, 0));
+            QTest::mouseMove(g.view.viewport(), to);
+            QTest::mouseRelease(g.view.viewport(), Qt::LeftButton, {}, to);
+            return g.model()->harness().wires.back().id;
+        };
+        const QString lower = drawG(3, 3);
+        const QString upper = drawG(2, 2);
+        QCOMPARE(g.scene()->wireItem(upper)->runX(), g.scene()->wireItem(lower)->runX() - 10);
+
+        // A drawing opened with wires on one line keeps them there.
+        Harness saved = f.model()->harness();
+        saved.schematic.placements.erase(w2);
+        saved.schematic.placements.erase(w3);
+        f.reset(saved);
+        QCOMPARE(run(w2), run(w1));
+        QCOMPARE(run(w3), run(w1));
+
+        // Spacing Off: new wires as before, halfway.
+        preferences::setNewWireSpacing(0);
+        a = f.scene()->connectorItem(h.connectors[0].id);
+        b = f.scene()->connectorItem(h.connectors[1].id);
+        const QString w4 = draw(3, 3);
+        QCOMPARE(run(w4), run(w1));
+        QVERIFY(!f.model()->placement(w4));
+        // Two steps: 20 apart.
+        preferences::setNewWireSpacing(2);
+        f.document.undoStack()->undo();
+        const QString w5 = draw(3, 3);
+        QCOMPARE(run(w5), run(w1) + 20);
+        QSettings().remove(u"preferences/newWireSpacing"_s);
+    }
+
     void dragFromLeadCreatesWireAndCopiesCircuit()
     {
         Fixture f;

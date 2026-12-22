@@ -57,6 +57,11 @@ public:
     ConnectorItem *connectorItem(const QString &id) const { return m_connectors.value(id); }
     SpliceItem *spliceItem(const QString &id) const { return m_splices.value(id); }
     WireItem *wireItem(const QString &id) const { return m_wires.value(id); }
+    // Phase 11 (#14): for a wire just drawn, the x for its vertical run when the usual one
+    // (halfway) lies within `spacing` of another wire's run beside it: an x in steps of
+    // `spacing`, between its ends and clear of the other runs, crossing the fewest wires,
+    // then the nearest. None when the usual run is clear (or there is no run to place).
+    std::optional<qreal> freeRunX(const QString &wireId, qreal spacing) const;
     FreeEndItem *freeEndItem(const QString &id) const { return m_freeEnds.value(id); }
     NoteItem *noteItem(const QString &id) const { return m_notes.value(id); }
     CableItem *cableItem(const QString &id) const { return m_cables.value(id); }

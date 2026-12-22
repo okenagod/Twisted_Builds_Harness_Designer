@@ -32,6 +32,7 @@ private:
     QLineEdit *m_suggestionDefaults;
     QCheckBox *m_alwaysShowPanels;
     QCheckBox *m_checkParts;
+    QSpinBox *m_newWireSpacing = nullptr;
     QComboBox *m_wireColorDisplay;
     QComboBox *m_bomTextSize;
     QComboBox *m_bomWindowTextSize;

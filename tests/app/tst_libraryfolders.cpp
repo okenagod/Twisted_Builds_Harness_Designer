@@ -5,6 +5,7 @@
 #include "Autosave.h"
 #include "Document.h"
 #include "LibraryStore.h"
+#include "Preferences.h"
 #include "io/HarnessJson.h"
 #include "model/HarnessModel.h"
 #include "SelectionModel.h"
@@ -310,10 +311,24 @@ private slots:
             flipped.insert(box->text(), box->isChecked());
         }
         QCOMPARE(flipped.size(), 5);
+        // #14: the new-wire spacing, on General, 1 grid step by default, Off at 0.
+        auto spacingBox = [](PreferencesDialog &d) {
+            for (QSpinBox *box : d.findChildren<QSpinBox *>())
+                if (box->accessibleName() == u"New wire spacing"_s)
+                    return box;
+            return static_cast<QSpinBox *>(nullptr);
+        };
+        QSpinBox *spacing = spacingBox(dialog);
+        QVERIFY(spacing && tabs->widget(0)->isAncestorOf(spacing));
+        QCOMPARE(spacing->value(), 1);
+        QCOMPARE(spacing->specialValueText(), u"Off"_s);
+        spacing->setValue(3);
         dialog.accept();
         PreferencesDialog again;
         for (QCheckBox *box : again.findChildren<QCheckBox *>())
             QCOMPARE(box->isChecked(), flipped.value(box->text()));
+        QCOMPARE(spacingBox(again)->value(), 3);
+        QCOMPARE(preferences::newWireSpacing(), 3);
     }
 
     // #13 step 1: assemblies are .tbh files in an "assemblies" folder beside each library,

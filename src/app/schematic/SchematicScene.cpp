@@ -644,6 +644,74 @@ Anchor SchematicScene::endAnchor(const Wire &wire, bool endB) const
     return {};
 }
 
+std::optional<qreal> SchematicScene::freeRunX(const QString &wireId, qreal spacing) const
+{
+    const WireItem *item = m_wires.value(wireId);
+    if (!item || !item->isVisible() || spacing <= 0)
+        return std::nullopt;
+    const qreal start = item->runX();
+    const auto mine = item->legsWithRunAt(start);
+    if (!mine)
+        return std::nullopt;
+    const qreal left = std::min((*mine)[0].p1().x(), (*mine)[2].p2().x());
+    const qreal right = std::max((*mine)[0].p1().x(), (*mine)[2].p2().x());
+    const qreal top = std::min((*mine)[1].p1().y(), (*mine)[1].p2().y());
+    const qreal bottom = std::max((*mine)[1].p1().y(), (*mine)[1].p2().y());
+    std::vector<std::array<QLineF, 3>> others;
+    for (const WireItem *other : m_wires)
+        if (other != item && other->isVisible())
+            if (const auto legs = other->legsWithRunAt(other->runX()))
+                others.push_back(*legs);
+    // By value: std::minmax of temporaries would return dangling references.
+    auto span = [](const QLineF &l, bool vertical) -> std::pair<qreal, qreal> {
+        const qreal a = vertical ? l.p1().y() : l.p1().x();
+        const qreal b = vertical ? l.p2().y() : l.p2().x();
+        return {std::min(a, b), std::max(a, b)};
+    };
+    // A run at x lies on another's run: closer than `spacing` beside it, level with it.
+    auto blocked = [&](qreal x) {
+        return std::any_of(others.begin(), others.end(), [&](const std::array<QLineF, 3> &o) {
+            const auto [t, b] = span(o[1], true);
+            return std::abs(o[1].p1().x() - x) < spacing - 1e-6 && b > top + 1e-6 && t < bottom - 1e-6;
+        });
+    };
+    // Crossings of a horizontal leg with a vertical one, strictly inside both.
+    auto crosses = [&](const QLineF &h, const QLineF &v) {
+        const auto [x1, x2] = span(h, false);
+        const auto [y1, y2] = span(v, true);
+        const qreal x = v.p1().x(), y = h.p1().y();
+        return x > x1 + 1e-6 && x < x2 - 1e-6 && y > y1 + 1e-6 && y < y2 - 1e-6;
+    };
+    auto crossings = [&](qreal x) {
+        const auto legs = *item->legsWithRunAt(x);
+        int count = 0;
+        for (const auto &o : others)
+            count += int(crosses(legs[0], o[1])) + int(crosses(legs[2], o[1])) + int(crosses(o[0], legs[1]))
+                     + int(crosses(o[2], legs[1]));
+        return count;
+    };
+    if (!blocked(start))
+        return std::nullopt;
+    // Of the clear lanes between its ends: the fewest crossings, then the nearest (right
+    // first on a tie).
+    std::optional<qreal> best;
+    int bestCrossings = 0;
+    for (int step = 1; start - step * spacing >= left || start + step * spacing <= right; ++step) {
+        for (qreal x : {start + step * spacing, start - step * spacing}) {
+            if (x < left || x > right || blocked(x))
+                continue;
+            const int count = crossings(x);
+            if (!best || count < bestCrossings) {
+                best = x;
+                bestCrossings = count;
+            }
+        }
+        if (best && bestCrossings == 0)
+            break;
+    }
+    return best; // none: no room between its ends, as drawn
+}
+
 void SchematicScene::updateWire(const QString &wireId)
 {
     routeWire(wireId);

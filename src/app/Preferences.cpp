@@ -12,6 +12,7 @@ namespace tbh::app::preferences {
 namespace {
 constexpr auto kDefaultUnitsKey = "preferences/defaultUnits";
 constexpr auto kAutosaveKey = "preferences/autosaveMinutes";
+constexpr auto kNewWireSpacingKey = "preferences/newWireSpacing";
 constexpr auto kPanInputKey = "preferences/panInput";
 constexpr auto kWheelPansKey = "preferences/wheelPans";
 constexpr auto kCircuitSuggestionsKey = "preferences/circuitSuggestions";
@@ -67,6 +68,18 @@ int autosaveMinutes()
 void setAutosaveMinutes(int minutes)
 {
     QSettings().setValue(kAutosaveKey, minutes);
+}
+
+int newWireSpacing()
+{
+    bool ok = false;
+    const int steps = QSettings().value(kNewWireSpacingKey, 1).toInt(&ok);
+    return ok && steps >= 0 && steps <= kMaxNewWireSpacing ? steps : 1;
+}
+
+void setNewWireSpacing(int steps)
+{
+    QSettings().setValue(kNewWireSpacingKey, steps);
 }
 
 PanInput panInput()

@@ -538,6 +538,12 @@ void SchematicView::finishWire(const QPointF &scenePos)
     drawnOn.sheetId = m_scene->currentSheet();
     const QString wireSheet = Schematic::wireSheetKey(wire.id);
     stack->push(addWire(m_document->model(), std::move(wire), {{wireSheet, drawnOn}}, tr("Add wire")).release());
+    // #14: not on top of another wire's vertical run; kept with the drawing like a dragged
+    // run, so wires already drawn never move.
+    if (const int steps = preferences::newWireSpacing(); steps > 0)
+        if (const std::optional<qreal> x = m_scene->freeRunX(id, steps * kCanvasGrid))
+            stack->push(new SetPlacementsCommand(m_document->model(), {{id, placementAt(id, QPointF(*x, 0))}},
+                                                 tr("Add wire")));
     stack->endMacro();
     Selection selection;
     selection.wires.insert(id);

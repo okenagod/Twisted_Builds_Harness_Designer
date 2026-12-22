@@ -12,6 +12,7 @@
 #include <QPainterPath>
 #include <QSet>
 
+#include <array>
 #include <optional>
 
 namespace tbh::app {
@@ -265,6 +266,10 @@ public:
     void setRunX(qreal x);
     // Scene x of the vertical run as drawn.
     qreal runX() const;
+    // The legs of the usual route with its vertical run at `x`: out of end A, the run, into
+    // end B (scene coordinates). None when there is no run to place: off-sheet, detoured,
+    // Direct style, or both ends level.
+    std::optional<std::array<QLineF, 3>> legsWithRunAt(qreal x) const;
     // Horizontal distance from `scenePos` to the vertical run, if `scenePos` is level with it
     // (none for a straight or off-sheet wire). Picks which of several wires under the
     // mouse a drag moves.
