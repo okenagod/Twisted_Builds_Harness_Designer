@@ -14,9 +14,6 @@
     where it sits; the printed layout lists the text by number in the Notes box.
   - **Bill of materials:** sheets after the pinouts with the parts, wire, cables, sleeving and
     other items, the same as the BOM tab and its CSV, so a supplier gets everything in one file.
-  - **BOM balloons:** tick *with item balloons* beside it and the BOM gets an *Item* column,
-    with the same numbers in circles at the connectors, splices, ring terminals, labels, ties,
-    sleeving and cables on the layout sheet. Off by default.
   - **Which sheets:** tick *Layout*, *Schematic*, *Cut list*, *Pinouts* and *Bill of materials*
     separately, e.g. the schematic alone for a customer without the layout or BOM. The title
     blocks count only the sheets printed ("Sheet 1 of 1").
