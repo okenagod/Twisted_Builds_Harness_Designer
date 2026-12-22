@@ -903,8 +903,9 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
         notes.flags = flagNotesInOrder(harness);
     QRectF notesBox;
     if (!notes.isEmpty()) {
-        // Flush with the frame's bottom-left corner, as the title block is with the right one.
-        const qreal width = frame.width() - titleBlockWidth(frame) - inset;
+        // Flush with the frame's bottom-left corner, as the title block is with the right one,
+        // and reaching the title block (#12: a gap there left the box looking unclosed).
+        const qreal width = frame.width() - titleBlockWidth(frame);
         const qreal height = std::min(notesHeight(painter, notes, width), titleHeight + content.height() / 2);
         notesBox = QRectF(frame.left(), frame.bottom() - height, width, height);
     }
@@ -1029,9 +1030,14 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
             return 0;
         }
         const Sheet &sheet = sheets[size_t(i)];
-        painter.setPen(QPen(kInk, pt(1.2)));
-        painter.setBrush(Qt::NoBrush);
-        painter.drawRect(frame.adjusted(pt(0.6), pt(0.6), -pt(0.6), -pt(0.6)));
+        // The sheet's frame: drawn again last, over the white backgrounds of the Notes box and
+        // the title block that sit in its corners (#12: under the Notes box it disappeared).
+        auto drawFrame = [&] {
+            painter.setPen(QPen(kInk, pt(1.2)));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRect(frame.adjusted(pt(0.6), pt(0.6), -pt(0.6), -pt(0.6)));
+        };
+        drawFrame();
 
         const QRectF heading(content.left(), frame.top() + inset, content.width(), headingHeight);
         painter.setFont(font(14, true));
@@ -1060,6 +1066,7 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
         if (withNotes)
             drawNotes(painter, notesBox, notes);
         drawTitleBlock(painter, frame, harness.info, options, i + 1, count);
+        drawFrame();
     }
     painter.end();
     return count;

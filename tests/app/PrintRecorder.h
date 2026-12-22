@@ -2,16 +2,20 @@
 #pragma once
 
 // A printer that prints nothing: it records the text drawn on each page, and where, so tests
-// can check what a printed sheet says (a PDF's text is compressed and font-subset, so it
+// can check what a printed sheet says, and which colour is on top where (inkAt()) (a PDF's text is compressed and font-subset, so it
 // cannot be searched). Pages are Letter landscape inside 10 mm margins, at 1200 dpi.
 
 #include <QHash>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPainterPathStroker>
 #include <QPaintEngine>
 #include <QPrintEngine>
 #include <QPrinter>
 #include <QTextItem>
 
 #include <climits>
+#include <cmath>
 #include <vector>
 
 namespace tbh::testing {
@@ -35,6 +39,7 @@ public:
     {
         pages.assign(1, {});
         images.assign(1, {});
+        shapes.assign(1, {});
         m_state = QPrinter::Active;
         return true;
     }
@@ -49,10 +54,22 @@ public:
     {
         images.back().push_back(state->transform().mapRect(r));
     }
-    // The defaults turn shapes into polygons and the two polygon overloads call each other.
-    void drawPolygon(const QPointF *, int, PolygonDrawMode) override {}
-    void drawPolygon(const QPoint *, int, PolygonDrawMode) override {}
-    void drawPath(const QPainterPath &) override {}
+    // The defaults turn shapes into polygons or paths (rectangles, lines, ellipses), and the
+    // two polygon overloads call each other.
+    void drawPolygon(const QPointF *points, int count, PolygonDrawMode mode) override
+    {
+        QPainterPath path;
+        path.addPolygon(QPolygonF(QList<QPointF>(points, points + count)));
+        if (mode != PolylineMode)
+            path.closeSubpath();
+        record(path, mode != PolylineMode);
+    }
+    void drawPolygon(const QPoint *points, int count, PolygonDrawMode mode) override
+    {
+        std::vector<QPointF> f(points, points + count);
+        drawPolygon(f.data(), count, mode);
+    }
+    void drawPath(const QPainterPath &path) override { record(path, true); }
     void drawTextItem(const QPointF &p, const QTextItem &item) override
     {
         pages.back().push_back({item.text(), state->transform().map(p)});
@@ -66,6 +83,7 @@ public:
     {
         pages.emplace_back();
         images.emplace_back();
+        shapes.emplace_back();
         return true;
     }
     bool abort() override { return false; }
@@ -101,7 +119,55 @@ public:
     }
     QPrinter::PrinterState printerState() const override { return m_state; }
 
+    // The colour on top at `point` (device units) of page `page`, from the shapes drawn there
+    // (text and images ignored); invalid where nothing was drawn.
+    QColor inkAt(size_t page, const QPointF &point) const
+    {
+        QColor top;
+        for (const PrintedShape &s : shapes.at(page)) {
+            if (s.clipped && !s.clip.contains(point))
+                continue;
+            if (s.fill.style() != Qt::NoBrush && s.path.contains(point))
+                top = s.fill.color();
+            if (s.pen.style() != Qt::NoPen) {
+                QPainterPathStroker stroker;
+                stroker.setWidth(std::max<qreal>(s.penWidth, 1));
+                stroker.setCapStyle(s.pen.capStyle());
+                stroker.setJoinStyle(s.pen.joinStyle());
+                if (stroker.createStroke(s.path).contains(point))
+                    top = s.pen.color();
+            }
+        }
+        return top;
+    }
+
+    struct PrintedShape
+    {
+        QPainterPath path; // device units
+        QBrush fill;       // NoBrush: an outline only
+        QPen pen;
+        qreal penWidth = 0; // device units
+        bool clipped = false;
+        QPainterPath clip; // device units
+    };
+    std::vector<std::vector<PrintedShape>> shapes;
+
 private:
+    void record(const QPainterPath &path, bool filled)
+    {
+        const QTransform t = state->transform();
+        PrintedShape s;
+        s.path = t.map(path);
+        s.fill = filled ? state->brush() : QBrush();
+        s.pen = state->pen();
+        s.penWidth = s.pen.widthF() * std::sqrt(std::abs(t.determinant()));
+        if (painter() && painter()->hasClipping()) {
+            s.clipped = true;
+            s.clip = t.map(painter()->clipPath());
+        }
+        shapes.back().push_back(s);
+    }
+
     QPrinter::PrinterState m_state = QPrinter::Idle;
     QHash<int, QVariant> m_properties;
 };
@@ -113,6 +179,7 @@ public:
 
     const std::vector<std::vector<PrintedText>> &pages() const { return m_engine.pages; }
     const std::vector<std::vector<QRectF>> &images() const { return m_engine.images; }
+    QColor inkAt(size_t page, const QPointF &point) const { return m_engine.inkAt(page, point); }
 
     // Every text drawn on page `page`, in drawing order, joined by `separator`.
     QString pageText(size_t page, const QString &separator = QStringLiteral("\n")) const

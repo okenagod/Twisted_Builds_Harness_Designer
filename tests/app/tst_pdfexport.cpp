@@ -243,6 +243,39 @@ private slots:
         }
     }
 
+    // #12 (blessedbiped's photo): the Notes box sits in the sheet frame like the title block.
+    // Its white background used to cover the frame's inner half along its left and bottom
+    // edges, so the frame line seemed to stop at the box (a "stray line" above it), and it
+    // ended pt(10) short of the title block, with the frame line bridging the gap. Now the
+    // frame is on top along the box, and the box reaches the title block.
+    void notesBoxSitsInTheFrame()
+    {
+        HarnessModel model;
+        Harness h = bomSample();
+        h.info.description = u"Camaro engine bay."_s;
+        model.reset(h);
+        RecordingPrinter printer;
+        QVERIFY(paintSheets(model, printer, PrintContent::BuildPackage, PdfExportOptions{}, nullptr) > 0);
+        // Page in 1/1200 in: 12255 x 9255; frame line pt(1.2) = 20 units wide, inside the
+        // edge (0..20); title block from x = 12255 - pt(320) = 6922 (pt(320) < 0.6 * width).
+        const qreal width = printer.width(), height = printer.height();
+        const qreal titleLeft = width - std::min(320 * 1200 / 72.0, width * 0.6);
+        qreal notesY = -1; // the "Notes" heading's baseline: inside the box
+        for (const PrintedText &t : printer.pages()[0])
+            if (t.text == u"Notes"_s)
+                notesY = t.position.y();
+        QVERIFY(notesY > height / 2);
+        const QColor ink(0x1d, 0x20, 0x24);
+        // The frame's left edge, beside the box, and its bottom edge, under the box.
+        QCOMPARE(printer.inkAt(0, QPointF(10, notesY)), ink);
+        QCOMPARE(printer.inkAt(0, QPointF(titleLeft / 2, height - 10)), ink);
+        // Above the box the frame's left edge is the same line.
+        QCOMPARE(printer.inkAt(0, QPointF(10, height / 3)), ink);
+        // Right of the box: no gap before the title block; the box is white inside up to it.
+        QCOMPARE(printer.inkAt(0, QPointF(titleLeft - 40, notesY)), QColor(Qt::white));
+        QCOMPARE(printer.inkAt(0, QPointF(titleLeft - 1, notesY)), ink); // the shared edge
+    }
+
     // #9: the harness description prints on one line in every sheet's title block, and in
     // full (line breaks kept) as Notes beside the title block on the layout sheet only.
     void descriptionPrints()
