@@ -19,7 +19,6 @@ add_library(tbh_app_lib STATIC
     layout/LayoutItems.h layout/LayoutItems.cpp
     layout/LayoutScene.h layout/LayoutScene.cpp
     layout/LayoutView.h layout/LayoutView.cpp
-    print/Balloons.h print/Balloons.cpp
     print/PdfExport.h print/PdfExport.cpp
     schematic/SchematicItems.h schematic/SchematicItems.cpp
     schematic/SchematicScene.h schematic/SchematicScene.cpp

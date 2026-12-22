@@ -163,8 +163,6 @@ public:
     // Caption beside the line (above it, or left of a vertical one), rotated along it.
     QPolygonF labelPolygon() const;
     QRectF labelRect() const { return labelPolygon().boundingRect(); }
-    // The drawn line (straight or curved), in item coordinates.
-    QPainterPath path() const;
 
     QRectF boundingRect() const override;
     QPainterPath shape() const override;
@@ -173,6 +171,7 @@ public:
 private:
     // Caption frame: origin at the midpoint, x along the line, text upright.
     QTransform captionTransform() const;
+    QPainterPath path() const;
     // Points along the segment with unit normals, for drawing parallel stripes.
     std::vector<std::pair<QPointF, QPointF>> samples() const;
 
