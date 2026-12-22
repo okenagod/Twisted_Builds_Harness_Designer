@@ -93,7 +93,6 @@ struct Cell
     QString wireColor;   // base color: draws a swatch before the text
     QString wireStripe;
     bool checkbox = false;
-    bool footnote = true; // in a `footnotes` column: false = elided as before when too long
 };
 
 Cell textCell(const QString &text)
@@ -370,7 +369,7 @@ void fitNotes(std::vector<TableBlock> &blocks, QPainter &p, qreal width)
             const qreal room = width * block.columns[c].weight / total - 2 * pad;
             for (std::vector<Cell> &row : block.rows) {
                 Cell &cell = row[c];
-                if (!cell.footnote || metrics.horizontalAdvance(cell.text) <= room)
+                if (metrics.horizontalAdvance(cell.text) <= room)
                     continue;
                 footnotes << QStringLiteral("%1. %2").arg(footnotes.size() + 1).arg(cell.text);
                 cell.text = Tr::tr("see note %1").arg(footnotes.size());
@@ -391,7 +390,8 @@ TableBlock cutListBlock(const Harness &harness, const Library &library, const QS
     // Every column by key, in cutListColumnKeys() order.
     const std::vector<Column> all = {{Tr::tr("Cut"), 0.5, Qt::AlignCenter},
                                      {Tr::tr("#"), 0.5, Qt::AlignRight},
-                                     {Tr::tr("Circuit ID"), 0.8},
+                                     // "Circuit", not "Circuit ID": that was cut short on Letter.
+                                     {Tr::tr("Circuit"), 0.8},
                                      {Tr::tr("Wire"), 1.7},
                                      {Tr::tr("From"), 2.4},
                                      {Tr::tr("To"), 2.4},
@@ -414,9 +414,10 @@ TableBlock cutListBlock(const Harness &harness, const Library &library, const QS
     const auto lines = bom::cutListInCuttingOrder(bom::buildBom(harness, library).cutList);
     int number = 0;
     for (const bom::CutLine &c : lines) {
-        // Status and the pins' notes (Phase 11); fitNotes() moves a long one under the table.
+        // Status and the pins' notes (Phase 11); fitNotes() moves any that does not fit (also
+        // "Manual length" alone on Letter) under the table.
         const QString note = bom::cutLineNote(c, Tr::tr("Not routed"), Tr::tr("Manual length"));
-        std::vector<Cell> cells = {checkboxCell(),
+        const std::vector<Cell> cells = {checkboxCell(),
                                          textCell(QString::number(++number)),
                                          textCell(c.circuitId),
                                          textCell(c.name),
@@ -428,9 +429,6 @@ TableBlock cutListBlock(const Harness &harness, const Library &library, const QS
                                          textCell(bom::cutLineCableText(c)),
                                          textCell(c.cutMm ? formatLength(*c.cutMm, units) : QStringLiteral("—")),
                                          textCell(note)};
-        // Only the pins' notes go under the table when too long: the status alone stays in
-        // its cell as before.
-        cells.back().footnote = !c.pinNotes.isEmpty();
         std::vector<Cell> row;
         for (int index : picked)
             row.push_back(cells[size_t(index)]);

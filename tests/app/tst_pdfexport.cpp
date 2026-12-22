@@ -1045,6 +1045,32 @@ private slots:
         QSettings().clear();
     }
 
+    // #12 follow-up (PM): nothing on the cut list is cut short with an ellipsis on Letter: a
+    // Note too long for its cell ("Manual length" was "Manual leng…") goes under the table
+    // as a numbered note, and the circuit ID column's header is "Circuit" ("Circuit ID" was
+    // "Circui…"). Column positions stay as they were.
+    void cutListNothingCutOff()
+    {
+        HarnessModel model;
+        model.reset(bomSample()); // w2 has a manual length
+        for (PrintContent content : {PrintContent::BuildPackage, PrintContent::CutList}) {
+            RecordingPrinter printer;
+            const int count = paintSheets(model, printer, content, PdfExportOptions{}, nullptr);
+            QStringList cut;
+            for (int i = 0; i < count; ++i) {
+                const QStringList page = printer.pageText(size_t(i)).split(u'\n');
+                if (page.contains(u"Wire Cut List"_s))
+                    cut << page;
+            }
+            QVERIFY(!cut.isEmpty());
+            for (const QString &t : std::as_const(cut))
+                QVERIFY2(!t.endsWith(u"\u2026"_s), qPrintable(t));
+            QVERIFY(cut.contains(u"Circuit"_s));
+            QVERIFY(cut.contains(u"see note 1"_s));
+            QVERIFY(cut.contains(u"1. Manual length"_s));
+        }
+    }
+
     // Phase 11 item 5 (#12, blessedbiped: connector notes and pin-table notes "don't have a
     // home yet"): a connector's Notes print under its pinout table; pin notes in a Notes
     // column of that pinout table (only tables with a note get the column) and in the cut

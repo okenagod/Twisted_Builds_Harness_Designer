@@ -346,7 +346,7 @@ private slots:
         const Library &lib = document.model()->library();
         // As it comes: the printed default (From and To after the length).
         QCOMPARE(cutListText(h, lib, view.cutListPrintColumns()).front(),
-                 (QStringList{u"Cut"_s, u"#"_s, u"Circuit ID"_s, u"Wire"_s, u"Gauge"_s, u"Color"_s, u"Type"_s,
+                 (QStringList{u"Cut"_s, u"#"_s, u"Circuit"_s, u"Wire"_s, u"Gauge"_s, u"Color"_s, u"Type"_s,
                               u"Cable"_s, u"Cut length"_s, u"From"_s, u"To"_s, u"Note"_s}));
 
         // Only hidden columns: the printed order without them.
