@@ -18,6 +18,8 @@
     the pin table's Notes column print in a Notes column of that pinout table and in the cut
     list's Note column and CSV, with the pin they belong to. A note too long for its cell
     reads "see note 1" and prints in full under the table.
+  - **Nothing cut short:** long wire names, connector and pin names and circuit text in the cut
+    list and pinouts wrap onto a second line (or more) instead of ending in "…".
   - **Bill of materials:** sheets after the pinouts with the parts, wire, cables, sleeving and
     other items, the same as the BOM tab and its CSV, so a supplier gets everything in one file.
   - **Which sheets:** tick *Layout*, *Schematic*, *Cut list*, *Pinouts* and *Bill of materials*

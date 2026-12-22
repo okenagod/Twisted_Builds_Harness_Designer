@@ -1071,6 +1071,39 @@ private slots:
         }
     }
 
+    // #12 follow-up (PM, item 5b): long names wrap: in the cut list's Wire, From and To
+    // columns and the pinouts' text columns a row grows to two lines or more instead of
+    // cutting the name short. On S10 (long connector and circuit names): no cut list or
+    // pinout text ends in an ellipsis, in the package and in the cut list printed alone.
+    void longNamesWrap()
+    {
+        QString error;
+        const auto s10 = io::readTbhFile(QStringLiteral(TBH_EXAMPLES_DIR "/S10_harness_design.tbh"), &error);
+        QVERIFY2(s10, qPrintable(error));
+        HarnessModel model;
+        model.reset(*s10);
+        for (PrintContent content : {PrintContent::BuildPackage, PrintContent::CutList}) {
+            RecordingPrinter printer;
+            const int count = paintSheets(model, printer, content, PdfExportOptions{}, nullptr);
+            int tablePages = 0;
+            QStringList names; // every text of the cut list and pinout sheets
+            for (int i = 0; i < count; ++i) {
+                const QStringList page = printer.pageText(size_t(i)).split(u'\n');
+                if (!page.contains(u"Wire Cut List"_s) && !page.contains(u"Connector Pinouts"_s))
+                    continue;
+                ++tablePages;
+                for (const QString &t : page)
+                    QVERIFY2(!t.endsWith(u"\u2026"_s), qPrintable(u"sheet %1: %2"_s.arg(i + 1).arg(t)));
+                names << page;
+            }
+            QVERIFY(tablePages > 0);
+            // A name that was cut short before is printed whole, over two lines.
+            const QString joined = names.join(u' ');
+            QVERIFY(joined.contains(u"Relay Box 1 Black Connector"_s));          // a From / To end
+            QVERIFY(joined.contains(u"5V supply for Fuel/Oil press sensors"_s)); // a wire name
+        }
+    }
+
     // Phase 11 item 5 (#12, blessedbiped: connector notes and pin-table notes "don't have a
     // home yet"): a connector's Notes print under its pinout table; pin notes in a Notes
     // column of that pinout table (only tables with a note get the column) and in the cut

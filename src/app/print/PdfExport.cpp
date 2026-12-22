@@ -85,6 +85,9 @@ struct Column
     // Notes (Phase 11): text too long for the cell prints in full under the table, the cell
     // reading "see note N" (fitNotes()), never cut short.
     bool footnotes = false;
+    // Long text wraps (#12, item 5b): the row grows a line for each extra line of the
+    // longest cell instead of cutting the text short (fitNotes()).
+    bool wrap = false;
 };
 
 struct Cell
@@ -134,6 +137,8 @@ struct TableBlock
     // The lines under the table (notes, then footnotes), wrapped to its width by
     // fitNotes(); each takes a row's height and flows with the rows across sheets.
     QStringList footer;
+    // Lines of text in each row (fitNotes(): wrapped cells); empty = one line each.
+    std::vector<int> rowLines;
 };
 
 // Part of a block on one sheet.
@@ -197,12 +202,20 @@ qreal titleBlockWidth(const QRectF &frame)
 }
 
 constexpr qreal kRowHeight = pt(14);
+constexpr qreal kLineStep = pt(10); // each further line of a wrapped row (8 pt text)
 constexpr qreal kHeadingHeight = pt(20);
 constexpr qreal kBlockGap = pt(12);
 
 qreal fixedHeight(const TableBlock &block)
 {
     return (block.heading.isEmpty() ? 0 : kHeadingHeight) + kRowHeight;
+}
+
+// Height of row `index` of `block` (rows, then footer lines, each one line).
+qreal rowHeight(const TableBlock &block, size_t index)
+{
+    const int lines = index < block.rowLines.size() ? block.rowLines[index] : 1;
+    return kRowHeight + qreal(std::max(lines, 1) - 1) * kLineStep;
 }
 
 // Flows blocks down sheets of `height`. A block that does not fit in what is left of a
@@ -225,15 +238,25 @@ std::vector<std::vector<BlockSlice>> paginate(const std::vector<TableBlock> &blo
             const size_t left = lines - row;
             const qreal gap = sheets.back().empty() ? 0 : kBlockGap;
             const qreal room = height - y - gap - fixed;
-            size_t fit = room > 0 ? size_t(room / kRowHeight) : 0;
-            if (!sheets.back().empty() && fit < left && (fixed + qreal(left) * kRowHeight <= height || fit == 0)) {
+            // Rows from `row` that fit in `room` (they may be taller than one line).
+            size_t fit = 0;
+            qreal used = 0;
+            while (fit < left && used + rowHeight(block, row + fit) <= room + 1e-6)
+                used += rowHeight(block, row + fit++);
+            qreal rest = 0; // height of everything left of the block
+            for (size_t i = row; i < lines; ++i)
+                rest += rowHeight(block, i);
+            if (!sheets.back().empty() && fit < left && (fixed + rest <= height || fit == 0)) {
                 newSheet();
                 continue;
             }
-            fit = std::max<size_t>(fit, 1); // a sheet too small for one row still makes progress
-            const size_t take = std::min(fit, left);
+            if (fit == 0 && left > 0) { // a sheet too small for one row still makes progress
+                fit = 1;
+                used = rowHeight(block, row);
+            }
+            const size_t take = std::min(fit, left); // none for an empty table: header only
             sheets.back().push_back({&block, row, take, continued});
-            y += gap + fixed + qreal(take) * kRowHeight;
+            y += gap + fixed + used;
             row += take;
             if (row >= lines)
                 break;
@@ -270,14 +293,14 @@ qreal drawSlice(QPainter &p, const BlockSlice &slice, const QRectF &area)
         xs.push_back(xs.back() + area.width() * c.weight / totalWeight);
 
     const qreal pad = pt(3);
-    auto drawRow = [&](qreal top, const std::vector<Cell> &cells, bool header, bool shaded) {
-        const QRectF rowRect(area.left(), top, area.width(), kRowHeight);
+    auto drawRow = [&](qreal top, const std::vector<Cell> &cells, bool header, bool shaded, qreal height) {
+        const QRectF rowRect(area.left(), top, area.width(), height);
         if (header || shaded)
             p.fillRect(rowRect, header ? kHeaderFill : kStripeFill);
         p.setFont(font(8, header));
         const QFontMetricsF metrics(p.font(), p.device());
         for (size_t c = 0; c < block.columns.size(); ++c) {
-            QRectF box(xs[c] + pad, top, xs[c + 1] - xs[c] - 2 * pad, kRowHeight);
+            QRectF box(xs[c] + pad, top, xs[c + 1] - xs[c] - 2 * pad, height);
             const Cell &cell = cells[c];
             if (cell.checkbox) {
                 const qreal side = pt(7);
@@ -293,6 +316,15 @@ qreal drawSlice(QPainter &p, const BlockSlice &slice, const QRectF &area)
             }
             p.setPen(kInk);
             const Qt::Alignment align = header ? Qt::AlignLeft : block.columns[c].align;
+            if (cell.text.contains(u'\n')) { // wrapped (fitNotes()): a line each, centred as a block
+                const QStringList lines = cell.text.split(u'\n');
+                qreal lineTop = top + (height - kRowHeight - qreal(lines.size() - 1) * kLineStep) / 2;
+                for (const QString &line : lines) {
+                    p.drawText(QRectF(box.left(), lineTop, box.width(), kRowHeight), int(align | Qt::AlignVCenter), line);
+                    lineTop += kLineStep;
+                }
+                continue;
+            }
             p.drawText(box, int(align | Qt::AlignVCenter), metrics.elidedText(cell.text, Qt::ElideRight, box.width()));
         }
         p.setPen(QPen(kGrid, pt(0.4)));
@@ -307,11 +339,11 @@ qreal drawSlice(QPainter &p, const BlockSlice &slice, const QRectF &area)
         for (const Column &c : block.columns)
             header.push_back(textCell(c.header));
         const qreal tableTop = y;
-        drawRow(y, header, true, false);
+        drawRow(y, header, true, false, kRowHeight);
         y += kRowHeight;
         for (size_t index = slice.firstRow; index < tableEnd; ++index) {
-            drawRow(y, block.rows[index], false, index % 2 == 1);
-            y += kRowHeight;
+            drawRow(y, block.rows[index], false, index % 2 == 1, rowHeight(block, index));
+            y += rowHeight(block, index);
         }
         p.setPen(QPen(kGrid, pt(0.4)));
         p.setBrush(Qt::NoBrush);
@@ -331,13 +363,24 @@ qreal drawSlice(QPainter &p, const BlockSlice &slice, const QRectF &area)
 }
 
 // `text` broken into lines no wider than `width` at spaces (and at its own line breaks); a
-// word wider than the line stays whole on a line of its own.
+// word wider than the line is broken between letters.
 QStringList wrapText(const QString &text, const QFontMetricsF &metrics, qreal width)
 {
     QStringList lines;
     for (const QString &paragraph : text.split(u'\n')) {
+        QStringList words;
+        for (QString word : paragraph.split(u' ', Qt::SkipEmptyParts)) {
+            while (metrics.horizontalAdvance(word) > width && word.size() > 1) {
+                qsizetype n = word.size() - 1;
+                while (n > 1 && metrics.horizontalAdvance(word.left(n)) > width)
+                    --n;
+                words << word.left(n);
+                word = word.mid(n);
+            }
+            words << word;
+        }
         QString line;
-        for (const QString &word : paragraph.split(u' ', Qt::SkipEmptyParts)) {
+        for (const QString &word : std::as_const(words)) {
             const QString longer = line.isEmpty() ? word : line + u' ' + word;
             if (!line.isEmpty() && metrics.horizontalAdvance(longer) > width) {
                 lines << line;
@@ -363,7 +406,22 @@ void fitNotes(std::vector<TableBlock> &blocks, QPainter &p, qreal width)
         for (const Column &c : block.columns)
             total += c.weight;
         QStringList footnotes;
+        block.rowLines.assign(block.rows.size(), 1);
         for (size_t c = 0; c < block.columns.size(); ++c) {
+            if (block.columns[c].wrap && total > 0) {
+                const qreal room = width * block.columns[c].weight / total - 2 * pad;
+                for (size_t r = 0; r < block.rows.size(); ++r) {
+                    Cell &cell = block.rows[r][c];
+                    qreal textRoom = room;
+                    if (!cell.wireColor.isEmpty() && wireColor(cell.wireColor).isValid())
+                        textRoom -= pt(18); // the swatch (drawSlice())
+                    if (metrics.horizontalAdvance(cell.text) <= textRoom)
+                        continue;
+                    const QStringList lines = wrapText(cell.text, metrics, textRoom);
+                    cell.text = lines.join(u'\n');
+                    block.rowLines[r] = std::max(block.rowLines[r], int(lines.size()));
+                }
+            }
             if (!block.columns[c].footnotes || total <= 0)
                 continue;
             const qreal room = width * block.columns[c].weight / total - 2 * pad;
@@ -392,9 +450,9 @@ TableBlock cutListBlock(const Harness &harness, const Library &library, const QS
                                      {Tr::tr("#"), 0.5, Qt::AlignRight},
                                      // "Circuit", not "Circuit ID": that was cut short on Letter.
                                      {Tr::tr("Circuit"), 0.8},
-                                     {Tr::tr("Wire"), 1.7},
-                                     {Tr::tr("From"), 2.4},
-                                     {Tr::tr("To"), 2.4},
+                                     {Tr::tr("Wire"), 1.7, Qt::AlignLeft, false, true},
+                                     {Tr::tr("From"), 2.4, Qt::AlignLeft, false, true},
+                                     {Tr::tr("To"), 2.4, Qt::AlignLeft, false, true},
                                      {Tr::tr("Color"), 1.7},
                                      {Tr::tr("Gauge"), 1.0},
                                      {Tr::tr("Type"), 1.0},
@@ -479,10 +537,15 @@ std::vector<TableBlock> cableBlocks(const Harness &harness)
 
 std::vector<TableBlock> pinoutBlocks(const Harness &harness)
 {
-    const std::vector<Column> columns = {{Tr::tr("Pin"), 0.7},    {Tr::tr("Circuit"), 2.0},
-                                         {Tr::tr("Circuit ID"), 0.8}, {Tr::tr("Wire"), 1.7},
-                                         {Tr::tr("Color"), 1.7},  {Tr::tr("Gauge"), 1.0},   {Tr::tr("Cable"), 0.9},
-                                         {Tr::tr("Goes to"), 2.6}};
+    // Long circuit text, wire names and far ends wrap (item 5b).
+    const std::vector<Column> columns = {{Tr::tr("Pin"), 0.7},
+                                         {Tr::tr("Circuit"), 2.0, Qt::AlignLeft, false, true},
+                                         {Tr::tr("Circuit ID"), 0.8},
+                                         {Tr::tr("Wire"), 1.7, Qt::AlignLeft, false, true},
+                                         {Tr::tr("Color"), 1.7},
+                                         {Tr::tr("Gauge"), 1.0},
+                                         {Tr::tr("Cable"), 0.9},
+                                         {Tr::tr("Goes to"), 2.6, Qt::AlignLeft, false, true}};
     std::vector<TableBlock> blocks;
     for (const bom::PinoutTable &table : bom::pinoutTables(harness)) {
         TableBlock block;
