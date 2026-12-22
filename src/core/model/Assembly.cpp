@@ -48,7 +48,7 @@ void prepareAssembly(Harness &assembly, const Harness &target)
         const PremadeTag tag{assembly.info.partNumber.trimmed(), newId()};
         for (Connector &c : assembly.connectors) {
             c.premade = tag;
-            c.premade.accessoriesIncluded = assembly.info.premadeAccessories; // D12-4
+            c.premade.includes = assembly.info.premadeIncludes;
         }
         for (Wire &w : assembly.wires)
             w.premade = tag;
@@ -83,10 +83,11 @@ QString premadeProblem(const Harness &assembly, const QString &partNumber)
 }
 
 void makePremade(Harness &assembly, PremadeKind kind, const QString &partNumber,
-                 const QHash<QString, QString> &crimpedFreeEnds, bool accessoriesIncluded)
+                 const QHash<QString, QString> &crimpedFreeEnds, const PremadeIncludes &includes)
 {
     assembly.info.premade = kind;
-    assembly.info.premadeAccessories = accessoriesIncluded && !assembly.connectors.empty();
+    // A patch cord has no housing: nothing but its crimped ends comes with it.
+    assembly.info.premadeIncludes = assembly.connectors.empty() ? PremadeIncludes{} : includes;
     assembly.info.partNumber = partNumber.trimmed();
     QSet<QString> connectorIds;
     for (const Connector &c : assembly.connectors)

@@ -39,8 +39,8 @@ QString premadeProblem(const Harness &assembly, const QString &partNumber);
 // Marks `assembly` as a pre-made part of `kind` bought as `partNumber`. Wire ends on a pin of
 // one of its connectors come crimped (the pin's terminal part number); ends on the free ends
 // in `crimpedFreeEnds` (id -> the contact's part number) too; all other ends are bare.
-// `accessoriesIncluded`: its housings' accessories come with it (D12-4; pigtails only).
+// `includes`: what else comes with it (the Included parts checklist; pigtails only).
 void makePremade(Harness &assembly, PremadeKind kind, const QString &partNumber,
-                 const QHash<QString, QString> &crimpedFreeEnds, bool accessoriesIncluded);
+                 const QHash<QString, QString> &crimpedFreeEnds, const PremadeIncludes &includes);
 
 } // namespace tbh

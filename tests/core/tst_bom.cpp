@@ -375,11 +375,80 @@ private slots:
         // The CSV names the category.
         QVERIFY(bomToCsv(bom, h.info.units).contains(u"Pre-made"_s));
 
-        sensor.premade.accessoriesIncluded = true;
+        sensor.premade.includes.accessories = true;
         bom = buildBom(h, library);
         QVERIFY(!findPart(bom, PartCategory::Accessory, u"W2S"_s));
         // Untagged, everything counts as before.
         QCOMPARE(buildBom(bomSample(), library).parts.front().category, PartCategory::Connector);
+    }
+
+    // #16 Included parts checklist (design note 2026-12-22, PM (a)): each group ticked on a
+    // placed pigtail is left off the BOM for that copy; everything unticked counts as for any
+    // connector. SENSOR (pigtail PT-1, leads w1 and w4 crimped at SENSOR 1 and 2) gets seals
+    // S-2 on both cavities, a third cavity with plug PLUG-2 (+ seal S-3), boot BOOT-1,
+    // backshell BS-1, strain relief TIE-1 and the housing's wedgelock W2S.
+    void premadeIncludedParts()
+    {
+        Harness h = bomSample();
+        Library library = bomLibrary();
+        ConnectorPart housing;
+        housing.partNumber = u"DT06-3S"_s;
+        housing.cavityLabels = {u"1"_s, u"2"_s, u"3"_s};
+        housing.accessories = {HousingAccessory{u"Wedgelock"_s, u"W3S"_s, 1}};
+        library.connectorParts.push_back(housing);
+        Connector &sensor = h.connectors[1];
+        sensor.partNumber = u"DT06-3S"_s;
+        sensor.premade = PremadeTag{u"PT-1"_s, u"i1"_s};
+        for (Pin &p : sensor.pins)
+            p.sealPartNumber = u"S-2"_s;
+        sensor.pins.push_back(Pin{u"sen3"_s, u"3"_s, {}, {}, {}, true, u"PLUG-2"_s, {}, {}});
+        sensor.pins.back().sealPartNumber = u"S-3"_s;
+        sensor.bootPartNumber = u"BOOT-1"_s;
+        sensor.backshellPartNumber = u"BS-1"_s;
+        sensor.strainReliefPartNumber = u"TIE-1"_s;
+        for (Wire &w : h.wires)
+            if (w.id == u"w1"_s || w.id == u"w4"_s) {
+                w.premade = PremadeTag{u"PT-1"_s, u"i1"_s};
+                w.crimpB = u""_s; // crimped at SENSOR, bare at ECU
+            }
+        auto has = [&](const Bom &bom, PartCategory category, const QString &pn) {
+            const PartLine *line = findPart(bom, category, pn);
+            return line ? line->quantity : 0;
+        };
+        // Defaults (Housing + Seals): as v0.1.3 counted until now.
+        QCOMPARE(sensor.premade.includes, PremadeIncludes{});
+        Bom bom = buildBom(h, library);
+        QCOMPARE(has(bom, PartCategory::Connector, u"DT06-3S"_s), 0);
+        QCOMPARE(has(bom, PartCategory::Seal, u"S-2"_s), 0);
+        QCOMPARE(has(bom, PartCategory::CavityPlug, u"PLUG-2"_s), 1);
+        QCOMPARE(has(bom, PartCategory::Seal, u"S-3"_s), 1);
+        QCOMPARE(has(bom, PartCategory::Accessory, u"W3S"_s), 1);
+        QCOMPARE(has(bom, PartCategory::Boot, u"BOOT-1"_s), 1);
+        QCOMPARE(has(bom, PartCategory::Backshell, u"BS-1"_s), 1);
+        QCOMPARE(has(bom, PartCategory::Tie, u"TIE-1"_s), 1);
+
+        // Everything ticked: only the strain relief is left (not part of the housing).
+        sensor.premade.includes = PremadeIncludes{true, true, true, true, true};
+        bom = buildBom(h, library);
+        for (auto [category, pn] : {std::pair{PartCategory::Connector, u"DT06-3S"_s},
+                                    std::pair{PartCategory::Seal, u"S-2"_s},
+                                    std::pair{PartCategory::CavityPlug, u"PLUG-2"_s},
+                                    std::pair{PartCategory::Seal, u"S-3"_s},
+                                    std::pair{PartCategory::Accessory, u"W3S"_s},
+                                    std::pair{PartCategory::Boot, u"BOOT-1"_s},
+                                    std::pair{PartCategory::Backshell, u"BS-1"_s}})
+            QVERIFY2(has(bom, category, pn) == 0, qPrintable(pn));
+        QCOMPARE(has(bom, PartCategory::Tie, u"TIE-1"_s), 1);
+
+        // Nothing ticked: the housing and the seals at the crimped cavities count too.
+        sensor.premade.includes = PremadeIncludes{false, false, false, false, false};
+        bom = buildBom(h, library);
+        QCOMPARE(findPart(bom, PartCategory::Connector, u"DT06-3S"_s)->references, QStringList{u"SENSOR"_s});
+        QCOMPARE(findPart(bom, PartCategory::Seal, u"S-2"_s)->references,
+                 (QStringList{u"SENSOR : 1"_s, u"SENSOR : 2"_s}));
+        // The contacts still come crimped (they are per end, not on the checklist).
+        QVERIFY(!findPart(bom, PartCategory::Terminal, u"T-2"_s));
+        QCOMPARE(has(bom, PartCategory::Premade, u"PT-1"_s), 1);
     }
 
     // #16 (Phase 12 step 3b, D12-5 a): supplied (pre-made) wires leave the cut list for a

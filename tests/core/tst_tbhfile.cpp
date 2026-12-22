@@ -735,8 +735,8 @@ private slots:
         }
 
         h.info.premade = PremadeKind::Pigtail;
-        h.info.premadeAccessories = true; // D12-4
-        h.connectors[0].premade = PremadeTag{u"PT-DT04-2"_s, u"inst1"_s, true};
+        h.info.premadeIncludes.accessories = true; // D12-4
+        h.connectors[0].premade = PremadeTag{u"PT-DT04-2"_s, u"inst1"_s, PremadeIncludes{true, true, false, true, false}};
         h.wires[0].premade = PremadeTag{u"PT-DT04-2"_s, u"inst1"_s};
         h.wires[0].crimpA = u""_s;          // on the pigtail's pin: its terminal part number
         h.wires[1].premade = PremadeTag{u"PC-12"_s, u"inst2"_s};
@@ -759,7 +759,7 @@ private slots:
         const auto loaded = io::deserializeHarness(entries, nullptr);
         QVERIFY(loaded);
         QCOMPARE(loaded->info.premade, PremadeKind::Pigtail);
-        QVERIFY(loaded->info.premadeAccessories);
+        QVERIFY(loaded->info.premadeIncludes.accessories);
         QCOMPARE(loaded->connectors[0].premade, h.connectors[0].premade);
         QVERIFY(!loaded->connectors[1].premade.isSet());
         QCOMPARE(loaded->wires[0].crimpA, std::optional<QString>(u""_s));
@@ -775,7 +775,7 @@ private slots:
         // Cleared again: the keys go away.
         Harness cleared = *loaded;
         cleared.info.premade = PremadeKind::None;
-        cleared.info.premadeAccessories = false;
+        cleared.info.premadeIncludes.accessories = false;
         cleared.connectors[0].premade = {};
         for (Wire &w : cleared.wires) {
             w.premade = {};
@@ -791,6 +791,75 @@ private slots:
             e[u"harness.json"_s] = QJsonDocument(harness).toJson();
         });
         QVERIFY2(error.contains(u"bundle"_s), qPrintable(error));
+    }
+
+    // #16 Included parts (design note 2026-12-22): Housing + Seals (the old meaning) writes
+    // nothing new, + Accessories the old "accessories": true, any other combination an
+    // "includes" list; on the saved part "premadeIncludes" by the same rule. A file from
+    // before reads back as Housing + Seals (+ Accessories).
+    void premadeIncludesRoundTrip()
+    {
+        Harness h = sampleHarness();
+        h.info.premade = PremadeKind::Pigtail;
+        h.connectors[0].premade = PremadeTag{u"PT-1"_s, u"i1"_s};
+        auto saved = [](const Harness &harness) {
+            const io::ZipEntries e = io::serializeHarness(harness);
+            return std::pair{QJsonDocument::fromJson(e.at(u"connectors.json"_s)).array()[0].toObject()[u"premade"].toObject(),
+                             QJsonDocument::fromJson(e.at(u"harness.json"_s)).object()};
+        };
+        // Old meaning: no new keys.
+        auto [tag, info] = saved(h);
+        QCOMPARE(tag, (QJsonObject{{u"partNumber"_s, u"PT-1"_s}, {u"instance"_s, u"i1"_s}}));
+        QVERIFY(!info.contains(u"premadeIncludes"_s) && !info.contains(u"premadeAccessories"_s));
+
+        // Any other combination: an "includes" list, in a fixed order, and back.
+        const PremadeIncludes mixed{false, true, true, false, true};
+        h.connectors[0].premade.includes = mixed;
+        h.info.premadeIncludes = mixed;
+        std::tie(tag, info) = saved(h);
+        const QJsonArray list{u"seals"_s, u"cavityPlugs"_s, u"bootBackshell"_s};
+        QCOMPARE(tag[u"includes"].toArray(), list);
+        QVERIFY(!tag.contains(u"accessories"_s));
+        QCOMPARE(info[u"premadeIncludes"].toArray(), list);
+        QVERIFY(!info.contains(u"premadeAccessories"_s));
+        const io::ZipEntries entries = io::serializeHarness(h);
+        auto loaded = io::deserializeHarness(entries, nullptr);
+        QVERIFY(loaded);
+        QCOMPARE(loaded->connectors[0].premade.includes, mixed);
+        QCOMPARE(loaded->info.premadeIncludes, mixed);
+        QCOMPARE(io::serializeHarness(*loaded), entries);
+        // Nothing ticked is a combination too (an empty list, not "absent").
+        h.connectors[0].premade.includes = PremadeIncludes{false, false, false, false, false};
+        std::tie(tag, info) = saved(h);
+        QVERIFY(tag.contains(u"includes"_s));
+        QCOMPARE(tag[u"includes"].toArray(), QJsonArray{});
+
+        // A file from before: "accessories": true reads as Housing + Seals + Accessories.
+        io::ZipEntries old = io::serializeHarness(sampleHarness());
+        QJsonArray connectors = QJsonDocument::fromJson(old[u"connectors.json"_s]).array();
+        QJsonObject c0 = connectors[0].toObject();
+        c0[u"premade"] = QJsonObject{{u"partNumber"_s, u"PT-1"_s}, {u"instance"_s, u"i1"_s}, {u"accessories"_s, true}};
+        connectors[0] = c0;
+        old[u"connectors.json"_s] = QJsonDocument(connectors).toJson(QJsonDocument::Indented);
+        QJsonObject harness = QJsonDocument::fromJson(old[u"harness.json"_s]).object();
+        harness[u"premade"] = u"pigtail"_s;
+        harness[u"premadeAccessories"] = true;
+        old[u"harness.json"_s] = QJsonDocument(harness).toJson(QJsonDocument::Indented);
+        loaded = io::deserializeHarness(old, nullptr);
+        QVERIFY(loaded);
+        QCOMPARE(loaded->connectors[0].premade.includes, (PremadeIncludes{true, true, false, true, false}));
+        QCOMPARE(loaded->info.premadeIncludes, (PremadeIncludes{true, true, false, true, false}));
+        QCOMPARE(io::serializeHarness(*loaded), old); // byte-identical re-save
+        // An unknown entry in the list is an error, like other enum values.
+        const QString error = readErrorAfter([](io::ZipEntries &e) {
+            QJsonArray cs = QJsonDocument::fromJson(e[u"connectors.json"_s]).array();
+            QJsonObject c = cs[0].toObject();
+            c[u"premade"] = QJsonObject{{u"partNumber"_s, u"PT-1"_s}, {u"instance"_s, u"i1"_s},
+                                        {u"includes"_s, QJsonArray{u"gaskets"_s}}};
+            cs[0] = c;
+            e[u"connectors.json"_s] = QJsonDocument(cs).toJson();
+        });
+        QVERIFY2(error.contains(u"gaskets"_s), qPrintable(error));
     }
 
     // Splice covering (Phase 12, Dale): optional "covering" on a splice and "adhesiveLined" on

@@ -172,6 +172,8 @@ public:
         return value.toDouble();
     }
 
+    bool has(const char *key) const { return m_object.contains(QString::fromLatin1(key)); }
+
     bool boolean(const char *key, bool defaultValue)
     {
         const QJsonValue value = take(key, false);
@@ -301,6 +303,55 @@ Pin readPin(ObjectReader r)
     return pin;
 }
 
+// #16 Included parts, in file order.
+constexpr std::pair<bool PremadeIncludes::*, const char *> kPremadeIncludes[] = {
+    {&PremadeIncludes::housing, "housing"},
+    {&PremadeIncludes::seals, "seals"},
+    {&PremadeIncludes::cavityPlugs, "cavityPlugs"},
+    {&PremadeIncludes::accessories, "accessories"},
+    {&PremadeIncludes::bootBackshell, "bootBackshell"}};
+
+// `listKey` (["housing", "seals", ...]) if present; else the meaning before the list: housing
+// and seals, plus the accessories if `legacyKey` is true.
+PremadeIncludes premadeIncludesFrom(ObjectReader &r, const char *listKey, const char *legacyKey)
+{
+    const bool legacyAccessories = r.boolean(legacyKey, false);
+    if (!r.has(listKey))
+        return PremadeIncludes{true, true, false, legacyAccessories, false};
+    PremadeIncludes includes{false, false, false, false, false};
+    for (const QJsonValue &v : r.array(listKey)) {
+        bool known = false;
+        for (const auto &[member, name] : kPremadeIncludes)
+            if (v.toString() == QLatin1StringView(name)) {
+                includes.*member = true;
+                known = true;
+            }
+        if (!known)
+            fail(Tr::tr("%1: unknown value \"%2\" for \"%3\".")
+                     .arg(r.context(), v.toString(), QLatin1StringView(listKey)));
+    }
+    return includes;
+}
+
+// Housing + seals: nothing; + accessories: the older `legacyKey`: true; else `listKey`.
+void writePremadeIncludes(QJsonObject &o, const PremadeIncludes &includes, const QString &listKey,
+                          const QString &legacyKey)
+{
+    o.remove(listKey);
+    o.remove(legacyKey);
+    if (includes == PremadeIncludes{})
+        return;
+    if (includes == PremadeIncludes{true, true, false, true, false}) {
+        o[legacyKey] = true;
+        return;
+    }
+    QJsonArray list;
+    for (const auto &[member, name] : kPremadeIncludes)
+        if (includes.*member)
+            list.append(QString::fromLatin1(name));
+    o[listKey] = list;
+}
+
 // #16: {"partNumber", "instance"}; absent = not pre-made.
 PremadeTag readPremadeTag(ObjectReader &r)
 {
@@ -308,15 +359,16 @@ PremadeTag readPremadeTag(ObjectReader &r)
     if (o.isEmpty())
         return {};
     ObjectReader tag(o, r.context() + QStringLiteral(".premade"));
-    return PremadeTag{tag.string("partNumber", true), tag.string("instance"), tag.boolean("accessories", false)};
+    PremadeTag result{tag.string("partNumber", true), tag.string("instance"), {}};
+    result.includes = premadeIncludesFrom(tag, "includes", "accessories");
+    return result;
 }
 
 void writePremadeTag(QJsonObject &o, const PremadeTag &tag)
 {
     if (!tag.partNumber.isEmpty()) { // a file tag always has its part number
         QJsonObject t{{u"partNumber"_s, tag.partNumber}, {u"instance"_s, tag.instance}};
-        if (tag.accessoriesIncluded)
-            t[u"accessories"] = true;
+        writePremadeIncludes(t, tag.includes, u"includes"_s, u"accessories"_s);
         o[u"premade"] = t;
     } else
         o.remove(u"premade");
@@ -1556,10 +1608,8 @@ ZipEntries serializeHarness(const Harness &h)
         harness.remove(u"premade");
     else
         harness[u"premade"] = enumToString(kPremadeKinds, h.info.premade);
-    if (h.info.premadeAccessories)
-        harness[u"premadeAccessories"] = true;
-    else
-        harness.remove(u"premadeAccessories");
+    writePremadeIncludes(harness, h.info.premade == PremadeKind::None ? PremadeIncludes{} : h.info.premadeIncludes,
+                         u"premadeIncludes"_s, u"premadeAccessories"_s);
     harness[u"units"] = unitsSymbol(h.info.units);
     harness[u"settings"] = writeSettings(h.settings);
     entries[QString(kHarnessEntry)] = QJsonDocument(harness).toJson(QJsonDocument::Indented);
@@ -1642,7 +1692,7 @@ std::optional<Harness> deserializeHarness(const ZipEntries &entries, QString *er
         h.info.author = r.string("author");
         h.info.copyrightOwner = r.string("copyrightOwner");
         h.info.premade = r.enumValue("premade", kPremadeKinds, PremadeKind::None);
-        h.info.premadeAccessories = r.boolean("premadeAccessories", false);
+        h.info.premadeIncludes = premadeIncludesFrom(r, "premadeIncludes", "premadeAccessories");
         const QString units = r.string("units");
         if (!units.isEmpty()) {
             const auto parsed = unitsFromSymbol(units);

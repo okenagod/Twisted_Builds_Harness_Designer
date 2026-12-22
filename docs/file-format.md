@@ -103,8 +103,9 @@ Loading fails with a message if:
   as a pre-made part, bought as one part number (`partNumber`). Written only when set;
   absent = a drawing or an ordinary assembly. Older versions keep it and list the file as an
   ordinary assembly.
-- `premadeAccessories` (v0.1.3, optional, #16, written only when `true`): the pre-made part's
-  housing accessories (wedgelock, TPA...) come with it, so they are not counted on their own.
+- `premadeIncludes` / `premadeAccessories` (v0.1.3, optional, #16): what a pigtail comes with
+  besides its leads, copied to each connector's `premade` tag on insert. Same rule as the tag's
+  `includes` / `accessories` below.
 - `twistTakeUpPercent` (schema 4, default 5): extra length for the twist of a built twisted
   cable's conductors, as a percentage of each conductor's run (an approximate default).
 - `stripAllowanceMm` keys: `pin`, `splice`, `flyingLead`, `eyelet`, `ringTerminal`, `bare`.
@@ -146,9 +147,16 @@ Loading fails with a message if:
   exist.
 - `premade` (v0.1.3, optional, #16, written only when set): `{"partNumber": ..., "instance":
   ...}`, the pre-made part (pigtail) the housing came with, and which one placed (an id shared
-  by everything one insert brought), plus `"accessories": true` (written only when true) when
-  the housing's accessories come with the part. Older versions keep it and count the parts one
-  by one.
+  by everything one insert brought). What else comes with the part (the *Included parts*
+  checklist; contacts are per wire end, `crimpedEnds`):
+  - nothing extra written: the housing and the seals at its crimped cavities (the meaning
+    before the list);
+  - `"accessories": true`: those plus the housing's accessories (wedgelock, TPA...);
+  - any other combination: `"includes"`, a list of `"housing"`, `"seals"`, `"cavityPlugs"`,
+    `"accessories"`, `"bootBackshell"` in that order (empty = nothing included). An unknown
+    entry is an error.
+  Older v0.1.3 builds ignore `includes` and read housing and seals. Versions before v0.1.3 keep
+  the tag and count the parts one by one.
 - `backshellPartNumber`, `strainReliefPartNumber` (schema 3, may be empty): the connector's
   backshell and the strain relief fitted at it (e.g. a zip tie or clamp on the backshell),
   counted in the BOM (strain relief with the layout ties).

@@ -463,12 +463,15 @@ Bom buildBom(const Harness &harness, const Library &library)
             }
             continue;
         }
-        if (!c.premade.isSet()) // #16: else the housing comes with the pre-made part
+        // #16 Included parts: what a placed pigtail comes with is not bought again.
+        const bool premade = c.premade.isSet();
+        const PremadeIncludes &includes = c.premade.includes;
+        if (!premade || !includes.housing)
             parts.add(PartCategory::Connector, c.partNumber, c.description.isEmpty() ? c.manufacturer : c.description,
                       c.label);
-        if (!c.backshellPartNumber.trimmed().isEmpty())
+        if (!c.backshellPartNumber.trimmed().isEmpty() && !(premade && includes.bootBackshell))
             parts.add(PartCategory::Backshell, c.backshellPartNumber, {}, c.label);
-        if (!c.bootPartNumber.trimmed().isEmpty())
+        if (!c.bootPartNumber.trimmed().isEmpty() && !(premade && includes.bootBackshell))
             parts.add(PartCategory::Boot, c.bootPartNumber,
                       [&] {
                           const BootPart *boot = library.bootPart(c.bootPartNumber);
@@ -478,22 +481,29 @@ Bom buildBom(const Harness &harness, const Library &library)
         if (!c.strainReliefPartNumber.trimmed().isEmpty())
             parts.add(PartCategory::Tie, c.strainReliefPartNumber, {}, c.label);
         // The housing's wedgelock, TPA, CPA...: every connector of that housing needs them.
-        if (const ConnectorPart *housing = library.connectorPart(c.partNumber); housing && !c.premade.accessoriesIncluded) {
+        if (const ConnectorPart *housing = library.connectorPart(c.partNumber); housing && !(premade && includes.accessories)) {
             for (const HousingAccessory &a : housing->accessories)
                 parts.add(PartCategory::Accessory, a.partNumber, a.name, c.label, a.quantity);
         }
         for (const Pin &p : c.pins) {
             const QString reference = QStringLiteral("%1 : %2").arg(c.label, p.label);
             if (p.isCavityPlug) {
+                if (premade && includes.cavityPlugs)
+                    continue;
                 parts.add(PartCategory::CavityPlug, p.plugPartNumber, {}, reference);
                 if (!p.sealPartNumber.trimmed().isEmpty()) // plugs that need a seal too
                     parts.add(PartCategory::Seal, p.sealPartNumber, {}, reference);
                 continue;
             }
-            if (!wiredPins.contains(c.id + QLatin1Char('/') + p.id) || suppliedCrimped(c.id + QLatin1Char('/') + p.id))
+            const QString key = c.id + QLatin1Char('/') + p.id;
+            if (!wiredPins.contains(key))
                 continue;
-            parts.add(PartCategory::Terminal, p.terminalPartNumber, {}, reference);
-            if (!p.sealPartNumber.trimmed().isEmpty())
+            // A crimped end comes with its contact; its seal comes with the pigtail only when
+            // the pigtail includes its seals (an untagged housing: as before, with the contact).
+            const bool crimped = suppliedCrimped(key);
+            if (!crimped)
+                parts.add(PartCategory::Terminal, p.terminalPartNumber, {}, reference);
+            if (!p.sealPartNumber.trimmed().isEmpty() && !(crimped && (!premade || includes.seals)))
                 parts.add(PartCategory::Seal, p.sealPartNumber, {}, reference);
         }
     }

@@ -318,8 +318,9 @@ private slots:
         for (Wire &w : pigtail.wires)
             w.lengthOverrideMm = 300.0;
         QCOMPARE(premadeProblem(pigtail, u"PT-1"_s), QString());
-        makePremade(pigtail, PremadeKind::Pigtail, u"PT-1"_s, {{u"f1"_s, u"0460-202-16141"_s}}, true);
-        QVERIFY(pigtail.info.premadeAccessories);
+        makePremade(pigtail, PremadeKind::Pigtail, u"PT-1"_s, {{u"f1"_s, u"0460-202-16141"_s}},
+                    PremadeIncludes{true, true, false, true, false});
+        QVERIFY(pigtail.info.premadeIncludes.accessories);
         QCOMPARE(pigtail.info.premade, PremadeKind::Pigtail);
         QCOMPARE(pigtail.info.partNumber, u"PT-1"_s);
         auto wire = [](const Harness &h, const QString &id) {
@@ -342,7 +343,7 @@ private slots:
         const QString instance = first.connectors[0].premade.instance;
         QVERIFY(!instance.isEmpty());
         for (const Connector &c : first.connectors) // D12-4: on its connectors
-            QCOMPARE(c.premade, (PremadeTag{u"PT-1"_s, instance, true}));
+            QCOMPARE(c.premade, (PremadeTag{u"PT-1"_s, instance, PremadeIncludes{true, true, false, true, false}}));
         for (const Wire &w : first.wires)
             QCOMPARE(w.premade, (PremadeTag{u"PT-1"_s, instance}));
         QVERIFY(second.wires[0].premade.instance != instance);
@@ -372,8 +373,8 @@ private slots:
         cord.wires = {w};
         QCOMPARE(guessPremadeKind(cord), PremadeKind::PatchCord);
         QCOMPARE(premadeProblem(cord, u"PC-1"_s), QString());
-        makePremade(cord, PremadeKind::PatchCord, u"PC-1"_s, {{u"a"_s, u"0462-201-16141"_s}}, false);
-        QVERIFY(!cord.info.premadeAccessories);
+        makePremade(cord, PremadeKind::PatchCord, u"PC-1"_s, {{u"a"_s, u"0462-201-16141"_s}}, PremadeIncludes{});
+        QVERIFY(!cord.info.premadeIncludes.accessories);
         QCOMPARE(cord.wires[0].crimpA, std::optional<QString>(u"0462-201-16141"_s));
         QCOMPARE(cord.wires[0].crimpB, std::nullopt);
         // Nothing to buy: no wires.

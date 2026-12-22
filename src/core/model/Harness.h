@@ -83,11 +83,24 @@ enum class PremadeKind { None, Pigtail, PatchCord };
 
 // Which pre-made part a placed connector or wire came with. Empty = none. A share-safe
 // print copy clears the part number and keeps the instance: still pre-made.
+// #16: what comes with a pigtail besides its leads (the Included parts checklist; contacts
+// are per end, Wire::crimpA / crimpB). The defaults are what v0.1.3 left off at first:
+// the housing and the seals at crimped cavities.
+struct PremadeIncludes {
+    bool housing = true;
+    bool seals = true;
+    bool cavityPlugs = false;
+    bool accessories = false; // wedgelock, TPA, CPA... (the housing's accessories)
+    bool bootBackshell = false;
+
+    bool operator==(const PremadeIncludes &) const = default;
+};
+
 struct PremadeTag {
     QString partNumber;
     QString instance; // one id per part placed, so the BOM counts how many
-    // On its connector: the housing's accessories (wedgelock, TPA...) come with it (D12-4).
-    bool accessoriesIncluded = false;
+    // On its connector: what comes with it besides the leads.
+    PremadeIncludes includes;
 
     bool isSet() const { return !partNumber.isEmpty() || !instance.isEmpty(); }
     bool operator==(const PremadeTag &) const = default;
@@ -107,7 +120,7 @@ struct HarnessInfo {
     // number: info.partNumber). None for drawings and ordinary assemblies.
     PremadeKind premade = PremadeKind::None;
     // #16: its housing's accessories (wedgelock, TPA...) come with it (D12-4).
-    bool premadeAccessories = false;
+    PremadeIncludes premadeIncludes; // pigtails: what comes with it (see PremadeIncludes)
 
     bool operator==(const HarnessInfo &) const = default;
 };
