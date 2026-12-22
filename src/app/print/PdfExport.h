@@ -21,9 +21,10 @@ struct PdfExportOptions
     // Columns of the printed wire cut list, by key (cutListColumnKeys()), in order; columns
     // left out are not printed. Empty: cutListPrintColumnKeys().
     QStringList cutListColumns;
-    // The harness description: the Description row of every title block and the full text
-    // in the layout sheet's Notes box (Dale's decision 1: one switch for both). Off prints
-    // the sheets as for a harness without a description.
+    // The harness description: the full text in the layout sheet's Notes box, and with
+    // `titleDescription` also the Description row of every title block (Dale's decision 1:
+    // one switch for both; Phase 11: the row its own sub-option). Off prints the sheets as
+    // for a harness without a description.
     bool description = true;
     // Flag notes: their symbols on the layout sheet and their text in the Notes box.
     bool flagNotes = true;
@@ -61,6 +62,10 @@ struct PdfExportOptions
     enum class Only { Package, Layout, Schematic };
     Only only = Only::Package;
     QString onlySchematicSheet;
+    // Phase 11 (#9 / #12): the description's one-line row in every title block, as well as
+    // the Notes box. Off by default, so the description prints once (Dale's decision); only
+    // with `description`.
+    bool titleDescription = false;
     // At least one sheet chosen for the build package.
     bool anySheet() const { return layout || schematic || cutList || pinouts || bom; }
 };

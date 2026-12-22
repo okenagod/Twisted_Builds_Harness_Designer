@@ -28,6 +28,7 @@ namespace {
 
 constexpr auto kPageSizeKey = "export/pdfPageSize";
 constexpr auto kNotesKey = "export/notes";
+constexpr auto kTitleDescriptionKey = "export/titleDescription";
 constexpr auto kBomKey = "export/bom";
 constexpr auto kFlagNotesKey = "export/flagNotes";
 constexpr auto kLayoutKey = "export/layout";
@@ -45,7 +46,7 @@ constexpr auto kPresetsKey = "export/presets";
 const QStringList &choiceKeys()
 {
     static const QStringList keys = {u"layout"_s, u"schematic"_s, u"cutList"_s, u"pinouts"_s, u"bom"_s,
-                                     u"description"_s, u"flagNotes"_s, u"hidePartNumbers"_s,
+                                     u"description"_s, u"titleDescription"_s, u"flagNotes"_s, u"hidePartNumbers"_s,
                                      u"hideManufacturers"_s, u"hideLengths"_s, u"notice"_s, u"noticeText"_s};
     return keys;
 }
@@ -162,10 +163,21 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
 
         auto *box = new QGroupBox(tr("On the sheets"), this);
         auto *boxLayout = new QVBoxLayout(box);
-        m_notes = new QCheckBox(tr("&Description (title block row and the layout sheet's Notes box)"), box);
+        m_notes = new QCheckBox(tr("&Description (in the layout sheet's Notes box)"), box);
         m_notes->setToolTip(tr("Print the harness description from the Harness panel"));
         m_notes->setChecked(saved.description);
-        boxLayout->addWidget(m_notes);
+        // Phase 11 (#9 / #12): the title block's one-line Description row, on the
+        // Description row: a sub-option, off by default so the text prints once.
+        m_titleDescription = new QCheckBox(tr("also in the title bloc&k of every sheet"), box);
+        m_titleDescription->setToolTip(tr("A one-line Description row in each title block, as well as the Notes box"));
+        m_titleDescription->setChecked(saved.titleDescription);
+        m_titleDescription->setEnabled(saved.description);
+        connect(m_notes, &QCheckBox::toggled, m_titleDescription, &QWidget::setEnabled);
+        auto *descriptionRow = new QHBoxLayout;
+        descriptionRow->addWidget(m_notes);
+        descriptionRow->addWidget(m_titleDescription);
+        descriptionRow->addStretch();
+        boxLayout->addLayout(descriptionRow);
         m_flagNotes = new QCheckBox(tr("&Flag notes (numbered symbols on the layout, their text in the Notes box)"), box);
         m_flagNotes->setChecked(saved.flagNotes);
         boxLayout->addWidget(m_flagNotes);
@@ -242,6 +254,7 @@ QVariantMap ExportOptionsDialog::choicesOf(const PdfExportOptions &o)
             {u"pinouts"_s, o.pinouts},
             {u"bom"_s, o.bom},
             {u"description"_s, o.description},
+            {u"titleDescription"_s, o.titleDescription},
             {u"flagNotes"_s, o.flagNotes},
             {u"hidePartNumbers"_s, o.hidePartNumbers},
             {u"hideManufacturers"_s, o.hideManufacturers},
@@ -262,6 +275,11 @@ void ExportOptionsDialog::applyChoices(const QVariantMap &c, PdfExportOptions &o
     flag(u"pinouts"_s, o.pinouts);
     flag(u"bom"_s, o.bom);
     flag(u"description"_s, o.description);
+    // A preset saved before Phase 11 has no titleDescription: Description then meant both
+    // places, so it keeps printing both.
+    if (c.contains(u"description"_s) && !c.contains(u"titleDescription"_s))
+        o.titleDescription = o.description;
+    flag(u"titleDescription"_s, o.titleDescription);
     flag(u"flagNotes"_s, o.flagNotes);
     flag(u"hidePartNumbers"_s, o.hidePartNumbers);
     flag(u"hideManufacturers"_s, o.hideManufacturers);
@@ -280,6 +298,7 @@ void ExportOptionsDialog::setChoices(const PdfExportOptions &o)
     m_pinouts->setChecked(o.pinouts);
     m_bom->setChecked(o.bom);
     m_notes->setChecked(o.description);
+    m_titleDescription->setChecked(o.titleDescription);
     m_flagNotes->setChecked(o.flagNotes);
     m_hidePartNumbers->setChecked(o.hidePartNumbers);
     m_hideManufacturers->setChecked(o.hideManufacturers);
@@ -435,8 +454,10 @@ QPageSize::PageSizeId ExportOptionsDialog::pageSize() const
 
 void ExportOptionsDialog::applyTo(PdfExportOptions &options) const
 {
-    if (m_notes)
+    if (m_notes) {
         options.description = m_notes->isChecked();
+        options.titleDescription = m_titleDescription->isChecked();
+    }
     if (m_bom)
         options.bom = m_bom->isChecked();
     if (m_flagNotes)
@@ -461,8 +482,10 @@ void ExportOptionsDialog::save() const
     QSettings settings;
     if (m_pageSize)
         settings.setValue(QLatin1StringView(kPageSizeKey), int(pageSize()));
-    if (m_notes)
+    if (m_notes) {
         settings.setValue(QLatin1StringView(kNotesKey), m_notes->isChecked());
+        settings.setValue(QLatin1StringView(kTitleDescriptionKey), m_titleDescription->isChecked());
+    }
     if (m_bom)
         settings.setValue(QLatin1StringView(kBomKey), m_bom->isChecked());
     if (m_flagNotes)
@@ -503,6 +526,13 @@ void ExportOptionsDialog::applySaved(PdfExportOptions &options)
     const QSettings settings;
     // The key of 0.1.3's first "Notes box" check box: a choice made then carries over.
     options.description = settings.value(QLatin1StringView(kNotesKey), PdfExportOptions{}.description).toBool();
+    // Phase 11: the title-block row became its own choice, off by default. Someone who saved
+    // the Description choice before (it then meant both places) keeps what they had.
+    options.titleDescription =
+        settings.value(QLatin1StringView(kTitleDescriptionKey),
+                       settings.contains(QLatin1StringView(kNotesKey)) ? options.description
+                                                                        : PdfExportOptions{}.titleDescription)
+            .toBool();
     options.bom = settings.value(QLatin1StringView(kBomKey), PdfExportOptions{}.bom).toBool();
     options.flagNotes = settings.value(QLatin1StringView(kFlagNotesKey), PdfExportOptions{}.flagNotes).toBool();
     options.layout = settings.value(QLatin1StringView(kLayoutKey), PdfExportOptions{}.layout).toBool();

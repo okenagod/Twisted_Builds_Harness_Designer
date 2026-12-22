@@ -276,8 +276,96 @@ private slots:
         QCOMPARE(printer.inkAt(0, QPointF(titleLeft - 1, notesY)), ink); // the shared edge
     }
 
-    // #9: the harness description prints on one line in every sheet's title block, and in
-    // full (line breaks kept) as Notes beside the title block on the layout sheet only.
+    // Phase 11 item 2 (#9 / #12, blessedbiped: "the notes panel and the description box are
+    // duplicating"): by default the description prints once, in the layout sheet's Notes
+    // box; its title-block row is a sub-option of Description, off by default. A choice
+    // saved before (export/notes, which then meant both places) or an older preset keeps
+    // printing both.
+    void descriptionPrintsOnce()
+    {
+        QSettings().clear();
+        HarnessModel model;
+        Harness h = bomSample();
+        h.info.description = u"Camaro engine bay."_s;
+        model.reset(h);
+        auto package = [&](const PdfExportOptions &options) {
+            RecordingPrinter printer;
+            const int count = paintSheets(model, printer, PrintContent::BuildPackage, options, nullptr);
+            QStringList all;
+            for (int i = 0; i < count; ++i)
+                all << printer.pageText(size_t(i)).split(u'\n');
+            return all;
+        };
+        const QStringList byDefault = package(PdfExportOptions{});
+        QCOMPARE(byDefault.count(u"Camaro engine bay."_s), 1); // the Notes box only
+        QCOMPARE(byDefault.count(u"Description"_s), 0);        // no title-block row
+        QCOMPARE(byDefault.count(u"Notes"_s), 1);
+        PdfExportOptions both;
+        both.titleDescription = true;
+        const QStringList withRow = package(both);
+        QCOMPARE(withRow.count(u"Camaro engine bay."_s), 5); // + 4 title blocks
+        QCOMPARE(withRow.count(u"Description"_s), 4);
+        PdfExportOptions off = both;
+        off.description = false; // the row is a sub-option: no description, no row
+        QCOMPARE(package(off).count(u"Camaro engine bay."_s), 0);
+
+        // The dialog: on the Description row, off, enabled only with Description.
+        ExportOptionsDialog dialog(u"Export"_s, QPageSize::Letter, true);
+        QCheckBox *description = nullptr, *row = nullptr;
+        for (QCheckBox *box : dialog.findChildren<QCheckBox *>()) {
+            if (box->text().startsWith(u"&Description"_s))
+                description = box;
+            if (box->text().startsWith(u"also in the title bloc"_s))
+                row = box;
+        }
+        QVERIFY(description && row);
+        QVERIFY(description->isChecked());
+        QVERIFY(!row->isChecked());
+        QVERIFY(row->isEnabled());
+        description->setChecked(false);
+        QVERIFY(!row->isEnabled());
+        description->setChecked(true);
+        row->setChecked(true);
+        PdfExportOptions chosen;
+        dialog.applyTo(chosen);
+        QVERIFY(chosen.titleDescription);
+        dialog.accept();
+        PdfExportOptions again;
+        ExportOptionsDialog::applySaved(again);
+        QVERIFY(again.titleDescription);
+        QVERIFY(dialog.sizeHint().height() < 600);
+
+        // Saved before this change (only export/notes): kept as it was, both places.
+        QSettings().clear();
+        QSettings().setValue(u"export/notes"_s, true);
+        PdfExportOptions legacy;
+        ExportOptionsDialog::applySaved(legacy);
+        QVERIFY(legacy.description && legacy.titleDescription);
+        QSettings().setValue(u"export/notes"_s, false);
+        ExportOptionsDialog::applySaved(legacy);
+        QVERIFY(!legacy.description && !legacy.titleDescription);
+        QSettings().clear();
+        PdfExportOptions fresh;
+        ExportOptionsDialog::applySaved(fresh);
+        QVERIFY(fresh.description && !fresh.titleDescription); // new users: once
+
+        // Presets: the built-in ones print it once; an older preset of the user's (no
+        // titleDescription key) keeps both; the choice is part of a preset.
+        for (const auto &preset : ExportOptionsDialog::presets())
+            if (preset.builtIn)
+                QCOMPARE(preset.choices.value(u"titleDescription"_s).toBool(), false);
+        PdfExportOptions oldPreset;
+        ExportOptionsDialog::applyChoices({{u"description"_s, true}}, oldPreset);
+        QVERIFY(oldPreset.titleDescription);
+        ExportOptionsDialog::applyChoices({{u"description"_s, true}, {u"titleDescription"_s, false}}, oldPreset);
+        QVERIFY(!oldPreset.titleDescription);
+        QCOMPARE(ExportOptionsDialog::choicesOf(both).value(u"titleDescription"_s).toBool(), true);
+        QSettings().clear();
+    }
+
+    // #9: the harness description prints in full (line breaks kept) as Notes beside the
+    // title block on the layout sheet only, and with "also in the title block" (off by
+    // default since Phase 11, see descriptionPrintsOnce) on one line in every title block.
     void descriptionPrints()
     {
         HarnessModel model;
@@ -286,8 +374,10 @@ private slots:
         h.info.description = u"Camaro engine bay.\nRoute along the left frame rail."_s;
         model.reset(h);
         RecordingPrinter printer;
+        PdfExportOptions withRow;
+        withRow.titleDescription = true;
         // Layout, schematic, cut list, pinouts (as writesEverySheet).
-        QCOMPARE(paintSheets(model, printer, PrintContent::BuildPackage, PdfExportOptions{}, nullptr), 4);
+        QCOMPARE(paintSheets(model, printer, PrintContent::BuildPackage, withRow, nullptr), 4);
         QCOMPARE(printer.pages().size(), size_t(4));
         auto texts = [&](size_t page) { return printer.pageText(page).split(u'\n'); };
         for (size_t i = 0; i < 4; ++i) {
@@ -312,15 +402,18 @@ private slots:
         QVERIFY(notes.x() < caption.x() && line1.x() < caption.x());
         QVERIFY(notes.y() < line1.y() && line1.y() < line2.y());
 
-        // The cut list printed alone has the description in its title block too, no notes.
-        QCOMPARE(paintSheets(model, printer, PrintContent::CutList, PdfExportOptions{}, nullptr), 1);
+        // The cut list printed alone has the description in its title block too, no notes;
+        // by default (no title-block row) it has no description at all.
+        QCOMPARE(paintSheets(model, printer, PrintContent::CutList, withRow, nullptr), 1);
         QVERIFY(texts(0).contains(u"Camaro engine bay. Route along the left frame rail."_s));
         QVERIFY(!texts(0).contains(u"Notes"_s));
+        QCOMPARE(paintSheets(model, printer, PrintContent::CutList, PdfExportOptions{}, nullptr), 1);
+        QVERIFY(!texts(0).contains(u"Description"_s));
 
         // Without a description: no description row, no notes.
         h.info.description = u"  \n "_s;
         model.reset(h);
-        QCOMPARE(paintSheets(model, printer, PrintContent::BuildPackage, PdfExportOptions{}, nullptr), 4);
+        QCOMPARE(paintSheets(model, printer, PrintContent::BuildPackage, withRow, nullptr), 4);
         for (size_t i = 0; i < 4; ++i) {
             QVERIFY(!texts(i).contains(u"Description"_s));
             QVERIFY(!texts(i).contains(u"Notes"_s));
@@ -470,7 +563,9 @@ private slots:
         PdfExportOptions noNotes;
         dialog.applyTo(noNotes);
         QVERIFY(!noNotes.description);
-        const QStringList with = record(PdfExportOptions{}, PrintContent::BuildPackage);
+        PdfExportOptions withRow;
+        withRow.titleDescription = true; // Phase 11: the title-block row is its own choice
+        const QStringList with = record(withRow, PrintContent::BuildPackage);
         QVERIFY(with.filter(u" Camaro engine bay."_s).size() >= 5); // 4 title blocks + the Notes box
         QVERIFY(with.filter(u" Description"_s).size() >= 4);
         for (PrintContent content : {PrintContent::BuildPackage, PrintContent::CutList}) {
@@ -1027,7 +1122,7 @@ private slots:
         const QStringList onlyPage = only.pageText(0).split(u'\n');
         QVERIFY(onlyPage.contains(u"Notes"_s) && onlyPage.contains(u"Tape here"_s));
         QCOMPARE(onlyPage.count(u"General notes."_s), 0); // description off: neither title block nor box
-        QCOMPARE(printer.pageText(0).split(u'\n').count(u"General notes."_s), 2); // with it: box too
+        QCOMPARE(printer.pageText(0).split(u'\n').count(u"General notes."_s), 1); // with it: the box (Phase 11: not the title block)
         // The dialog's check box.
         ExportOptionsDialog dialog(u"Export"_s, QPageSize::Letter, true);
         QCheckBox *flags = nullptr;

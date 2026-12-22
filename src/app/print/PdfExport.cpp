@@ -168,10 +168,17 @@ bool hasCompanyRow(const PdfExportOptions &options)
     return !options.logo.isNull() || !companyLines(options).isEmpty();
 }
 
+// The title block's Description row ("" = none): only with Description and its "also in
+// the title block" sub-option (Phase 11: off by default, the Notes box has the text).
+QString titleRow(const HarnessInfo &info, const PdfExportOptions &options)
+{
+    return options.description && options.titleDescription ? titleDescription(info) : QString();
+}
+
 qreal titleBlockHeight(const HarnessInfo &info, const PdfExportOptions &options)
 {
     return (hasCompanyRow(options) ? kTitleCompanyHeight : 0) + kTitleNameHeight
-           + (!options.description || titleDescription(info).isEmpty() ? 3 : 4) * kTitleRowHeight;
+           + (titleRow(info, options).isEmpty() ? 3 : 4) * kTitleRowHeight;
 }
 
 qreal titleBlockWidth(const QRectF &frame)
@@ -630,7 +637,7 @@ QRectF drawTitleBlock(QPainter &p, const QRectF &frame, const HarnessInfo &info,
     const qreal half = width / 2;
     field(QRectF(box.left(), box.top(), width, nameHeight), Tr::tr("Harness"), info.name, 11, true);
     qreal top = box.top() + nameHeight;
-    if (const QString description = options.description ? titleDescription(info) : QString(); !description.isEmpty()) {
+    if (const QString description = titleRow(info, options); !description.isEmpty()) {
         field(QRectF(box.left(), top, width, rowHeight), Tr::tr("Description"), description, 8, false);
         top += rowHeight;
     }

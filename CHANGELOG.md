@@ -4,12 +4,13 @@
 
 ### Printing and PDF export
 - **The harness description prints** ([#9](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/9)):
-  one line in every sheet's title block, and in full in a *Notes* box beside the title block on
-  the layout sheet.
+  in full in a *Notes* box beside the title block on the layout sheet, and if you tick *also in
+  the title block of every sheet*, on one line in every sheet's title block too (off by default,
+  so it prints once).
 - **Choose what goes in the build package** ([#12](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/12)).
   Before exporting or printing you pick the page size and what to include; the choices are
   remembered. Untouched, the package prints exactly as before.
-  - **Description:** the description in the title blocks and the Notes box, or leave it off.
+  - **Description:** the description in the Notes box (and optionally the title blocks), or leave it off.
   - **Flag notes:** right-click a layout note > *Flag Note* to show it as a numbered square
     where it sits; the printed layout lists the text by number in the Notes box.
   - **Bill of materials:** sheets after the pinouts with the parts, wire, cables, sleeving and
