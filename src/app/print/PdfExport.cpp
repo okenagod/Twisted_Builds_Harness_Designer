@@ -443,7 +443,8 @@ std::vector<TableBlock> bomBlocks(const Harness &harness, const Library &library
 {
     const bom::Bom built = bom::buildBom(harness, library);
     std::vector<TableBlock> blocks;
-    for (bom::CsvSection section : bom::kPrintedBomSections) {
+    for (bom::CsvSection section : {bom::CsvSection::Parts, bom::CsvSection::Wires, bom::CsvSection::Cables,
+                                    bom::CsvSection::Sleeving, bom::CsvSection::Extras}) {
         const std::vector<QStringList> rows = bom::sectionRows(built, section, harness.info.units);
         if (rows.size() < 2)
             continue;

@@ -72,47 +72,9 @@ private:
 
 } // namespace
 
-namespace {
-
-// BOM balloons, D10-2-1 (recommended answer): what gets a balloon on the layout. Only things
-// with their own place on the drawing; parts inside or on a connector have none. A different
-// answer from Dale is a change here (and new places recorded in buildBom()).
-bool hasBalloon(ItemPlace::Kind kind)
-{
-    switch (kind) {
-    case ItemPlace::Kind::Connector:
-    case ItemPlace::Kind::Splice:
-    case ItemPlace::Kind::FreeEnd:
-    case ItemPlace::Kind::Accessory:
-    case ItemPlace::Kind::Cable:
-    case ItemPlace::Kind::Sleeving:
-        return true;
-    }
-    return false;
-}
-
-// A place waiting for its line's index, known once the lines are sorted.
-struct PendingPlace
-{
-    ItemPlace place;
-    int category; // PartCategory or CableLine::Kind
-    QString partNumber;
-};
-
-} // namespace
-
 Bom buildBom(const Harness &harness, const Library &library)
 {
     Bom bom;
-    std::vector<PendingPlace> partPlaces, cablePlaces;
-    auto pending = [](ItemPlace::Kind kind, const QString &id, ItemPlace::Line line, int category,
-                      const QString &partNumber) {
-        ItemPlace p;
-        p.kind = kind;
-        p.id = id;
-        p.lineKind = line;
-        return PendingPlace{p, category, partNumber.trimmed()};
-    };
     const Settings &settings = harness.settings;
     const calc::LayoutGraph graph(harness);
 
@@ -210,7 +172,6 @@ Bom buildBom(const Harness &harness, const Library &library)
             continue; // loose wires, counted as wire
         }
         const CableKey key{int(kind), partNumber};
-        cablePlaces.push_back(pending(ItemPlace::Kind::Cable, c.id, ItemPlace::Line::Cable, int(kind), partNumber));
         auto it = cableIndex.find(key);
         if (it == cableIndex.end()) {
             it = cableIndex.emplace(key, bom.cables.size()).first;
@@ -237,12 +198,6 @@ Bom buildBom(const Harness &harness, const Library &library)
     });
     for (CableLine &line : bom.cables)
         line.lengthWithWasteMm = line.lengthMm * (1.0 + settings.wasteFactorWirePercent / 100.0);
-    for (PendingPlace &p : cablePlaces) {
-        for (size_t i = 0; i < bom.cables.size(); ++i)
-            if (int(bom.cables[i].kind) == p.category && bom.cables[i].partNumber == p.partNumber)
-                p.place.line = i;
-        bom.places.push_back(p.place);
-    }
 
     // Sleeving: covered segments and label covers.
     std::map<QString, size_t> sleevingIndex;
@@ -300,37 +255,17 @@ Bom buildBom(const Harness &harness, const Library &library)
             piece[root(it.value()[0])] = root(it.value()[1]);
     }
     QSet<size_t> piecesSeen;
-    QHash<size_t, size_t> runPlace; // piece root -> index in bom.places (one balloon per piece)
-    auto sleevePlace = [&](const QString &segmentId, const QString &sleevingId) {
-        ItemPlace p;
-        p.kind = ItemPlace::Kind::Sleeving;
-        p.id = segmentId;
-        p.segmentIds = {segmentId};
-        p.lineKind = ItemPlace::Line::Sleeving;
-        p.line = sleevingIndex.at(sleevingId);
-        bom.places.push_back(p);
-    };
     for (size_t i = 0; i < harness.layoutSegments.size(); ++i) {
         const LayoutSegment &s = harness.layoutSegments[i];
         if (!counted(s))
             continue;
         addSleeving(s.sleevingId, s.lengthMm);
-        if (!s.sleevingId.isEmpty()) {
-            if (const auto run = runPlace.constFind(root(i)); run != runPlace.cend()) {
-                bom.places[*run].segmentIds.append(s.id);
-            } else {
-                runPlace.insert(root(i), bom.places.size());
-                sleevePlace(s.id, s.sleevingId);
-            }
-        }
         // Pieces counted once per run of joined segments.
         if (!s.sleevingId.isEmpty() && piecesSeen.contains(root(i)))
             --bom.sleeving[sleevingIndex.at(s.sleevingId)].pieces;
         piecesSeen.insert(root(i));
         for (const ProtectionLayer &layer : s.protectionLayers) {
             addSleeving(layer.sleevingId, calc::protectionCutLengthMm(layer, s.lengthMm));
-            if (!layer.sleevingId.isEmpty())
-                sleevePlace(s.id, layer.sleevingId); // an extra layer: its own piece on that segment
             if (layer.cutLengthMm && !layer.sleevingId.isEmpty())
                 bom.sleeving[sleevingIndex.at(layer.sleevingId)].manualCuts.push_back(
                     {s.label, *layer.cutLengthMm, layer.cutLengthReason.trimmed()});
@@ -377,8 +312,6 @@ Bom buildBom(const Harness &harness, const Library &library)
         }
         parts.add(PartCategory::Connector, c.partNumber, c.description.isEmpty() ? c.manufacturer : c.description,
                   c.label);
-        partPlaces.push_back(pending(ItemPlace::Kind::Connector, c.id, ItemPlace::Line::Part,
-                                     int(PartCategory::Connector), c.partNumber));
         if (!c.backshellPartNumber.trimmed().isEmpty())
             parts.add(PartCategory::Backshell, c.backshellPartNumber, {}, c.label);
         if (!c.bootPartNumber.trimmed().isEmpty())
@@ -414,32 +347,19 @@ Bom buildBom(const Harness &harness, const Library &library)
         if (f.kind == FreeEndKind::Cut || alreadyExists(f.id))
             continue;
         const bool needsTerminal = f.kind == FreeEndKind::Eyelet || f.kind == FreeEndKind::RingTerminal;
-        if (needsTerminal || !f.terminalPartNumber.trimmed().isEmpty()) {
+        if (needsTerminal || !f.terminalPartNumber.trimmed().isEmpty())
             parts.add(PartCategory::Terminal, f.terminalPartNumber, {}, describeFreeEnd(f));
-            partPlaces.push_back(pending(ItemPlace::Kind::FreeEnd, f.id, ItemPlace::Line::Part,
-                                         int(PartCategory::Terminal), f.terminalPartNumber));
-        }
     }
     for (const Splice &s : harness.splices) {
         if (alreadyExists(s.id))
             continue;
         parts.add(PartCategory::Splice, s.partNumber, {}, s.label);
-        partPlaces.push_back(
-            pending(ItemPlace::Kind::Splice, s.id, ItemPlace::Line::Part, int(PartCategory::Splice), s.partNumber));
     }
     for (const LayoutAccessory &a : harness.accessories) {
-        const PartCategory category = a.kind == AccessoryKind::Label ? PartCategory::Label : PartCategory::Tie;
-        parts.add(category, a.partNumber, {}, a.text);
-        partPlaces.push_back(pending(ItemPlace::Kind::Accessory, a.id, ItemPlace::Line::Part, int(category), a.partNumber));
+        parts.add(a.kind == AccessoryKind::Label ? PartCategory::Label : PartCategory::Tie, a.partNumber, {},
+                  a.text);
     }
     bom.parts = parts.take();
-    for (PendingPlace &p : partPlaces) {
-        for (size_t i = 0; i < bom.parts.size(); ++i)
-            if (int(bom.parts[i].category) == p.category && bom.parts[i].partNumber == p.partNumber)
-                p.place.line = i;
-        bom.places.push_back(p.place);
-    }
-    std::erase_if(bom.places, [](const ItemPlace &p) { return !hasBalloon(p.kind); });
 
     bom.extras = harness.bomExtras;
     return bom;

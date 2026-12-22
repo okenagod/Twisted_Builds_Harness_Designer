@@ -91,21 +91,6 @@ struct PartLine
     QStringList references; // e.g. "ECU-A", "ECU-A : A1", "S1", "Ring terminal GND"
 };
 
-// Something with its own place on the layout drawing, tied to its BOM line: where a BOM
-// balloon goes (Phase 10 item 2, D10-2-1: see balloonPlaceKinds in Bom.cpp). Parts inside or
-// on a connector (terminals, seals, plugs, wedgelocks, backshells, boots) have none.
-struct ItemPlace
-{
-    enum class Kind { Connector, Splice, FreeEnd, Accessory, Cable, Sleeving };
-    enum class Line { Part, Cable, Sleeving }; // which Bom vector `line` indexes
-    Kind kind = Kind::Connector;
-    // Connector / splice / free end / accessory / cable id; Sleeving: the run's first segment.
-    QString id;
-    QStringList segmentIds; // Sleeving: every segment of the run (one piece of sleeve)
-    Line lineKind = Line::Part;
-    size_t line = 0;
-};
-
 struct Bom
 {
     std::vector<WireLine> wires;
@@ -114,9 +99,6 @@ struct Bom
     std::vector<SleevingLine> sleeving;
     std::vector<PartLine> parts;
     std::vector<BomExtra> extras;
-    // Each counted connector, splice, free-end terminal, layout accessory, cable and sleeve
-    // run (one per place: two connectors with one part number are two places of one line).
-    std::vector<ItemPlace> places;
 
     // Lines whose part number is missing (parts, cables) or whose length is unknown (wires,
     // cables).
