@@ -173,7 +173,7 @@ std::vector<QStringList> sectionRows(const Bom &bom, CsvSection section, Units u
         for (const CutLine &c : bom.cutList)
             csv.push_back({c.circuitId, c.name, c.endA, c.endB, c.baseColor, c.stripeColor, gauge(c.gauge), c.wireTypeName,
                         cutLineCableText(c), c.cutMm ? length(*c.cutMm, units) : QString(),
-                        !c.cutMm ? Tr::tr("not routed") : (c.overridden ? Tr::tr("manual length") : QString())});
+                        cutLineNote(c, Tr::tr("not routed"), Tr::tr("manual length"))});
         break;
     case CsvSection::Cables:
         csv.push_back({Tr::tr("Kind"), Tr::tr("Part number"), Tr::tr("Pieces"), Tr::tr("Length (%1)").arg(u),

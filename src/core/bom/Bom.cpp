@@ -14,6 +14,17 @@
 
 namespace tbh::bom {
 
+QString cutLineNote(const CutLine &line, const QString &notRouted, const QString &manual)
+{
+    QStringList parts;
+    if (!line.cutMm)
+        parts << notRouted;
+    else if (line.overridden)
+        parts << manual;
+    parts << line.pinNotes;
+    return parts.join(QStringLiteral("; "));
+}
+
 int Bom::flaggedCount() const
 {
     int count = 0;
@@ -120,6 +131,13 @@ Bom buildBom(const Harness &harness, const Library &library)
             cut.cutMm = length.cutMm;
         cut.cables = cableLabels.value(w.id);
         cut.shield = shields.contains(w.id);
+        for (const WireEnd *end : {&w.endA, &w.endB})
+            if (const auto *pin = std::get_if<PinRef>(end))
+                for (const Connector &c : harness.connectors)
+                    if (c.id == pin->connectorId)
+                        for (const Pin &p : c.pins)
+                            if (p.id == pin->pinId && !p.notes.trimmed().isEmpty())
+                                cut.pinNotes << describeWireEnd(harness, *end) + QStringLiteral(": ") + p.notes.trimmed();
         bom.cutList.push_back(cut);
         if (notWire.contains(w.id))
             continue;

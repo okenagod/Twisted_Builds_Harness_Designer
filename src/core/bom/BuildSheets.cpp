@@ -106,6 +106,7 @@ std::vector<PinoutTable> pinoutTables(const Harness &harness)
     for (const Connector &c : harness.connectors) {
         PinoutTable table{c.label, c.partNumber, c.description, {}, c.backshellPartNumber,
                           c.strainReliefPartNumber, c.bootPartNumber.trimmed()};
+        table.notes = c.notes.trimmed();
         if (c.factory) { // already fitted
             table.backshellPartNumber.clear();
             table.strainReliefPartNumber.clear();
@@ -133,6 +134,7 @@ std::vector<PinoutTable> pinoutTables(const Harness &harness)
                 table.rows[i].circuit = p.circuitText;
                 table.rows[i].cavityPlug = p.isCavityPlug;
                 table.rows[i].plugPartNumber = p.plugPartNumber;
+                table.rows[i].notes = p.notes.trimmed();
             }
         }
         if (!c.factory || !table.rows.empty())

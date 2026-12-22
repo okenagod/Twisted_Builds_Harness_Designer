@@ -1045,6 +1045,71 @@ private slots:
         QSettings().clear();
     }
 
+    // Phase 11 item 5 (#12, blessedbiped: connector notes and pin-table notes "don't have a
+    // home yet"): a connector's Notes print under its pinout table; pin notes in a Notes
+    // column of that pinout table (only tables with a note get the column) and in the cut
+    // list's Note column (and the cut list CSV), with the pin they belong to. A note too
+    // long for its cell prints in full below the table ("see note 1"), never cut off.
+    void connectorAndPinNotesPrint()
+    {
+        HarnessModel model;
+        Harness h = bomSample();
+        h.connectors[0].notes = u"Notes for J1 assembly."_s; // ECU
+        h.connectors[0].pins[0].notes = u"don't forget me"_s; // ECU 1, wire w1
+        const QString longNote = u"Crimp with the red die, check the pull force against the chart, then fit the "
+                                 u"seal before the wedgelock goes in"_s;
+        h.connectors[1].pins[1].notes = longNote; // SENSOR 2, wire w4
+        model.reset(h);
+        RecordingPrinter printer;
+        const int count = paintSheets(model, printer, PrintContent::BuildPackage, PdfExportOptions{}, nullptr);
+        QStringList pinout, cut;
+        std::vector<PrintedText> pinoutTexts;
+        for (int i = 0; i < count; ++i) {
+            const QStringList page = printer.pageText(size_t(i)).split(u'\n');
+            if (page.contains(u"Connector Pinouts"_s) || page.contains(u"Connector Pinouts (continued)"_s)) {
+                pinout << page;
+                if (pinoutTexts.empty())
+                    pinoutTexts = printer.pages()[size_t(i)];
+            }
+            if (page.contains(u"Wire Cut List"_s))
+                cut << page;
+        }
+        QVERIFY(!pinout.isEmpty() && !cut.isEmpty());
+        // Pinouts: the ECU and SENSOR tables have a Notes column, LAMP's has not.
+        QCOMPARE(pinout.count(u"Notes"_s), 2);
+        QVERIFY(pinout.contains(u"don't forget me"_s));
+        QVERIFY(pinout.contains(u"Notes for J1 assembly."_s));
+        QVERIFY(!pinout.contains(longNote));           // too long for its cell...
+        QVERIFY(pinout.contains(u"see note 1"_s));     // ...so a reference there
+        QVERIFY(pinout.join(u' ').contains(u"1. "_s + longNote)); // and in full below (wrapped)
+        // The connector's notes sit under its table: below its rows, above the next table.
+        auto yOf = [&](const QString &text) {
+            for (const PrintedText &t : pinoutTexts)
+                if (t.text == text)
+                    return t.position.y();
+            return -1.0;
+        };
+        QVERIFY(yOf(u"Notes for J1 assembly."_s) > yOf(u"don't forget me"_s));
+        QVERIFY(yOf(u"SENSOR"_s) < 0 || yOf(u"Notes for J1 assembly."_s) < yOf(u"SENSOR"_s));
+        // Cut list: the pin's note in the Note column, with its end; in full somewhere.
+        const QString cutText = cut.join(u' ');
+        QVERIFY(cutText.contains(u"ECU : 1: don't forget me"_s));
+        QVERIFY(cutText.contains(u"SENSOR : 2: "_s + longNote));
+        // Nothing about the notes is cut short with an ellipsis.
+        for (const QString &t : pinout + cut)
+            QVERIFY2(!(t.endsWith(u"\u2026"_s) && (t.contains(u"Crimp"_s) || t.contains(u"forget"_s))), qPrintable(t));
+        // The cut list CSV's Note column.
+        const auto csv = bom::sectionRows(bom::buildBom(h, model.library()), bom::CsvSection::CutList, h.info.units);
+        const qsizetype note = csv.front().indexOf(u"Note"_s);
+        QVERIFY(note >= 0);
+        bool found = false;
+        for (const QStringList &row : csv)
+            found = found || row.value(note).contains(u"ECU : 1: don't forget me"_s);
+        QVERIFY(found);
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty())
+            QVERIFY(exportBuildPackage(model, out + u"/pin-notes.pdf"_s, PdfExportOptions{}, nullptr) > 0);
+    }
+
     // #12 step 2: Bill of materials sheets after the pinouts, only when ticked; the other
     // sheets do not change.
     void bomSheetsWhenTicked()

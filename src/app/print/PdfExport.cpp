@@ -82,6 +82,9 @@ struct Column
     QString header;
     qreal weight; // share of the table width
     Qt::Alignment align = Qt::AlignLeft;
+    // Notes (Phase 11): text too long for the cell prints in full under the table, the cell
+    // reading "see note N" (fitNotes()), never cut short.
+    bool footnotes = false;
 };
 
 struct Cell
@@ -90,6 +93,7 @@ struct Cell
     QString wireColor;   // base color: draws a swatch before the text
     QString wireStripe;
     bool checkbox = false;
+    bool footnote = true; // in a `footnotes` column: false = elided as before when too long
 };
 
 Cell textCell(const QString &text)
@@ -126,6 +130,11 @@ struct TableBlock
     QString heading; // drawn above the table; empty = none
     std::vector<Column> columns;
     std::vector<std::vector<Cell>> rows;
+    // Printed in full under the table, before its footnotes (a connector's notes).
+    QStringList notes;
+    // The lines under the table (notes, then footnotes), wrapped to its width by
+    // fitNotes(); each takes a row's height and flows with the rows across sheets.
+    QStringList footer;
 };
 
 // Part of a block on one sheet.
@@ -212,8 +221,9 @@ std::vector<std::vector<BlockSlice>> paginate(const std::vector<TableBlock> &blo
         const qreal fixed = fixedHeight(block);
         size_t row = 0;
         bool continued = false;
+        const size_t lines = block.rows.size() + size_t(block.footer.size()); // the footer flows like rows
         while (true) {
-            const size_t left = block.rows.size() - row;
+            const size_t left = lines - row;
             const qreal gap = sheets.back().empty() ? 0 : kBlockGap;
             const qreal room = height - y - gap - fixed;
             size_t fit = room > 0 ? size_t(room / kRowHeight) : 0;
@@ -226,7 +236,7 @@ std::vector<std::vector<BlockSlice>> paginate(const std::vector<TableBlock> &blo
             sheets.back().push_back({&block, row, take, continued});
             y += gap + fixed + qreal(take) * kRowHeight;
             row += take;
-            if (row >= block.rows.size())
+            if (row >= lines)
                 break;
             newSheet();
             continued = true;
@@ -290,23 +300,86 @@ qreal drawSlice(QPainter &p, const BlockSlice &slice, const QRectF &area)
         p.drawLine(rowRect.bottomLeft(), rowRect.bottomRight());
     };
 
-    std::vector<Cell> header;
-    for (const Column &c : block.columns)
-        header.push_back(textCell(c.header));
-    const qreal tableTop = y;
-    drawRow(y, header, true, false);
-    y += kRowHeight;
-    for (size_t r = 0; r < slice.rowCount; ++r) {
-        const size_t index = slice.firstRow + r;
-        drawRow(y, block.rows[index], false, index % 2 == 1);
+    // Rows of the table in this slice, then lines of its footer.
+    const size_t end = slice.firstRow + slice.rowCount;
+    const size_t tableEnd = std::min(end, block.rows.size());
+    if (slice.firstRow < tableEnd) {
+        std::vector<Cell> header;
+        for (const Column &c : block.columns)
+            header.push_back(textCell(c.header));
+        const qreal tableTop = y;
+        drawRow(y, header, true, false);
+        y += kRowHeight;
+        for (size_t index = slice.firstRow; index < tableEnd; ++index) {
+            drawRow(y, block.rows[index], false, index % 2 == 1);
+            y += kRowHeight;
+        }
+        p.setPen(QPen(kGrid, pt(0.4)));
+        p.setBrush(Qt::NoBrush);
+        for (const qreal x : xs)
+            p.drawLine(QPointF(x, tableTop), QPointF(x, y));
+        p.drawLine(QPointF(area.left(), tableTop), QPointF(area.right(), tableTop));
+    }
+    p.setFont(font(8));
+    p.setPen(kInk);
+    for (size_t index = std::max(slice.firstRow, block.rows.size()); index < end; ++index) {
+        const QString &line = block.footer[qsizetype(index - block.rows.size())];
+        p.drawText(QRectF(area.left() + pad, y, area.width() - 2 * pad, kRowHeight), int(Qt::AlignLeft | Qt::AlignVCenter),
+                   line);
         y += kRowHeight;
     }
-    p.setPen(QPen(kGrid, pt(0.4)));
-    p.setBrush(Qt::NoBrush);
-    for (const qreal x : xs)
-        p.drawLine(QPointF(x, tableTop), QPointF(x, y));
-    p.drawLine(QPointF(area.left(), tableTop), QPointF(area.right(), tableTop));
     return y - area.top();
+}
+
+// `text` broken into lines no wider than `width` at spaces (and at its own line breaks); a
+// word wider than the line stays whole on a line of its own.
+QStringList wrapText(const QString &text, const QFontMetricsF &metrics, qreal width)
+{
+    QStringList lines;
+    for (const QString &paragraph : text.split(u'\n')) {
+        QString line;
+        for (const QString &word : paragraph.split(u' ', Qt::SkipEmptyParts)) {
+            const QString longer = line.isEmpty() ? word : line + u' ' + word;
+            if (!line.isEmpty() && metrics.horizontalAdvance(longer) > width) {
+                lines << line;
+                line = word;
+            } else {
+                line = longer;
+            }
+        }
+        lines << line;
+    }
+    return lines;
+}
+
+// Phase 11 (#12): in the columns marked `footnotes`, a cell too long for its width becomes
+// "see note N" and its text is listed in full under the table, numbered; that list and the
+// block's own notes are wrapped into its footer. `width`: the table's width on the sheet.
+void fitNotes(std::vector<TableBlock> &blocks, QPainter &p, qreal width)
+{
+    const QFontMetricsF metrics(font(8), p.device());
+    const qreal pad = pt(3); // as drawSlice()
+    for (TableBlock &block : blocks) {
+        qreal total = 0;
+        for (const Column &c : block.columns)
+            total += c.weight;
+        QStringList footnotes;
+        for (size_t c = 0; c < block.columns.size(); ++c) {
+            if (!block.columns[c].footnotes || total <= 0)
+                continue;
+            const qreal room = width * block.columns[c].weight / total - 2 * pad;
+            for (std::vector<Cell> &row : block.rows) {
+                Cell &cell = row[c];
+                if (!cell.footnote || metrics.horizontalAdvance(cell.text) <= room)
+                    continue;
+                footnotes << QStringLiteral("%1. %2").arg(footnotes.size() + 1).arg(cell.text);
+                cell.text = Tr::tr("see note %1").arg(footnotes.size());
+            }
+        }
+        block.footer.clear();
+        for (const QString &text : block.notes + footnotes)
+            block.footer << wrapText(text, metrics, width - 2 * pad);
+    }
 }
 
 // ---- Sheet content ------------------------------------------------------------------
@@ -327,7 +400,7 @@ TableBlock cutListBlock(const Harness &harness, const Library &library, const QS
                                      {Tr::tr("Type"), 1.0},
                                      {Tr::tr("Cable"), 1.2},
                                      {Tr::tr("Cut length"), 1.2, Qt::AlignRight},
-                                     {Tr::tr("Note"), 1.3}};
+                                     {Tr::tr("Note"), 1.3, Qt::AlignLeft, true}};
     const QStringList allKeys = cutListColumnKeys();
     std::vector<int> picked;
     for (const QString &key : keys) {
@@ -341,8 +414,9 @@ TableBlock cutListBlock(const Harness &harness, const Library &library, const QS
     const auto lines = bom::cutListInCuttingOrder(bom::buildBom(harness, library).cutList);
     int number = 0;
     for (const bom::CutLine &c : lines) {
-        const QString note = !c.cutMm ? Tr::tr("Not routed") : (c.overridden ? Tr::tr("Manual length") : QString());
-        const std::vector<Cell> cells = {checkboxCell(),
+        // Status and the pins' notes (Phase 11); fitNotes() moves a long one under the table.
+        const QString note = bom::cutLineNote(c, Tr::tr("Not routed"), Tr::tr("Manual length"));
+        std::vector<Cell> cells = {checkboxCell(),
                                          textCell(QString::number(++number)),
                                          textCell(c.circuitId),
                                          textCell(c.name),
@@ -354,6 +428,9 @@ TableBlock cutListBlock(const Harness &harness, const Library &library, const QS
                                          textCell(bom::cutLineCableText(c)),
                                          textCell(c.cutMm ? formatLength(*c.cutMm, units) : QStringLiteral("—")),
                                          textCell(note)};
+        // Only the pins' notes go under the table when too long: the status alone stays in
+        // its cell as before.
+        cells.back().footnote = !c.pinNotes.isEmpty();
         std::vector<Cell> row;
         for (int index : picked)
             row.push_back(cells[size_t(index)]);
@@ -424,21 +501,33 @@ std::vector<TableBlock> pinoutBlocks(const Harness &harness)
             heading << Tr::tr("boot %1").arg(table.bootPartNumber);
         block.heading = heading.join(QStringLiteral(" — "));
         block.columns = columns;
+        // Phase 11 (#12): pin notes in a Notes column, in the tables that have any; the
+        // connector's notes under its table.
+        const bool pinNotes = std::any_of(table.rows.begin(), table.rows.end(),
+                                          [](const bom::PinoutRow &r) { return !r.notes.isEmpty(); });
+        if (pinNotes)
+            block.columns.push_back({Tr::tr("Notes"), 2.0, Qt::AlignLeft, true});
+        if (!table.notes.isEmpty())
+            block.notes << table.notes;
         for (const bom::PinoutRow &r : table.rows) {
+            std::vector<Cell> row;
             if (r.wireId.isEmpty()) {
-                block.rows.push_back({textCell(r.pin), textCell(r.circuit), Cell(), textCell(QStringLiteral("—")), Cell(), Cell(),
-                                      Cell(), textCell(!r.cavityPlug ? Tr::tr("Empty")
-                                               : r.plugPartNumber.isEmpty()
-                                                   ? Tr::tr("Cavity plug")
-                                                   : Tr::tr("Cavity plug %1").arg(r.plugPartNumber))});
-                continue;
+                row = {textCell(r.pin), textCell(r.circuit), Cell(), textCell(QStringLiteral("—")), Cell(), Cell(),
+                       Cell(), textCell(!r.cavityPlug ? Tr::tr("Empty")
+                                : r.plugPartNumber.isEmpty()
+                                    ? Tr::tr("Cavity plug")
+                                    : Tr::tr("Cavity plug %1").arg(r.plugPartNumber))};
+            } else {
+                row = {textCell(r.pin), textCell(r.circuit), textCell(r.circuitId), textCell(r.wireName),
+                       colorCell(r.baseColor, r.stripeColor),
+                       textCell(gaugeText(r.gauge)),
+                       textCell(r.shield && !r.cables.isEmpty() ? Tr::tr("%1 shield").arg(r.cables.front())
+                                                                : r.cables.join(QStringLiteral(", "))),
+                       textCell(r.otherEnd)};
             }
-            block.rows.push_back({textCell(r.pin), textCell(r.circuit), textCell(r.circuitId), textCell(r.wireName),
-                                  colorCell(r.baseColor, r.stripeColor),
-                                  textCell(gaugeText(r.gauge)),
-                                  textCell(r.shield && !r.cables.isEmpty() ? Tr::tr("%1 shield").arg(r.cables.front())
-                                                                           : r.cables.join(QStringLiteral(", "))),
-                                  textCell(r.otherEnd)});
+            if (pinNotes)
+                row.push_back(textCell(r.notes));
+            block.rows.push_back(std::move(row));
         }
         blocks.push_back(std::move(block));
     }
@@ -993,7 +1082,9 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
     for (TableBlock &block : cableBlocks(harness))
         cutList.push_back(std::move(block));
     dropColumns(cutList, options);
-    const std::vector<TableBlock> pinouts = pinoutBlocks(harness);
+    std::vector<TableBlock> pinouts = pinoutBlocks(harness);
+    fitNotes(cutList, painter, content.width());
+    fitNotes(pinouts, painter, content.width());
     auto addTableSheets = [&](const QString &title, const QString &subtitle, const std::vector<TableBlock> &blocks) {
         for (const std::vector<BlockSlice> &slices : paginate(blocks, content.height())) {
             sheets.push_back({title, subtitle, [slices](QPainter &p, const QRectF &area) {

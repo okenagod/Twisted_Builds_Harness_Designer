@@ -38,7 +38,14 @@ struct CutLine
     bool overridden = false;
     QStringList cables; // labels of the cables it is in
     bool shield = false; // it is a cable's shield
+    // Notes of the pins it ends on (pin table Notes), each as "<end>: <note>", end A first
+    // (Phase 11, #12): printed and exported in the cut list's Note column.
+    QStringList pinNotes;
 };
+
+// The cut list's Note text: "not routed" / "manual length" (`notRouted`, `manual`) and the
+// pin notes, joined with "; ".
+QString cutLineNote(const CutLine &line, const QString &notRouted, const QString &manual);
 
 // A bought cable, or the braid / foil of a built shielded cable, by part number. Each cable
 // is one piece as long as the run its conductors share (calc::cableRunLengthMm), rounded up

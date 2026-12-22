@@ -32,6 +32,7 @@ struct PinoutRow
     QString otherEnd; // describeWireEnd() of the wire's other end
     QStringList cables; // labels of the cables the wire is in
     bool shield = false; // the wire is a cable's shield
+    QString notes;       // the pin's notes (pin table Notes), trimmed
 };
 
 struct PinoutTable
@@ -43,6 +44,7 @@ struct PinoutTable
     QString backshellPartNumber; // connectors
     QString strainReliefPartNumber;
     QString bootPartNumber;
+    QString notes; // the connector's notes (Properties > Notes), trimmed
 };
 
 // Connectors (every pin, in pin order; each pin's wires in model order), then splices that
