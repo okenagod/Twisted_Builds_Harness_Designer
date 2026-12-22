@@ -5,7 +5,19 @@ function(tbh_add_test name)
     target_link_libraries(${name} PRIVATE ${ARG_LIBS} Qt6::Test)
     tbh_set_warnings(${name})
     add_test(NAME ${name} COMMAND ${name})
-    set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    set(env "QT_QPA_PLATFORM=offscreen")
+    if(WIN32)
+        # The offscreen platform on Windows reads fonts only from Qt's lib/fonts folder (none in
+        # a normal Qt install) or QT_QPA_FONTDIR: without this every letter is a box as wide as
+        # the font size and width-fitted print text gets shortened ("Col...").
+        set(win_dir "$ENV{SystemRoot}")
+        if(NOT win_dir)
+            set(win_dir "C:/Windows")
+        endif()
+        file(TO_CMAKE_PATH "${win_dir}/Fonts" font_dir)
+        list(APPEND env "QT_QPA_FONTDIR=${font_dir}")
+    endif()
+    set_property(TEST ${name} PROPERTY ENVIRONMENT ${env})
 endfunction()
 
 tbh_add_test(tst_tbhfile SOURCES core/tst_tbhfile.cpp LIBS tbh_core)

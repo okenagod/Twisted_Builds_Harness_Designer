@@ -19,6 +19,7 @@
 
 #include <QDate>
 #include <QFile>
+#include <QFontMetricsF>
 #include <QPrinter>
 #include <QRegularExpression>
 #include <QTemporaryDir>
@@ -69,6 +70,12 @@ class TestPdfExport : public QObject
 private slots:
     void initTestCase()
     {
+        // With no font found Qt draws every letter as a box as wide as the font size: "i" is
+        // then as wide as "W" (seen on the Windows runner: offscreen reads only QT_QPA_FONTDIR).
+        const QFontMetricsF metrics{QFont()};
+        QVERIFY2(metrics.horizontalAdvance(u"i"_s) < metrics.horizontalAdvance(u"W"_s),
+                 "No real font found (every letter is a box): on Windows the offscreen platform "
+                 "needs QT_QPA_FONTDIR, set in tests/CMakeLists.txt");
         // Export choices are remembered in QSettings: keep tests away from the real ones.
         QStandardPaths::setTestModeEnabled(true);
         QCoreApplication::setOrganizationName(u"tbh-tests"_s);
