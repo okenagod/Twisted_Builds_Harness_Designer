@@ -52,6 +52,27 @@ jobs:
         run: cmake --build --preset release
       - name: Test
         run: ctest --preset release --output-on-failure
+      - name: Failing test output (QtTest writes to files; ctest showed nothing on Windows)
+        if: failure()
+        run: |
+          mkdir -p test-output
+          for t in build/release/tests/tst_*.exe; do
+            n=$(basename "$t" .exe)
+            code=0; off=0
+            "$t" -o "test-output/$n.txt,txt" > /dev/null 2>&1 || code=$?
+            QT_QPA_PLATFORM=offscreen "$t" -o "test-output/$n-offscreen.txt,txt" > /dev/null 2>&1 || off=$?
+            echo "== $n: exit $code (offscreen: $off)"
+            if [ $code -ne 0 ] || [ $off -ne 0 ]; then
+              echo "---- $n ----"; cat "test-output/$n.txt" || true
+              echo "---- $n (offscreen) ----"; cat "test-output/$n-offscreen.txt" || true
+            fi
+          done
+      - name: Upload test output
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-test-output
+          path: test-output/
       - name: Install into stage (runs windeployqt)
         run: |
           # Qt's deploy step needs an absolute Windows-style prefix (D:/...).
