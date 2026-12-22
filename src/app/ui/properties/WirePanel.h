@@ -94,6 +94,7 @@ private:
 };
 
 class ConnectionPointsBox;
+class SpliceCoveringEditor;
 
 class SplicePanel : public QWidget
 {
@@ -113,6 +114,7 @@ private:
     QLineEdit *m_label;
     QLineEdit *m_partNumber;
     QComboBox *m_symbol;
+    SpliceCoveringEditor *m_covering; // splice covering (Phase 12)
     ConnectionPointsBox *m_connections;
 };
 

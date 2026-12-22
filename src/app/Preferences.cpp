@@ -13,6 +13,11 @@ namespace {
 constexpr auto kDefaultUnitsKey = "preferences/defaultUnits";
 constexpr auto kAutosaveKey = "preferences/autosaveMinutes";
 constexpr auto kNewWireSpacingKey = "preferences/newWireSpacing";
+constexpr auto kSpliceCoveringKindKey = "preferences/newSplice/covering";
+constexpr auto kSpliceCoveringPartKey = "preferences/newSplice/coveringPart";
+constexpr auto kSpliceCoveringTextKey = "preferences/newSplice/coveringText";
+constexpr auto kSpliceCoveringLengthKey = "preferences/newSplice/coveringLengthMm";
+constexpr auto kSpliceCoveringPickKey = "preferences/newSplice/autoPick";
 constexpr auto kPanInputKey = "preferences/panInput";
 constexpr auto kWheelPansKey = "preferences/wheelPans";
 constexpr auto kCircuitSuggestionsKey = "preferences/circuitSuggestions";
@@ -68,6 +73,39 @@ int autosaveMinutes()
 void setAutosaveMinutes(int minutes)
 {
     QSettings().setValue(kAutosaveKey, minutes);
+}
+
+SpliceCovering newSpliceCovering()
+{
+    QSettings settings;
+    SpliceCovering covering;
+    const QString kind = settings.value(kSpliceCoveringKindKey, QStringLiteral("heatShrink")).toString();
+    covering.kind = kind == u"none"   ? SpliceCoveringKind::None
+                    : kind == u"tape"  ? SpliceCoveringKind::Tape
+                    : kind == u"other" ? SpliceCoveringKind::Other
+                                       : SpliceCoveringKind::HeatShrink;
+    covering.sleevingId = settings.value(kSpliceCoveringPartKey).toString();
+    covering.text = settings.value(kSpliceCoveringTextKey).toString();
+    bool ok = false;
+    const double length = settings.value(kSpliceCoveringLengthKey, 25.4).toDouble(&ok);
+    covering.lengthMm = ok && length > 0 ? length : 25.4;
+    const QString pick = settings.value(kSpliceCoveringPickKey).toString();
+    covering.autoPick = pick == u"adhesiveLined" ? ShrinkPick::AdhesiveLined
+                        : pick == u"standard"     ? ShrinkPick::Standard
+                                                  : ShrinkPick::Either;
+    return covering;
+}
+
+void setNewSpliceCovering(const SpliceCovering &covering)
+{
+    QSettings settings;
+    static const char *const kinds[] = {"none", "heatShrink", "tape", "other"};
+    static const char *const picks[] = {"either", "adhesiveLined", "standard"};
+    settings.setValue(kSpliceCoveringKindKey, QString::fromLatin1(kinds[int(covering.kind)]));
+    settings.setValue(kSpliceCoveringPartKey, covering.sleevingId);
+    settings.setValue(kSpliceCoveringTextKey, covering.text);
+    settings.setValue(kSpliceCoveringLengthKey, covering.lengthMm);
+    settings.setValue(kSpliceCoveringPickKey, QString::fromLatin1(picks[int(covering.autoPick)]));
 }
 
 int newWireSpacing()

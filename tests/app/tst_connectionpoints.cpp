@@ -6,14 +6,20 @@
 #include "schematic/SchematicScene.h"
 #include "schematic/SchematicItems.h"
 #include "ui/properties/ConnectionPointsBox.h"
+#include "Preferences.h"
+#include "ui/PreferencesDialog.h"
 #include "ui/properties/WirePanel.h"
 
 #include <QApplication>
+#include <QComboBox>
+#include <QLabel>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QTabWidget>
 #include <QStandardPaths>
 #include <QTableView>
 #include <QTimer>
@@ -95,6 +101,164 @@ private slots:
         QSettings().clear();
     }
     void cleanupTestCase() { QSettings().clear(); }
+
+    // Splice covering (Phase 12, Dale), Properties: a splice's covering type, part (heat
+    // shrink: Auto first, then only heat shrink; tape / other: every sleeving entry), text,
+    // length in the harness's units and Auto's pick; each change is one undo step, and Auto
+    // says what it picked. Hand-worked: s1 has only w1, no wire type, 18 AWG: estimated OD
+    // 0.127 * 92^(18/39) * 1.15 + 1 = 2.18 mm; packing 1: D 2.18, 10 % margin: 2.39 needed.
+    // hs-3 3.2 / 1.6 fits (1.6 <= 2.18); hs-6 6.4 / 3.2 is too loose when shrunk.
+    void spliceCoveringInProperties()
+    {
+        Document doc;
+        Harness h = twoSheets();
+        h.wires[0].gauge = Gauge{18, GaugeSystem::Awg};
+        h.settings.packingFactor = 1.0;
+        h.settings.sleevingDiameterMarginPercent = 10;
+        doc.model()->reset(h);
+        Library lib;
+        lib.sleevings = {Sleeving{u"hs-3"_s, u"Shrink"_s, SleevingKind::HeatShrink, u"1/8 in"_s, 3.2, 1.6, false, {}},
+                         Sleeving{u"hs-6"_s, u"Shrink"_s, SleevingKind::HeatShrink, u"1/4 in"_s, 6.4, 3.2, false, {}},
+                         Sleeving{u"tape"_s, u"Vinyl tape"_s, SleevingKind::Other, u"3/4 in"_s, 19, std::nullopt, false, {}}};
+        doc.model()->setUserLibrary(lib);
+        SplicePanel panel(&doc);
+        panel.setSplice(u"s1"_s);
+        auto combo = [&](const QString &name) {
+            for (QComboBox *c : panel.findChildren<QComboBox *>())
+                if (c->accessibleName() == name)
+                    return c;
+            return static_cast<QComboBox *>(nullptr);
+        };
+        auto edit = [&](const QString &name) {
+            for (QLineEdit *e : panel.findChildren<QLineEdit *>())
+                if (e->accessibleName() == name)
+                    return e;
+            return static_cast<QLineEdit *>(nullptr);
+        };
+        QComboBox *kind = combo(u"Covering"_s), *part = combo(u"Covering part"_s), *pick = combo(u"Auto picks"_s);
+        QLineEdit *length = edit(u"Covering length"_s), *text = edit(u"Covering text"_s);
+        QVERIFY(kind && part && pick && length && text);
+        auto covering = [&] { return doc.model()->find<Splice>(u"s1"_s)->covering; };
+        QUndoStack *undo = doc.undoStack();
+        QCOMPARE(kind->currentData().toInt(), int(SpliceCoveringKind::None)); // old file: none
+        QVERIFY(!part->isEnabled() && !length->isEnabled());
+
+        kind->setCurrentIndex(kind->findData(int(SpliceCoveringKind::HeatShrink)));
+        emit kind->activated(kind->currentIndex());
+        QCOMPARE(covering().kind, SpliceCoveringKind::HeatShrink);
+        QCOMPARE(covering().sleevingId, QString()); // Auto
+        QCOMPARE(undo->count(), 1);
+        QCOMPARE(part->count(), 3); // Auto, hs-3, hs-6: no tape
+        QCOMPARE(part->itemData(0).toString(), QString());
+        QVERIFY(pick->isEnabled());
+        QLabel *autoLabel = nullptr;
+        for (QLabel *l : panel.findChildren<QLabel *>())
+            if (l->accessibleName() == u"Covering fit"_s)
+                autoLabel = l;
+        QVERIFY(autoLabel);
+        QVERIFY2(autoLabel->text().contains(u"1/8 in"_s), qPrintable(autoLabel->text()));
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            panel.resize(360, panel.sizeHint().height());
+            panel.grab().save(out + u"/splice-covering-panel.png"_s);
+        }
+
+        // Length typed in inches (the harness's units): 2 in = 50.8 mm.
+        length->setText(u"2"_s);
+        emit length->editingFinished();
+        QCOMPARE(covering().lengthMm, 50.8);
+        QCOMPARE(undo->count(), 2);
+
+        // A chosen part: hs-6 is too loose when shrunk: said so; Auto's pick is then off.
+        part->setCurrentIndex(part->findData(u"hs-6"_s));
+        emit part->activated(part->currentIndex());
+        QCOMPARE(covering().sleevingId, u"hs-6"_s);
+        QVERIFY(!pick->isEnabled());
+        QVERIFY2(autoLabel->text().contains(u"loose"_s), qPrintable(autoLabel->text()));
+
+        // Tape: every sleeving entry, plus none (text only); its text as typed.
+        kind->setCurrentIndex(kind->findData(int(SpliceCoveringKind::Tape)));
+        emit kind->activated(kind->currentIndex());
+        QCOMPARE(covering().kind, SpliceCoveringKind::Tape);
+        QCOMPARE(covering().sleevingId, QString()); // a heat shrink part does not carry over
+        QCOMPARE(part->count(), 4);
+        part->setCurrentIndex(part->findData(u"tape"_s));
+        emit part->activated(part->currentIndex());
+        text->setText(u"half-lapped, 2 layers"_s);
+        emit text->editingFinished();
+        QCOMPARE(covering().sleevingId, u"tape"_s);
+        QCOMPARE(covering().text, u"half-lapped, 2 layers"_s);
+        QCOMPARE(covering().lengthMm, 50.8); // the length stays
+
+        // None again, and every step undoes on its own.
+        kind->setCurrentIndex(kind->findData(int(SpliceCoveringKind::None)));
+        emit kind->activated(kind->currentIndex());
+        QCOMPARE(covering().kind, SpliceCoveringKind::None);
+        while (undo->canUndo())
+            undo->undo();
+        QCOMPARE(covering(), SpliceCovering{});
+        QCOMPARE(kind->currentData().toInt(), int(SpliceCoveringKind::None)); // panel follows
+    }
+
+    // Preferences > Splices: the covering new splices get. Default Heat shrink, Auto, 1 in,
+    // either kind; saved on OK; the dialog stays under 600 px.
+    void preferencesSetTheNewSpliceCovering()
+    {
+        QSettings().clear();
+        QCOMPARE(preferences::newSpliceCovering(),
+                 (SpliceCovering{SpliceCoveringKind::HeatShrink, {}, {}, 25.4, ShrinkPick::Either}));
+        Library lib;
+        lib.sleevings = {Sleeving{u"hs-3"_s, u"Shrink"_s, SleevingKind::HeatShrink, u"1/8 in"_s, 3.2, 1.6, false, {}},
+                         Sleeving{u"tape"_s, u"Vinyl tape"_s, SleevingKind::Other, u"3/4 in"_s, 19, std::nullopt, false, {}}};
+        PreferencesDialog dialog(nullptr, &lib);
+        QVERIFY(dialog.sizeHint().height() < 600);
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            auto *tabs = dialog.findChild<QTabWidget *>();
+            tabs->setCurrentIndex(tabs->count() - 2); // Splices (before Parts Libraries)
+            dialog.resize(dialog.sizeHint());
+            dialog.grab().save(out + u"/preferences-splices.png"_s);
+        }
+        auto combo = [&](const QString &name) {
+            for (QComboBox *c : dialog.findChildren<QComboBox *>())
+                if (c->accessibleName() == name)
+                    return c;
+            return static_cast<QComboBox *>(nullptr);
+        };
+        QLineEdit *length = nullptr, *text = nullptr;
+        for (QLineEdit *e : dialog.findChildren<QLineEdit *>()) {
+            if (e->accessibleName() == u"New splice covering length"_s)
+                length = e;
+            if (e->accessibleName() == u"New splice covering text"_s)
+                text = e;
+        }
+        QComboBox *kind = combo(u"New splice covering"_s), *part = combo(u"New splice covering part"_s),
+                  *pick = combo(u"New splice Auto picks"_s);
+        QVERIFY(kind && part && pick && length && text);
+        QCOMPARE(length->text(), QLocale().toString(1.0, 'f', 2)); // the default units: inches
+        pick->setCurrentIndex(pick->findData(int(ShrinkPick::AdhesiveLined)));
+        dialog.accept();
+        QCOMPARE(preferences::newSpliceCovering().autoPick, ShrinkPick::AdhesiveLined);
+
+        PreferencesDialog again(nullptr, &lib);
+        for (QComboBox *c : again.findChildren<QComboBox *>()) {
+            if (c->accessibleName() == u"New splice covering"_s)
+                c->setCurrentIndex(c->findData(int(SpliceCoveringKind::Tape)));
+        }
+        for (QComboBox *c : again.findChildren<QComboBox *>())
+            if (c->accessibleName() == u"New splice covering part"_s) {
+                QCOMPARE(c->count(), 3); // none, hs-3, tape
+                c->setCurrentIndex(c->findData(u"tape"_s));
+            }
+        for (QLineEdit *e : again.findChildren<QLineEdit *>()) {
+            if (e->accessibleName() == u"New splice covering length"_s)
+                e->setText(u"2"_s);
+            if (e->accessibleName() == u"New splice covering text"_s)
+                e->setText(u"vinyl"_s);
+        }
+        again.accept();
+        QCOMPARE(preferences::newSpliceCovering(),
+                 (SpliceCovering{SpliceCoveringKind::Tape, u"tape"_s, u"vinyl"_s, 50.8, ShrinkPick::AdhesiveLined}));
+        QSettings().clear();
+    }
 
     // The splice's table lists its wire, wires spare points to things on any sheet, moves,
     // renames and removes wires, and each change is one undo step.

@@ -1205,6 +1205,7 @@ void SchematicView::addSplice()
     Splice splice;
     splice.id = newId();
     splice.label = uniqueLabel(QStringLiteral("S"), true);
+    splice.covering = preferences::newSpliceCovering(); // splice covering: the shop's default
     SchematicPlacement placement;
     placement.position = unoccupiedPosition(viewCenterSnapped());
     placement.sheetId = m_scene->currentSheet();
@@ -2046,6 +2047,7 @@ void SchematicView::replaceWithSplice(const QString &freeEndId)
     Splice splice;
     splice.id = newId();
     splice.label = uniqueLabel(QStringLiteral("S"), true);
+    splice.covering = preferences::newSpliceCovering();
     const QString id = splice.id;
     if (auto command = replaceFreeEndWithSplice(m_document->model(), freeEndId, std::move(splice))) {
         m_document->undoStack()->push(command.release());

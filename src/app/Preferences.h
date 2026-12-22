@@ -84,6 +84,11 @@ void setTitleBlockText(const QString &text);
 QString companyName();
 void setCompanyName(const QString &name);
 
+// Splice covering (Phase 12, Dale): the covering every new splice gets (Add Splice, Replace
+// with Splice). Each splice keeps its own copy, so changing this changes no splice. Default:
+// heat shrink, Auto, 1 in (25.4 mm), either kind.
+SpliceCovering newSpliceCovering();
+void setNewSpliceCovering(const SpliceCovering &covering);
 // The quick choices offered first. Default: 12V+, 5V+, GND, Sensor GND, Unused.
 QStringList circuitSuggestionDefaults();
 void setCircuitSuggestionDefaults(const QStringList &texts);

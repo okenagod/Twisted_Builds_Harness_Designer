@@ -263,7 +263,7 @@ private slots:
         QCOMPARE(readAll(vendor + u"/library.json"_s), vendorBefore);
     }
 
-    // Preferences in tabs (General, Printing, Parts Libraries) so it fits a 768 px laptop
+    // Preferences in tabs (General, Printing, Splices, Parts Libraries) so it fits a 768 px laptop
     // screen with the taskbar: under 600 px tall; every control is on a tab and still saves
     // (each check box flipped comes back flipped, keys unchanged).
     void preferencesTabsFitSmallScreens()
@@ -275,7 +275,7 @@ private slots:
         QStringList titles;
         for (int i = 0; i < tabs->count(); ++i)
             titles << tabs->tabText(i);
-        QCOMPARE(titles, (QStringList{u"General"_s, u"Printing"_s, u"Parts Libraries"_s}));
+        QCOMPARE(titles, (QStringList{u"General"_s, u"Printing"_s, u"Splices"_s, u"Parts Libraries"_s}));
         auto onATab = [&](QWidget *w) {
             for (int i = 0; i < tabs->count(); ++i)
                 if (tabs->widget(i)->isAncestorOf(w))

@@ -783,7 +783,7 @@ void MainWindow::createMenus()
     edit->addAction(tr("Parts &Library..."), this, &MainWindow::editLibrary);
     QAction *preferences = edit->addAction(tr("&Preferences..."), QKeySequence(Qt::CTRL | Qt::Key_Comma), this,
                                            [this] {
-                                               PreferencesDialog dialog(this);
+                                               PreferencesDialog dialog(this, &m_document->model()->library());
                                                if (dialog.exec() == QDialog::Accepted) {
                                                    m_autosave->setIntervalMinutes(preferences::autosaveMinutes());
                                                    if (dialog.librariesChanged())

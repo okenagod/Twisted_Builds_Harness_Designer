@@ -36,7 +36,7 @@ namespace tbh::app {
 namespace {
 
 enum OdColumn { OdGauge, OdSystem, OdValue };
-enum SleevingColumn { SlFamily, SlKind, SlSize, SlInside, SlRecovered, SlApprox };
+enum SleevingColumn { SlFamily, SlKind, SlSize, SlInside, SlRecovered, SlAdhesive, SlApprox };
 
 QString number(double value)
 {
@@ -88,7 +88,7 @@ LibraryDialog::LibraryDialog(const Library &library, QWidget *parent)
     , m_types(new QListWidget(this))
     , m_typeName(new QLineEdit(this))
     , m_ods(new QTableWidget(0, 3, this))
-    , m_sleevings(new QTableWidget(0, 6, this))
+    , m_sleevings(new QTableWidget(0, 7, this))
     , m_connectorParts(new ConnectorPartsPage(this))
     , m_pinParts(new PinPartsPage(this))
     , m_bootParts(new BootPartsPage(this))
@@ -150,12 +150,14 @@ LibraryDialog::LibraryDialog(const Library &library, QWidget *parent)
     // Sleeving.
     auto *sleevingPage = new QWidget(this);
     m_sleevings->setHorizontalHeaderLabels(
-        {tr("Type"), tr("Kind"), tr("Size label"), tr("Inside Ø (mm)"), tr("Recovered Ø (mm)"), QString()});
+        {tr("Type"), tr("Kind"), tr("Size label"), tr("Inside Ø (mm)"), tr("Recovered Ø (mm)"), tr("Adhesive-lined"),
+         QString()});
     m_sleevings->horizontalHeader()->setSectionResizeMode(SlFamily, QHeaderView::Stretch);
     m_sleevings->verticalHeader()->hide();
     TableColumns::install(m_sleevings, QStringLiteral("library/sleeving"),
                           {QStringLiteral("type"), QStringLiteral("kind"), QStringLiteral("size"),
-                           QStringLiteral("inside"), QStringLiteral("recovered"), QStringLiteral("approximate")})
+                           QStringLiteral("inside"), QStringLiteral("recovered"), QStringLiteral("adhesive"),
+                           QStringLiteral("approximate")})
         ->setMenuName(SlApprox, tr("Approximate"));
     m_sleevings->setToolTip(tr("Recovered Ø is the fully shrunk diameter of heat shrink; leave it empty "
                                "for other sleeving."));
@@ -428,6 +430,12 @@ void LibraryDialog::addSleevingRow(const Sleeving &s)
     m_sleevings->setItem(row, SlInside, new QTableWidgetItem(s.innerDiameterMm > 0 ? number(s.innerDiameterMm) : QString()));
     m_sleevings->setItem(row, SlRecovered,
                          new QTableWidgetItem(s.recoveredDiameterMm ? number(*s.recoveredDiameterMm) : QString()));
+    // Splice covering: Auto can be limited to (or away from) adhesive-lined heat shrink.
+    auto *adhesive = new QTableWidgetItem;
+    adhesive->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
+    adhesive->setCheckState(s.adhesiveLined ? Qt::Checked : Qt::Unchecked);
+    adhesive->setToolTip(tr("Heat shrink lined with adhesive"));
+    m_sleevings->setItem(row, SlAdhesive, adhesive);
     auto *approx = new QTableWidgetItem(s.approximate ? tr("approx.") : QString());
     approx->setFlags(Qt::ItemIsEnabled);
     m_sleevings->setItem(row, SlApprox, approx);
@@ -447,6 +455,7 @@ bool LibraryDialog::storeSleevings(QString *error)
         s.family = text(SlFamily);
         s.kind = SleevingKind(static_cast<QComboBox *>(m_sleevings->cellWidget(row, SlKind))->currentData().toInt());
         s.sizeLabel = text(SlSize);
+        s.adhesiveLined = m_sleevings->item(row, SlAdhesive) && m_sleevings->item(row, SlAdhesive)->checkState() == Qt::Checked;
         const auto inside = parseNumber(text(SlInside));
         if (s.family.isEmpty() || !inside || *inside <= 0) {
             *error = tr("Sleeving row %1: enter a type and a positive inside diameter.").arg(row + 1);

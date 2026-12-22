@@ -495,6 +495,40 @@ private slots:
         QCOMPARE(bad.result(), int(QDialog::Rejected));
     }
 
+    // Splice covering (Phase 12, Dale): the Sleeving tab has an "Adhesive-lined" check box
+    // column; ticking it marks the entry (and makes it the user's: no longer approximate).
+    void libraryDialogAdhesiveLined()
+    {
+        Library lib = testLibrary();
+        lib.sleevings.push_back(Sleeving{u"hs-3"_s, u"Shrink"_s, SleevingKind::HeatShrink, u"1/8 in"_s, 3.2, 1.6, true, {}});
+        LibraryDialog dialog(lib);
+        QTableWidget *table = nullptr;
+        for (QTableWidget *t : dialog.findChildren<QTableWidget *>())
+            if (t->accessibleName() == u"Sleeving catalog"_s)
+                table = t;
+        QVERIFY(table);
+        int column = -1;
+        for (int c = 0; c < table->columnCount(); ++c)
+            if (table->horizontalHeaderItem(c)->text() == u"Adhesive-lined"_s)
+                column = c;
+        QVERIFY(column >= 0);
+        const int row = table->rowCount() - 1; // hs-3
+        QCOMPARE(table->item(row, column)->checkState(), Qt::Unchecked);
+        table->item(row, column)->setCheckState(Qt::Checked);
+        dialog.accept();
+        QCOMPARE(dialog.result(), int(QDialog::Accepted));
+        QVERIFY(dialog.library().sleeving(u"hs-3"_s)->adhesiveLined);
+        QVERIFY(!dialog.library().sleeving(u"hs-3"_s)->approximate); // edited
+        QVERIFY(!dialog.library().sleeving(u"pet-3"_s)->adhesiveLined);
+        QVERIFY(dialog.library().sleeving(u"pet-3"_s)->approximate); // untouched
+
+        // An adhesive-lined entry opens ticked.
+        LibraryDialog again(dialog.library());
+        for (QTableWidget *t : again.findChildren<QTableWidget *>())
+            if (t->accessibleName() == u"Sleeving catalog"_s)
+                QCOMPARE(t->item(t->rowCount() - 1, column)->checkState(), Qt::Checked);
+    }
+
     // #8: the housing editor's Accessories field reads and writes the housing's accessories;
     // text it cannot read keeps the dialog open.
     void libraryDialogHousingAccessories()

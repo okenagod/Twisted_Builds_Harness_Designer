@@ -9,9 +9,14 @@ class QLineEdit;
 class QPlainTextEdit;
 class QSpinBox;
 
+namespace tbh {
+struct Library;
+}
+
 namespace tbh::app {
 
 class LibraryFoldersBox;
+class SpliceCoveringEditor;
 
 // Edit > Preferences. Settings here persist across sessions.
 class PreferencesDialog : public QDialog
@@ -19,7 +24,8 @@ class PreferencesDialog : public QDialog
     Q_OBJECT
 
 public:
-    explicit PreferencesDialog(QWidget *parent = nullptr);
+    // `library`: the sleeving entries offered for the new-splice covering (nullptr = none).
+    explicit PreferencesDialog(QWidget *parent = nullptr, const Library *library = nullptr);
 
     void accept() override;
 
@@ -41,6 +47,7 @@ private:
     QPlainTextEdit *m_titleBlockText;
     QLineEdit *m_companyName = nullptr;
     LibraryFoldersBox *m_libraries;
+    SpliceCoveringEditor *m_spliceCovering = nullptr;
     bool m_librariesChanged = false;
 
 public:

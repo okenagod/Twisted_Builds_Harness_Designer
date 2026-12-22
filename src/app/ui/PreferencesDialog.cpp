@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/PreferencesDialog.h"
+#include "ui/properties/SpliceCoveringEditor.h"
 
 #include "ui/LibraryFoldersBox.h"
 
@@ -23,7 +24,7 @@
 
 namespace tbh::app {
 
-PreferencesDialog::PreferencesDialog(QWidget *parent)
+PreferencesDialog::PreferencesDialog(QWidget *parent, const Library *library)
     : QDialog(parent)
     , m_defaultUnits(new QComboBox(this))
     , m_autosave(new QSpinBox(this))
@@ -181,6 +182,19 @@ PreferencesDialog::PreferencesDialog(QWidget *parent)
     };
     page(general, hint, tr("General"));
     page(form, nullptr, tr("Printing"));
+    // Splice covering (Phase 12, Dale): what new splices get; each splice can be changed.
+    m_spliceCovering = new SpliceCoveringEditor(tr("New splice "), this);
+    m_spliceCovering->setUnits(preferences::defaultUnits());
+    m_spliceCovering->setLibrary(library);
+    m_spliceCovering->setCovering(preferences::newSpliceCovering());
+    auto *splicesHint = new QLabel(tr("New splices get this covering. Change it on any splice in its properties; "
+                                      "splices already drawn keep theirs."),
+                                   this);
+    splicesHint->setWordWrap(true);
+    splicesHint->setEnabled(false);
+    auto *splicesLayout = new QVBoxLayout;
+    splicesLayout->addWidget(m_spliceCovering);
+    page(splicesLayout, splicesHint, tr("Splices"));
     m_libraries = new LibraryFoldersBox(this);
     m_libraries->setFlat(true);
     m_libraries->setTitle(QString()); // the tab says it
@@ -201,6 +215,7 @@ void PreferencesDialog::accept()
     preferences::setAlwaysShowPanels(m_alwaysShowPanels->isChecked());
     preferences::setCheckParts(m_checkParts->isChecked());
     preferences::setNewWireSpacing(m_newWireSpacing->value());
+    preferences::setNewSpliceCovering(m_spliceCovering->covering());
     preferences::setWireColorDisplay(preferences::WireColorDisplay(m_wireColorDisplay->currentData().toInt()));
     preferences::setBomTextSize(comboTextSize(m_bomTextSize));
     preferences::setBomWindowTextSize(comboTextSize(m_bomWindowTextSize));

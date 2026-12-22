@@ -364,6 +364,29 @@ private slots:
         QCOMPARE(h.splices.size(), size_t(1));
     }
 
+    // Splice covering (Phase 12, Dale): every new splice gets the Preferences covering
+    // (default heat shrink, Auto, 1 in), by Add Splice and by Replace with Splice.
+    void newSplicesGetTheCoveringDefault()
+    {
+        QSettings().clear();
+        Fixture f;
+        f.reset(placedSample());
+        f.view.addSplice();
+        const Harness &h = f.model()->harness();
+        QCOMPARE(h.splices.back().covering, (SpliceCovering{SpliceCoveringKind::HeatShrink, {}, {}, 25.4, ShrinkPick::Either}));
+        const SpliceCovering tape{SpliceCoveringKind::Tape, u"tape"_s, u"vinyl"_s, 40.0, ShrinkPick::Either};
+        preferences::setNewSpliceCovering(tape);
+        f.view.addSplice();
+        QCOMPARE(h.splices.back().covering, tape);
+        const size_t before = h.splices.size();
+        f.view.replaceWithSplice(std::get<FreeEndRef>(f.model()->find<Wire>(u"w3"_s)->endB).freeEndId);
+        QCOMPARE(h.splices.size(), before + 1);
+        QCOMPARE(h.splices.back().covering, tape);
+        // The splices already in the file keep theirs (none).
+        QCOMPARE(h.splices.front().covering, SpliceCovering{});
+        QSettings().clear();
+    }
+
     // Add Flying Lead / Add Eyelet place a free end with no wire, selected. Dragging from
     // its lead to a pin draws a wire; dragging from a pin onto it draws another one.
     void addedFreeEndIsWiredByDraggingItsLead()

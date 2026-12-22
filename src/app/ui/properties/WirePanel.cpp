@@ -9,6 +9,7 @@
 #include "ui/Format.h"
 #include "ui/properties/ConnectionPointsBox.h"
 #include "ui/properties/PanelWidgets.h"
+#include "ui/properties/SpliceCoveringEditor.h"
 
 #include <QCoreApplication>
 #include <QCheckBox>
@@ -446,19 +447,75 @@ void FreeEndEditor::commit()
 
 // ---- SplicePanel -------------------------------------------------------------------
 
+namespace {
+
+// The line under a splice's covering: what Auto picked, or how a chosen heat shrink fits.
+QString coveringFitText(const Harness &harness, const Library &library, const Splice &splice)
+{
+    if (splice.covering.kind != SpliceCoveringKind::HeatShrink)
+        return {};
+    const calc::SpliceCoveringPick pick = calc::spliceCoveringPart(harness, library, splice);
+    const QString bundle = formatLength(pick.bundleMm, Units::Millimeters);
+    if (pick.sleeving) {
+        const QString name = (pick.sleeving->family + u' ' + pick.sleeving->sizeLabel).trimmed();
+        switch (pick.fit) {
+        case calc::SleevingFit::Fits:
+            return pick.automatic ? QCoreApplication::translate("tbh::app::SplicePanel", "Auto: %1 (wires %2).").arg(name, bundle)
+                                  : QCoreApplication::translate("tbh::app::SplicePanel", "%1 fits the wires (%2).").arg(name, bundle);
+        case calc::SleevingFit::TooSmall:
+            return QCoreApplication::translate("tbh::app::SplicePanel", "%1 is too small to go over the wires (%2).")
+                .arg(name, bundle);
+        case calc::SleevingFit::ShrinkTooLoose:
+            return QCoreApplication::translate("tbh::app::SplicePanel", "%1 is too loose when shrunk on the wires (%2).")
+                .arg(name, bundle);
+        }
+    }
+    if (!pick.automatic)
+        return QCoreApplication::translate("tbh::app::SplicePanel", "The chosen heat shrink is not in the parts library.");
+    return pick.fit == calc::SleevingFit::ShrinkTooLoose
+               ? QCoreApplication::translate("tbh::app::SplicePanel",
+                                             "Auto: every heat shrink in the library is too loose when shrunk on the "
+                                             "wires (%1).")
+                     .arg(bundle)
+               : QCoreApplication::translate("tbh::app::SplicePanel",
+                                             "Auto: no heat shrink in the library goes over the wires (%1).")
+                     .arg(bundle);
+}
+
+} // namespace
+
 SplicePanel::SplicePanel(Document *document, QWidget *parent)
     : QWidget(parent)
     , m_document(document)
     , m_label(new QLineEdit(this))
     , m_partNumber(new QLineEdit(this))
     , m_symbol(symbolCombo(this))
+    , m_covering(new SpliceCoveringEditor(QString(), this))
     , m_connections(new ConnectionPointsBox(document, this))
 {
     auto *form = new QFormLayout(this);
     form->addRow(tr("&Label:"), m_label);
     form->addRow(tr("&Part number:"), m_partNumber);
     form->addRow(tr("S&ymbol:"), m_symbol);
+    form->addRow(m_covering);
     form->addRow(m_connections);
+    connect(m_covering, &SpliceCoveringEditor::edited, this, [this](const QString &what) {
+        const Splice *current = m_document->model()->find<Splice>(m_id);
+        if (!current)
+            return;
+        Splice updated = *current;
+        updated.covering = m_covering->covering();
+        if (updated != *current)
+            m_document->undoStack()->push(new UpdateEntityCommand<Splice>(m_document->model(), updated, what));
+    });
+    // How the covering fits follows the wires at the splice and the library.
+    connect(document->model(), &HarnessModel::entityChanged, this, [this](EntityKind kind, const QString &) {
+        if (kind == EntityKind::Wire)
+            refresh();
+    });
+    connect(document->model(), &HarnessModel::libraryChanged, this, &SplicePanel::refresh);
+    connect(document->model(), &HarnessModel::settingsChanged, this, &SplicePanel::refresh);
+    connect(document->model(), &HarnessModel::infoChanged, this, &SplicePanel::refresh); // units
     connect(m_symbol, &QComboBox::activated, this, &SplicePanel::commit);
     connect(m_label, &QLineEdit::editingFinished, this, &SplicePanel::commit);
     connect(m_partNumber, &QLineEdit::editingFinished, this, &SplicePanel::commit);
@@ -502,6 +559,12 @@ void SplicePanel::refresh()
     m_label->setText(s->label);
     m_partNumber->setText(s->partNumber);
     m_symbol->setCurrentIndex(m_symbol->findData(int(s->symbol)));
+    const Harness &h = m_document->model()->harness();
+    const Library &library = m_document->model()->library();
+    m_covering->setUnits(h.info.units);
+    m_covering->setLibrary(&library);
+    m_covering->setCovering(s->covering);
+    m_covering->setFitText(coveringFitText(h, library, *s));
 }
 
 void SplicePanel::commit()
