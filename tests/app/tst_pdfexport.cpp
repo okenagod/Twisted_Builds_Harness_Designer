@@ -1110,9 +1110,10 @@ private slots:
     // "Circui…"). Column positions stay as they were.
     void cutListNothingCutOff()
     {
-        HarnessModel model;
-        model.reset(bomSample()); // w2 has a manual length
-        for (PrintContent content : {PrintContent::BuildPackage, PrintContent::CutList}) {
+        // The cut list pages' texts of `h` (package, then the cut list alone).
+        auto cutPages = [](const Harness &h, PrintContent content) {
+            HarnessModel model;
+            model.reset(h);
             RecordingPrinter printer;
             const int count = paintSheets(model, printer, content, PdfExportOptions{}, nullptr);
             QStringList cut;
@@ -1121,13 +1122,59 @@ private slots:
                 if (page.contains(u"Wire Cut List"_s))
                     cut << page;
             }
+            return cut;
+        };
+        // Release build (Windows fonts): whether "Manual length" fits its cell depends on the
+        // font, so either it prints whole in its cell, or the cell reads "see note N" and
+        // "N. Manual length" prints below. Never cut short.
+        const Harness sample = bomSample(); // w4 has a manual length
+        for (PrintContent content : {PrintContent::BuildPackage, PrintContent::CutList}) {
+            const QStringList cut = cutPages(sample, content);
             QVERIFY(!cut.isEmpty());
-            for (const QString &t : std::as_const(cut))
+            for (const QString &t : cut)
                 QVERIFY2(!t.endsWith(u"\u2026"_s), qPrintable(t));
             QVERIFY(cut.contains(u"Circuit"_s));
-            QVERIFY(cut.contains(u"see note 1"_s));
-            QVERIFY(cut.contains(u"1. Manual length"_s));
+            QVERIFY(cut.contains(u"Manual length"_s) || (cut.contains(u"see note 1"_s) && cut.contains(u"1. Manual length"_s)));
         }
+        // The numbered-note path, forced: w4's status plus a 200-character pin note on its end
+        // ECU 3 is too long for the Note cell in any font.
+        Harness forced = bomSample();
+        QString longNote;
+        while (longNote.size() < 200)
+            longNote += u"check the seal and the lock "_s;
+        longNote = longNote.trimmed();
+        forced.connectors[0].pins[2].notes = longNote; // ECU 3, end A of w4
+        for (PrintContent content : {PrintContent::BuildPackage, PrintContent::CutList}) {
+            const QStringList cut = cutPages(forced, content);
+            for (const QString &t : cut)
+                QVERIFY2(!t.endsWith(u"\u2026"_s), qPrintable(t));
+            QVERIFY(cut.contains(u"see note 1"_s));
+            QVERIFY(cut.join(u' ').contains(u"1. Manual length; ECU : 3: "_s + longNote)); // whole, wrapped
+        }
+        // A one-line cell (or header) a little too wide for its column is drawn smaller, not
+        // cut short (release build: "Circ..." in a bold serif). A 14-digit cable label in the
+        // pinouts' narrow Cable column (about 52 pt): wider than that at 8 pt in common fonts
+        // (digits 4.6 to 5.1 pt: 64 to 71 pt), under it at two thirds (43 to 48 pt).
+        Harness cabled = bomSample();
+        Cable cable;
+        cable.id = u"cab"_s;
+        cable.label = u"12345678901234"_s;
+        cable.wireIds = {u"w1"_s, u"w4"_s};
+        cabled.cables.push_back(cable);
+        HarnessModel cabledModel;
+        cabledModel.reset(cabled);
+        RecordingPrinter printer;
+        const int count = paintSheets(cabledModel, printer, PrintContent::BuildPackage, PdfExportOptions{}, nullptr);
+        bool found = false;
+        for (int i = 0; i < count; ++i) {
+            const QStringList page = printer.pageText(size_t(i)).split(u'\n');
+            if (!page.contains(u"Connector Pinouts"_s))
+                continue;
+            for (const QString &t : page)
+                QVERIFY2(!t.endsWith(u"\u2026"_s), qPrintable(t));
+            found = found || page.contains(cable.label);
+        }
+        QVERIFY(found);
     }
 
     // #12 follow-up (PM, item 5b): long names wrap: in the cut list's Wire, From and To

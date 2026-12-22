@@ -319,7 +319,24 @@ qreal drawSlice(QPainter &p, const BlockSlice &slice, const QRectF &area)
                 }
                 continue;
             }
-            p.drawText(box, int(align | Qt::AlignVCenter), metrics.elidedText(cell.text, Qt::ElideRight, box.width()));
+            if (metrics.horizontalAdvance(cell.text) > box.width()) {
+                // Release build (other fonts: "Circ..." in a bold serif): a header or one-line
+                // cell too wide for its column is drawn smaller, down to two thirds, and only
+                // then cut short. Text that fits is drawn as always.
+                QFont smaller = p.font(); // pixel sized (font())
+                const int full = smaller.pixelSize();
+                for (int size = full - 1; size * 3 >= full * 2; --size) {
+                    smaller.setPixelSize(size);
+                    if (QFontMetricsF(smaller, p.device()).horizontalAdvance(cell.text) <= box.width())
+                        break;
+                }
+                p.setFont(smaller);
+                p.drawText(box, int(align | Qt::AlignVCenter),
+                           QFontMetricsF(smaller, p.device()).elidedText(cell.text, Qt::ElideRight, box.width()));
+                p.setFont(font(8, header));
+                continue;
+            }
+            p.drawText(box, int(align | Qt::AlignVCenter), cell.text);
         }
         p.setPen(QPen(kGrid, pt(0.4)));
         p.drawLine(rowRect.bottomLeft(), rowRect.bottomRight());
