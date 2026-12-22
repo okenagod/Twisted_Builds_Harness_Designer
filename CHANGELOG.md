@@ -72,6 +72,16 @@
   a splice, flying lead or eyelet has numbered points, like connector pins. Properties lists
   each point with its circuit, where its wire goes and, when that is on another sheet, the
   sheet's name. The schematic tooltip shows the circuits landed there.
+- **Splice covering.** Each splice has a *Covering* in Properties: none, heat shrink, tape
+  or other, with a part from the parts library (or text as typed) and a length. Heat shrink
+  set to *Auto* takes the smallest heat shrink that goes over the wires at the splice and
+  grips them when shrunk, from adhesive-lined, standard or either. New splices get the
+  covering set under *Edit > Preferences > Splices* (heat shrink, Auto, 1 in to start
+  with); splices in existing files stay without one. Coverings count in the bill of
+  materials' sleeving, the cut list has a *Splice coverings* table of the pieces to cut,
+  and the layout draws a band over each covered splice (solid for heat shrink, hatched for
+  tape). The parts library marks heat shrink *Adhesive-lined*; the shipped 3:1 sizes are,
+  and 1/8 and 3/16 in 3:1 sizes were added (approximate, like the other shipped sizes).
 
 ### Parts library
 - **Metric wire no longer flagged on AWG-rated contacts.** 1.5 mm² in a size 16 Deutsch
