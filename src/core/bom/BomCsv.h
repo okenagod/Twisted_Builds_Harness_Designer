@@ -10,6 +10,20 @@ enum class CsvSection { Wires, CutList, Cables, Sleeving, Parts, Extras };
 inline constexpr CsvSection kCsvSections[] = {CsvSection::Wires,    CsvSection::CutList, CsvSection::Cables,
                                               CsvSection::Sleeving, CsvSection::Parts,   CsvSection::Extras};
 
+// The sections of the printed BOM, in print order (PdfExport bomBlocks()).
+inline constexpr CsvSection kPrintedBomSections[] = {CsvSection::Parts, CsvSection::Wires, CsvSection::Cables,
+                                                     CsvSection::Sleeving, CsvSection::Extras};
+
+// BOM item numbers (balloons, D10-2-2): the printed BOM's rows in print order, numbered 1..N
+// straight through kPrintedBomSections. Each vector parallels the Bom vector of that name.
+struct ItemNumbers
+{
+    std::vector<int> parts, wires, cables, sleeving, extras;
+};
+ItemNumbers itemNumbers(const Bom &bom);
+// The item number of a place on the layout.
+int itemNumber(const ItemNumbers &numbers, const ItemPlace &place);
+
 // RFC 4180 CSV (comma separated, CRLF line ends, fields quoted when needed). Numbers use
 // '.' as the decimal point so spreadsheets import them the same everywhere; lengths are in
 // `units` with the unit in the column header.
