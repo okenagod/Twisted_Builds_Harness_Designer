@@ -84,6 +84,8 @@ private:
     bool storeAll(QString *error);
     std::vector<OtherEntry> m_otherEntries; // one per row of m_others
     QTableWidget *m_others = nullptr;
+    QLineEdit *m_othersFilter = nullptr;
+    void filterOthers();
 };
 
 } // namespace tbh::app

@@ -585,6 +585,13 @@ void addEntry(Library &library, const std::variant<WireType, Sleeving, Connector
 
 } // namespace
 
+namespace {
+// On column 0 of each Other Libraries row: the index of its entry, and the text the filter
+// also searches (maker, family).
+constexpr int kOtherEntryRole = Qt::UserRole;
+constexpr int kOtherFilterRole = Qt::UserRole + 1;
+} // namespace
+
 void LibraryDialog::setOtherLibraries(const std::vector<OtherLibrary> &others, const QString &editableName)
 {
     if (!m_others) {
@@ -604,6 +611,13 @@ void LibraryDialog::setOtherLibraries(const std::vector<OtherLibrary> &others, c
         m_others->verticalHeader()->hide();
         m_others->horizontalHeader()->setStretchLastSection(true);
         m_others->setAccessibleName(tr("Parts in other libraries"));
+        sortOnHeaderClick(m_others);
+        // Phase 11 (#7): filter as on the My Library tabs.
+        m_othersFilter = new QLineEdit(page);
+        m_othersFilter->setPlaceholderText(tr("Filter by part number, type, maker, library..."));
+        m_othersFilter->setClearButtonEnabled(true);
+        m_othersFilter->setAccessibleName(tr("Filter parts in other libraries"));
+        connect(m_othersFilter, &QLineEdit::textChanged, this, &LibraryDialog::filterOthers);
         auto *copy = new QPushButton(tr("Copy to %1").arg(editableName), page);
         copy->setObjectName(QStringLiteral("copyOtherEntries"));
         copy->setEnabled(false);
@@ -613,11 +627,13 @@ void LibraryDialog::setOtherLibraries(const std::vector<OtherLibrary> &others, c
         connect(copy, &QPushButton::clicked, this, [this] {
             QList<int> rows;
             for (const QModelIndex &index : m_others->selectionModel()->selectedRows())
-                rows << index.row();
+                if (!m_others->isRowHidden(index.row())) // not the rows the filter hides
+                    rows << index.row();
             copyOtherEntries(rows);
         });
         auto *layout = new QVBoxLayout(page);
         layout->addWidget(notice);
+        layout->addWidget(m_othersFilter);
         layout->addWidget(m_others, 1);
         auto *buttons = new QHBoxLayout;
         buttons->addWidget(copy);
@@ -647,6 +663,20 @@ void LibraryDialog::setOtherLibraries(const std::vector<OtherLibrary> &others, c
             offer(p, other.name);
     }
     m_others->resizeColumnsToContents();
+    filterOthers();
+}
+
+void LibraryDialog::filterOthers()
+{
+    if (!m_others)
+        return;
+    for (int row = 0; row < m_others->rowCount(); ++row) {
+        QStringList fields;
+        for (int column = 0; column < m_others->columnCount(); ++column)
+            fields << m_others->item(row, column)->text();
+        fields << m_others->item(row, 0)->data(kOtherFilterRole).toStringList(); // maker, family
+        m_others->setRowHidden(row, !matchesFilter(m_othersFilter->text(), fields));
+    }
 }
 
 void LibraryDialog::addOtherRow(const OtherEntry &entry, const QString &library)
@@ -655,6 +685,7 @@ void LibraryDialog::addOtherRow(const OtherEntry &entry, const QString &library)
     {
         QString type, part, description;
         bool approximate = false;
+        QStringList more = {}; // not shown, but found by the filter: maker, family
     };
     struct Visitor
     {
@@ -665,18 +696,25 @@ void LibraryDialog::addOtherRow(const OtherEntry &entry, const QString &library)
         }
         Text operator()(const ConnectorPart &p) const
         {
-            return {LibraryDialog::tr("Connector"), p.partNumber, p.description, p.approximate};
+            return {LibraryDialog::tr("Connector"), p.partNumber, p.description, p.approximate, {p.manufacturer, p.family}};
         }
-        Text operator()(const PinPart &p) const { return {pinKindName(p.kind), p.partNumber, p.description, p.approximate}; }
+        Text operator()(const PinPart &p) const
+        {
+            return {pinKindName(p.kind), p.partNumber, p.description, p.approximate, {p.manufacturer}};
+        }
         Text operator()(const BootPart &p) const
         {
-            return {LibraryDialog::tr("Boot"), p.partNumber, p.description, p.approximate};
+            return {LibraryDialog::tr("Boot"), p.partNumber, p.description, p.approximate, {p.manufacturer, p.family}};
         }
     };
     const Text text = std::visit(Visitor{}, entry);
     const int row = m_others->rowCount();
     m_others->insertRow(row);
-    m_others->setItem(row, 0, new QTableWidgetItem(text.type));
+    // The entry's index in m_otherEntries rides on the row: sorting moves rows.
+    auto *type = new QTableWidgetItem(text.type);
+    type->setData(kOtherEntryRole, int(m_otherEntries.size()));
+    type->setData(kOtherFilterRole, text.more);
+    m_others->setItem(row, 0, type);
     m_others->setItem(row, 1, new QTableWidgetItem(text.approximate ? tr("%1 (approx.)").arg(text.part) : text.part));
     m_others->setItem(row, 2, new QTableWidgetItem(text.description));
     m_others->setItem(row, 3, new QTableWidgetItem(library));
@@ -695,14 +733,18 @@ bool LibraryDialog::copyOtherEntries(QList<int> rows)
     std::sort(rows.begin(), rows.end(), std::greater<>());
     rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
     for (int row : std::as_const(rows)) {
-        if (row < 0 || row >= int(m_otherEntries.size()))
+        if (row < 0 || row >= m_others->rowCount())
             continue;
-        const OtherEntry entry = m_otherEntries[size_t(row)];
+        // The row's entry (rows may be sorted); m_otherEntries keeps its order, so the
+        // indices on the other rows stay right.
+        const int index = m_others->item(row, 0)->data(kOtherEntryRole).toInt();
+        if (index < 0 || index >= int(m_otherEntries.size()))
+            continue;
+        const OtherEntry entry = m_otherEntries[size_t(index)];
         addEntry(m_library, entry);
         // As if it had always been here: copied unchanged it keeps its "approximate" flag
         // (accept() only clears that for entries changed against m_original).
         addEntry(m_original, entry);
-        m_otherEntries.erase(m_otherEntries.begin() + row);
         m_others->removeRow(row);
     }
     loadTypes();

@@ -67,7 +67,9 @@
   shared or network drive, a USB stick, or a git repository the team pulls. All of them are
   used together; *Save my edits to* picks the one *Edit > Parts Library* changes (yours by
   default). The others are read-only: their parts are on the new *Other Libraries* tab, where
-  *Copy to* brings one over to change it. *File > Reload Parts Libraries* reads them again after
+  *Copy to* brings one over to change it; a filter box finds parts by number, type, maker or
+  library, and clicking a column heading sorts by it (also on *Terminals, Seals & Plugs*).
+  *File > Reload Parts Libraries* reads them again after
   a teammate's change. Harness files keep a copy of the parts they use, so they still open
   without the shared folder.
 - *Edit > Preferences* is now in tabs (General, Printing, Parts Libraries) so it fits small

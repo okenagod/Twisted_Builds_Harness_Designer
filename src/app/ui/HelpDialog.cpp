@@ -170,6 +170,8 @@ HelpDialog::HelpDialog(const std::vector<ShortcutEntry> &shortcuts, Page start, 
         "the team pulls). All listed libraries are used together; <i>Save my edits to</i> picks the one "
         "<i>Edit &gt; Parts Library</i> changes (yours by default), and the others are only read: their "
         "parts are on the <i>Other Libraries</i> tab, where <i>Copy to</i> brings one over to change it. "
+        "Type in the filter box above a list to find a part by number, type, maker or library, and click "
+        "a column heading to sort by it (again to reverse). "
         "When two have the same part, the edited library wins, then yours, then the folders from the top. "
         "<i>File &gt; Reload Parts Libraries</i> reads them again after a teammate's change. Harness files "
         "keep a copy of the parts they use, so they open without the shared folder. "

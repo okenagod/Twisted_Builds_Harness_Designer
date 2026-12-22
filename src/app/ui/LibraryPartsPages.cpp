@@ -12,6 +12,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <climits>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QLocale>
@@ -24,6 +25,31 @@
 #include <QVBoxLayout>
 
 namespace tbh::app {
+
+bool matchesFilter(const QString &filter, const QStringList &fields)
+{
+    if (filter.trimmed().isEmpty())
+        return true;
+    for (const QString &field : fields) {
+        if (field.contains(filter.trimmed(), Qt::CaseInsensitive))
+            return true;
+    }
+    return false;
+}
+
+void sortOnHeaderClick(QTableWidget *table)
+{
+    QHeaderView *header = table->horizontalHeader();
+    header->setSectionsClickable(true);
+    header->setSortIndicatorShown(true);
+    header->setSortIndicator(-1, Qt::AscendingOrder); // no arrow until the first click
+    // The header flips its indicator on a click; sort to it. Not setSortingEnabled(): that
+    // re-sorts on every edit, moving the row being typed in.
+    QObject::connect(header, &QHeaderView::sortIndicatorChanged, table, [table](int logical, Qt::SortOrder order) {
+        if (logical >= 0)
+            table->sortItems(logical, order);
+    });
+}
 
 using namespace Qt::StringLiterals;
 
@@ -79,16 +105,6 @@ QString pinPartKindName(PinPartKind kind)
     return PinPartsPage::tr("Terminal");
 }
 
-bool matchesFilter(const QString &filter, const QStringList &fields)
-{
-    if (filter.trimmed().isEmpty())
-        return true;
-    for (const QString &field : fields) {
-        if (field.contains(filter.trimmed(), Qt::CaseInsensitive))
-            return true;
-    }
-    return false;
-}
 
 } // namespace
 
@@ -381,6 +397,7 @@ PinPartsPage::PinPartsPage(QWidget *parent)
         {u"kind"_s, u"partNumber"_s, u"manufacturer"_s, u"description"_s, u"contactSize"_s, u"wireFrom"_s,
          u"wireTo"_s, u"insulationMin"_s, u"insulationMax"_s, u"approximate"_s});
     columns->setMenuName(Approximate, tr("Approximate"));
+    sortOnHeaderClick(m_table);
 
     auto *add = new QPushButton(tr("Add"), this);
     auto *remove = new QPushButton(tr("Remove"), this);
@@ -433,6 +450,11 @@ void PinPartsPage::addRow(const PinPart &p, int loaded)
     for (PinPartKind k : {PinPartKind::Terminal, PinPartKind::Seal, PinPartKind::Plug})
         kind->addItem(pinPartKindName(k), int(k));
     kind->setCurrentIndex(kind->findData(int(p.kind)));
+    // Under the drop-down, the kind's name for sorting by the Kind column, kept in step.
+    auto *kindName = new QTableWidgetItem(kind->currentText());
+    kindName->setFlags(Qt::ItemIsEnabled);
+    m_table->setItem(row, Kind, kindName);
+    connect(kind, &QComboBox::currentTextChanged, m_table, [kindName](const QString &text) { kindName->setText(text); });
     m_table->setCellWidget(row, Kind, kind);
     auto *partNumber = new QTableWidgetItem(p.partNumber);
     partNumber->setData(Qt::UserRole, loaded);
@@ -462,7 +484,7 @@ void PinPartsPage::applyFilter()
 
 bool PinPartsPage::store(std::vector<PinPart> *parts, QString *error)
 {
-    std::vector<PinPart> result;
+    std::vector<std::pair<int, PinPart>> result; // (loaded index, part)
     QSet<QString> seen;
     for (int row = 0; row < m_table->rowCount(); ++row) {
         auto text = [&](int column) { return m_table->item(row, column)->text().trimmed(); };
@@ -502,9 +524,15 @@ bool PinPartsPage::store(std::vector<PinPart> *parts, QString *error)
             *error = tr("%1: insulation diameters must be positive numbers in millimeters.").arg(p.partNumber);
             return false;
         }
-        result.push_back(std::move(p));
+        result.emplace_back(loaded, std::move(p));
     }
-    *parts = std::move(result);
+    // In the library's order, whatever the rows are sorted by; added parts after, as listed.
+    std::stable_sort(result.begin(), result.end(), [](const auto &a, const auto &b) {
+        return (a.first < 0 ? INT_MAX : a.first) < (b.first < 0 ? INT_MAX : b.first);
+    });
+    parts->clear();
+    for (auto &[loaded, p] : result)
+        parts->push_back(std::move(p));
     return true;
 }
 

@@ -12,6 +12,7 @@
 #include "ui/AssemblyDialogs.h"
 #include "ui/LibraryDialog.h"
 #include "ui/LibraryFoldersBox.h"
+#include "ui/LibraryPartsPages.h"
 #include "ui/MainWindow.h"
 #include "ui/PreferencesDialog.h"
 #include "ui/theme/Theme.h"
@@ -24,6 +25,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHeaderView>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMap>
@@ -608,6 +610,155 @@ private slots:
         QVERIFY(result.connectorPart(u"DT06-2S"_s));
         QVERIFY(result.connectorPart(u"DT06-2S"_s)->approximate); // copied, not verified
         QVERIFY(!result.bootPart(u"B-1"_s));
+    }
+
+    // Phase 11 item 3 (#7, blessedbiped: "the new Other Libraries tab needs a way to sort and
+    // filter"): a filter box as on the My Library tabs (part number, type, description,
+    // maker, family, library), and sorting by a column header click. Copy takes the parts
+    // on the selected rows as shown, sorted or filtered.
+    void otherLibrariesFilterAndSort()
+    {
+        Library team = wireLibrary({u"txl=TXL team"_s});
+        ConnectorPart dt;
+        dt.partNumber = u"DT06-2S"_s;
+        dt.manufacturer = u"Deutsch"_s;
+        dt.family = u"Deutsch DT"_s;
+        dt.cavityLabels = {u"1"_s, u"2"_s};
+        ConnectorPart at;
+        at.partNumber = u"AT06-2S"_s;
+        at.manufacturer = u"Amphenol"_s;
+        at.description = u"2-way plug"_s;
+        at.cavityLabels = {u"1"_s, u"2"_s};
+        team.connectorParts = {dt, at};
+        Library vendor;
+        BootPart boot;
+        boot.partNumber = u"B-1"_s;
+        boot.openings = {BootOpening{u"A"_s, 25.0, 10.0}, BootOpening{u"B"_s, 12.0, 6.0}}; // valid: it is copied
+        vendor.bootParts.push_back(boot);
+        LibraryDialog dialog(wireLibrary({u"gxl=GXL mine"_s}));
+        dialog.setOtherLibraries({{u"Team"_s, team}, {u"Vendor"_s, vendor}}, u"My Library"_s);
+        QTableWidget *table = nullptr;
+        for (QTableWidget *t : dialog.findChildren<QTableWidget *>())
+            if (t->accessibleName() == u"Parts in other libraries"_s)
+                table = t;
+        QLineEdit *filter = nullptr;
+        for (QLineEdit *e : dialog.findChildren<QLineEdit *>())
+            if (e->accessibleName() == u"Filter parts in other libraries"_s)
+                filter = e;
+        QVERIFY(table && filter);
+        QVERIFY(filter->isClearButtonEnabled());
+        auto shown = [&] {
+            QStringList parts;
+            for (int row = 0; row < table->rowCount(); ++row)
+                if (!table->isRowHidden(row))
+                    parts << table->item(row, 1)->text();
+            return parts;
+        };
+        QCOMPARE(shown(), (QStringList{u"TXL team"_s, u"DT06-2S"_s, u"AT06-2S"_s, u"B-1"_s})); // library order
+        // Filter: any of the shown cells, or the part's maker or family; any case.
+        filter->setText(u"dt06"_s);
+        QCOMPARE(shown(), QStringList{u"DT06-2S"_s});
+        filter->setText(u"amphenol"_s); // the maker, not a column
+        QCOMPARE(shown(), QStringList{u"AT06-2S"_s});
+        filter->setText(u"deutsch dt"_s); // the family
+        QCOMPARE(shown(), QStringList{u"DT06-2S"_s});
+        filter->setText(u"vendor"_s); // the library column
+        QCOMPARE(shown(), QStringList{u"B-1"_s});
+        filter->setText(u"2-way"_s); // the description
+        QCOMPARE(shown(), QStringList{u"AT06-2S"_s});
+        filter->setText(u"Connector"_s); // the type
+        QCOMPARE(shown(), (QStringList{u"DT06-2S"_s, u"AT06-2S"_s}));
+        filter->clear();
+        QCOMPARE(shown().size(), 4);
+
+        // Sort: click the Part header; again for descending.
+        QHeaderView *header = table->horizontalHeader();
+        QVERIFY(header->sectionsClickable());
+        QTest::mouseClick(header->viewport(), Qt::LeftButton, {},
+                          QPoint(header->sectionViewportPosition(1) + 5, header->height() / 2));
+        QCOMPARE(shown(), (QStringList{u"AT06-2S"_s, u"B-1"_s, u"DT06-2S"_s, u"TXL team"_s}));
+        QTest::mouseClick(header->viewport(), Qt::LeftButton, {},
+                          QPoint(header->sectionViewportPosition(1) + 5, header->height() / 2));
+        QCOMPARE(shown(), (QStringList{u"TXL team"_s, u"DT06-2S"_s, u"B-1"_s, u"AT06-2S"_s}));
+        // A filter on a sorted table keeps the order.
+        filter->setText(u"-2S"_s);
+        QCOMPARE(shown(), (QStringList{u"DT06-2S"_s, u"AT06-2S"_s}));
+
+        // Copy the row shown second (AT06-2S, the fourth part listed): that part, not the
+        // part listed second.
+        int atRow = -1; // the table row shown second (hidden rows count in row numbers)
+        for (int row = 0; row < table->rowCount(); ++row)
+            if (table->item(row, 1)->text() == u"AT06-2S"_s)
+                atRow = row;
+        QCOMPARE(atRow, 3);
+        table->selectRow(atRow);
+        QVERIFY(dialog.findChild<QPushButton *>(u"copyOtherEntries"_s)->isEnabled());
+        dialog.findChild<QPushButton *>(u"copyOtherEntries"_s)->click();
+        QCOMPARE(shown(), QStringList{u"DT06-2S"_s});
+        filter->clear();
+        QCOMPARE(shown(), (QStringList{u"TXL team"_s, u"DT06-2S"_s, u"B-1"_s}));
+        // The filter hides rows: a selection made before filtering does not copy hidden rows.
+        table->selectAll();
+        filter->setText(u"B-1"_s);
+        dialog.findChild<QPushButton *>(u"copyOtherEntries"_s)->click();
+        filter->clear();
+        QCOMPARE(shown(), (QStringList{u"TXL team"_s, u"DT06-2S"_s}));
+        dialog.accept();
+        const Library &result = dialog.library();
+        QVERIFY(result.connectorPart(u"AT06-2S"_s));
+        QVERIFY(!result.connectorPart(u"DT06-2S"_s));
+        QVERIFY(result.bootPart(u"B-1"_s));
+        QVERIFY(!result.wireType(u"txl"_s));
+    }
+
+    // Phase 11 item 3: My Library's Terminals, Seals & Plugs table sorts by a header click
+    // too (Kind included). Sorting is for looking: rows do not jump while being edited, and
+    // the library keeps its order when saved.
+    void myLibraryTableSorts()
+    {
+        auto part = [](PinPartKind kind, const QString &number) {
+            PinPart p;
+            p.kind = kind;
+            p.partNumber = number;
+            return p;
+        };
+        PinPartsPage page;
+        page.load({part(PinPartKind::Terminal, u"Z-1"_s), part(PinPartKind::Seal, u"A-1"_s),
+                   part(PinPartKind::Plug, u"M-1"_s)});
+        page.resize(900, 400);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        auto *table = page.findChild<QTableWidget *>();
+        QHeaderView *header = table->horizontalHeader();
+        auto click = [&](int logical) {
+            QTest::mouseClick(header->viewport(), Qt::LeftButton, {},
+                              QPoint(header->sectionViewportPosition(logical) + 5, header->height() / 2));
+        };
+        auto rows = [&] {
+            QStringList out;
+            for (int row = 0; row < table->rowCount(); ++row)
+                out << static_cast<QComboBox *>(table->cellWidget(row, PinPartsPage::Kind))->currentText() + u' '
+                           + table->item(row, PinPartsPage::PartNumber)->text();
+            return out;
+        };
+        click(PinPartsPage::PartNumber);
+        QCOMPARE(rows(), (QStringList{u"Seal A-1"_s, u"Plug M-1"_s, u"Terminal Z-1"_s})); // kinds move with rows
+        click(PinPartsPage::Kind);
+        QCOMPARE(rows(), (QStringList{u"Plug M-1"_s, u"Seal A-1"_s, u"Terminal Z-1"_s}));
+        // A kind changed in its drop-down sorts by the new kind next time.
+        static_cast<QComboBox *>(table->cellWidget(0, PinPartsPage::Kind))->setCurrentIndex(0); // Terminal
+        QCOMPARE(rows().at(0), u"Terminal M-1"_s); // no jump while editing
+        click(PinPartsPage::Kind);                 // descending now
+        QCOMPARE(rows(), (QStringList{u"Terminal M-1"_s, u"Terminal Z-1"_s, u"Seal A-1"_s}));
+        table->item(2, PinPartsPage::PartNumber)->setText(u"0-1"_s);
+        QCOMPARE(rows().at(2), u"Seal 0-1"_s); // edited in place
+        std::vector<PinPart> saved;
+        QString error;
+        QVERIFY2(page.store(&saved, &error), qPrintable(error));
+        QStringList order;
+        for (const PinPart &p : saved)
+            order << p.partNumber;
+        QCOMPARE(order, (QStringList{u"Z-1"_s, u"0-1"_s, u"M-1"_s})); // the library's order
     }
 
     // From the main window: the team folder's parts show on the tab; a copy is saved to the

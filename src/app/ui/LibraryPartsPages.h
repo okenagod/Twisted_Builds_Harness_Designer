@@ -16,6 +16,13 @@ class QTableWidget;
 
 namespace tbh::app {
 
+// True if `filter` (trimmed, any case) is in one of `fields`, or is empty: the filter boxes
+// of the Parts Library tabs.
+bool matchesFilter(const QString &filter, const QStringList &fields);
+// Phase 11 (#7): click a column header to sort the table's rows by it, again to reverse.
+// Only on a click: rows never move by themselves while being edited (sorting stays off).
+void sortOnHeaderClick(QTableWidget *table);
+
 // Housings: a filterable list on the left, the selected housing's fields on the right.
 class ConnectorPartsPage : public QWidget
 {
