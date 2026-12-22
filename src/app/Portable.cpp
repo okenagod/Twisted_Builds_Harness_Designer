@@ -37,6 +37,8 @@ QString usualIniFolder()
 
 const QSettings::Format usualFormat = QSettings::defaultFormat();
 
+} // namespace
+
 bool canWriteIn(const QString &folder)
 {
     QFile probe(QDir(folder).filePath(u".tbh-write-test"_s));
@@ -47,18 +49,18 @@ bool canWriteIn(const QString &folder)
     return true;
 }
 
-} // namespace
-
 QString programFolder()
 {
+#ifdef Q_OS_LINUX
     // An AppImage runs from a temporary mount: look beside the .AppImage file itself.
     const QString appImage = qEnvironmentVariable("APPIMAGE");
     if (!appImage.isEmpty())
         return QFileInfo(appImage).absolutePath();
+#endif
     return QCoreApplication::applicationDirPath();
 }
 
-Setup detect(const QString &folder)
+Setup detect(const QString &folder, const WriteCheck &canWrite)
 {
     const QDir dir(folder);
     const QString data = QDir::cleanPath(dir.absoluteFilePath(QLatin1StringView(kDataName)));
@@ -67,7 +69,7 @@ Setup detect(const QString &folder)
         return {};
     Setup setup;
     setup.dataFolder = data;
-    const bool writable = (hasData || QDir().mkpath(data)) && canWriteIn(data);
+    const bool writable = (hasData || QDir().mkpath(data)) && (canWrite ? canWrite(data) : canWriteIn(data));
     setup.mode = writable ? Mode::Portable : Mode::ReadOnlyFallback;
     return setup;
 }

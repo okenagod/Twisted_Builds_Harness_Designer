@@ -72,7 +72,8 @@ private Q_SLOTS:
         QCOMPARE(libraryStore::assemblyFolder(QString()), setup.dataFolder + u"/assemblies"_s);
         QCOMPARE(Autosave::recoveryDirectory(), setup.dataFolder + u"/recovery"_s);
         // Settings: an INI file on the stick, written there.
-        QVERIFY2(QSettings().fileName().startsWith(setup.dataFolder + u"/settings/"_s),
+        QVERIFY2(QDir::fromNativeSeparators(QSettings().fileName())
+                     .startsWith(QDir::fromNativeSeparators(setup.dataFolder) + u"/settings/"_s),
                  qPrintable(QSettings().fileName()));
         QCOMPARE(QSettings().format(), QSettings::IniFormat);
         {
@@ -117,24 +118,20 @@ private Q_SLOTS:
         QCOMPARE(QDir(setup.dataFolder).entryList(QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot), QStringList());
     }
 
-    // A read-only stick: the usual places, and one plain warning naming the folder.
+    // A read-only stick: the usual places, and one plain warning naming the folder. The write
+    // check is a stand-in here, so this runs the same on every platform.
     void readOnlyFallsBack()
     {
         QTemporaryDir stick;
         QVERIFY(QDir(stick.path()).mkdir(u"portable-data"_s));
-        const QString data = stick.filePath(u"portable-data"_s);
-        QFile::setPermissions(data, QFile::ReadOwner | QFile::ExeOwner);
-        {
-            QFile probe(data + u"/probe"_s);
-            if (probe.open(QIODevice::WriteOnly)) { // e.g. running as root
-                probe.remove();
-                QFile::setPermissions(data, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-                QSKIP("Cannot make a read-only folder here");
-            }
-        }
-        const portable::Setup setup = portable::detect(stick.path());
-        QFile::setPermissions(data, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        QStringList asked;
+        const auto readOnly = [&asked](const QString &folder) {
+            asked << folder;
+            return false;
+        };
+        const portable::Setup setup = portable::detect(stick.path(), readOnly);
         QCOMPARE(setup.mode, portable::Mode::ReadOnlyFallback);
+        QCOMPARE(asked, QStringList{setup.dataFolder}); // asked about portable-data itself
         const QString settingsBefore = QSettings().fileName();
         portable::apply(setup);
         QCOMPARE(portable::dataLocation(), QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
@@ -143,6 +140,34 @@ private Q_SLOTS:
         QVERIFY2(warning.contains(QDir::toNativeSeparators(setup.dataFolder)), qPrintable(warning));
         QVERIFY2(warning.contains(u"cannot"_s), qPrintable(warning));
         QVERIFY(portable::aboutText().contains(u"read-only"_s));
+        // A writable stand-in: portable.
+        QCOMPARE(portable::detect(stick.path(), [](const QString &) { return true; }).mode, portable::Mode::Portable);
+    }
+
+    // The real write check on a folder the OS really refuses (permission bits: not on Windows,
+    // which ignores them on folders).
+    void realReadOnlyFolder()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("Windows ignores read-only permission bits on folders (the stand-in test covers it)");
+#else
+        QTemporaryDir stick;
+        QVERIFY(QDir(stick.path()).mkdir(u"portable-data"_s));
+        const QString data = stick.filePath(u"portable-data"_s);
+        const auto writable = QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner;
+        QFile::setPermissions(data, QFile::ReadOwner | QFile::ExeOwner);
+        {
+            QFile probe(data + u"/root-check"_s); // not canWriteIn(): that is what is tested
+            if (probe.open(QIODevice::WriteOnly)) { // e.g. running as root
+                probe.remove();
+                QFile::setPermissions(data, writable);
+                QSKIP("Cannot make a read-only folder here");
+            }
+        }
+        QVERIFY(!portable::canWriteIn(data));
+        QCOMPARE(portable::detect(stick.path()).mode, portable::Mode::ReadOnlyFallback);
+        QFile::setPermissions(data, writable);
+        QVERIFY(portable::canWriteIn(data));
         // Read-only stick with only portable.ini: no folder can be made, same fallback.
         QTemporaryDir stick2;
         QFile ini(stick2.filePath(u"portable.ini"_s));
@@ -150,16 +175,22 @@ private Q_SLOTS:
         ini.close();
         QFile::setPermissions(stick2.path(), QFile::ReadOwner | QFile::ExeOwner);
         const portable::Setup setup2 = portable::detect(stick2.path());
-        QFile::setPermissions(stick2.path(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        QFile::setPermissions(stick2.path(), writable);
         QCOMPARE(setup2.mode, portable::Mode::ReadOnlyFallback);
+#endif
     }
 
     // AppImage: the folder of the .AppImage file, not the mounted image's.
     void programFolderOfAnAppImage()
     {
         QCOMPARE(portable::programFolder(), QCoreApplication::applicationDirPath());
-        qputenv("APPIMAGE", "/media/stick/Harness/TwistedHarnessDesigner-0.1.3-x86_64.AppImage");
-        QCOMPARE(portable::programFolder(), u"/media/stick/Harness"_s);
+        QTemporaryDir stick;
+        qputenv("APPIMAGE", stick.filePath(u"TwistedHarnessDesigner-0.1.3-x86_64.AppImage"_s).toLocal8Bit());
+#ifdef Q_OS_LINUX
+        QCOMPARE(portable::programFolder(), QFileInfo(stick.path()).absoluteFilePath());
+#else
+        QCOMPARE(portable::programFolder(), QCoreApplication::applicationDirPath()); // AppImages: Linux only
+#endif
     }
 };
 

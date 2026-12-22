@@ -3,6 +3,8 @@
 
 #include <QString>
 
+#include <functional>
+
 // "Run from the USB stick" mode (Phase 10, R1). Opt-in: a file `portable.ini` or a folder
 // `portable-data/` beside the program keeps the settings, the personal parts library, its
 // assemblies and the recovery files in `portable-data/`, so they travel with the stick.
@@ -19,12 +21,16 @@ struct Setup {
     QString dataFolder; // the `portable-data/` folder (Portable and ReadOnlyFallback)
 };
 
-// Where `portable.ini` / `portable-data/` are looked for: the folder holding the .AppImage
-// file when run as an AppImage, else the folder of the executable.
+// Where `portable.ini` / `portable-data/` are looked for: on Linux the folder holding the
+// .AppImage file when run as an AppImage (APPIMAGE), else the folder of the executable.
 QString programFolder();
+// "Can the program write in this folder?" The real check writes and removes a probe file;
+// tests pass a stand-in, because Windows ignores read-only permission bits on folders.
+using WriteCheck = std::function<bool(const QString &folder)>;
+bool canWriteIn(const QString &folder);
 // Looks at `folder` (creates `portable-data/` when only `portable.ini` is there, and checks it
-// can be written). No other side effects.
-Setup detect(const QString &folder);
+// can be written, with `canWrite` or else canWriteIn()). No other side effects.
+Setup detect(const QString &folder, const WriteCheck &canWrite = {});
 // Makes `setup` the one in use. Call in main() before anything reads QSettings. Portable:
 // QSettings become an INI file in `<data>/settings/`; Normal puts back the usual settings.
 void apply(const Setup &setup);
