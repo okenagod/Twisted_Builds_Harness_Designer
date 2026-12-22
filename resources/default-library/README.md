@@ -8,6 +8,13 @@ The "Non-expanding braid" sleeving sizes (v0.1.2) are nominal: the inside diamet
 size label, as for the PET braid. Fixed-size braid such as nylon multifilament runs a little
 different by maker; enter your own sleeving's measured inside diameter.
 
+Heat shrink (splice covering, v0.1.3): "Heat shrink 2:1" is standard (no adhesive), 3/32 to
+1 in; "Heat shrink 3:1 (adhesive)" is adhesive-lined (`"adhesiveLined": true`), 1/8 to 1 in
+(the 1/8 and 3/16 in sizes were added for splices). The recovered diameters are nominal (the
+supplied size divided by the shrink ratio), not one maker's datasheet; check yours. Existing
+personal libraries get the two new sizes offered once, and the adhesive-lined flag on their
+3:1 entries once, unless they edited the entry.
+
 **These numbers are approximate.** They are reasonable starting points, not datasheet
 values. Every entry is marked `"approximate": true` and the app labels it as such until
 the user edits it. Verify against your manufacturer's datasheets before relying on bundle

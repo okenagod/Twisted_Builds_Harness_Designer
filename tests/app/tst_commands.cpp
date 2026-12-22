@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "calc/Bundle.h"
 #include "calc/PartFit.h"
 #include "Document.h"
 #include "LibraryStore.h"
@@ -921,6 +922,65 @@ private slots:
         Library cleared = got;
         cleared.connectorParts[0].accessories.clear();
         QCOMPARE(libraryStore::withNewSeedEntries(cleared, seed), cleared);
+        QFile::remove(libraryStore::userLibraryPath());
+    }
+
+    // Splice covering (Phase 12): the shipped seed has 2:1 standard and 3:1 adhesive-lined
+    // heat shrink, down to the small sizes splices need, all approximate; Auto set to
+    // adhesive-lined picks a 3:1 size for a typical splice. The adhesive-lined flag reaches a
+    // user's unedited (still approximate) copy of a 3:1 seed entry once.
+    void seedHeatShrinkForSplices()
+    {
+        const Library shipped = libraryStore::defaultLibrary();
+        int standard = 0, adhesive = 0;
+        for (const Sleeving &s : shipped.sleevings) {
+            if (s.kind != SleevingKind::HeatShrink)
+                continue;
+            QVERIFY(s.approximate);
+            (s.adhesiveLined ? adhesive : standard)++;
+            QCOMPARE(s.adhesiveLined, s.family.contains(u"3:1"_s));
+        }
+        QVERIFY2(standard >= 8 && adhesive >= 7, qPrintable(u"%1 %2"_s.arg(standard).arg(adhesive)));
+        QVERIFY(shipped.sleeving(u"seed-hs3-1-8"_s) && shipped.sleeving(u"seed-hs3-3-16"_s));
+        // Two 18 AWG wires (estimated 2.18 mm), packing 0.7: D = sqrt(2 * 2.18^2 / 0.7) = 3.68,
+        // 10 % margin 4.05: 3:1 3/16 in (4.8 / 1.6) goes over and grips.
+        Harness h;
+        Splice s{u"s"_s, u"S1"_s, {}, {}};
+        s.covering = SpliceCovering{SpliceCoveringKind::HeatShrink, {}, {}, 25.4, ShrinkPick::AdhesiveLined};
+        h.splices = {s};
+        for (int i = 0; i < 2; ++i) {
+            Wire w;
+            w.id = u"w%1"_s.arg(i);
+            w.gauge = Gauge{18, GaugeSystem::Awg};
+            w.endA = SpliceRef{u"s"_s};
+            w.endB = FreeEndRef{u"f"_s};
+            h.wires.push_back(w);
+        }
+        h.settings.packingFactor = 0.7;
+        h.settings.sleevingDiameterMarginPercent = 10;
+        const calc::SpliceCoveringPick pick = calc::spliceCoveringPart(h, shipped, h.splices[0]);
+        QVERIFY(pick.sleeving);
+        QCOMPARE(pick.sleeving->id, u"seed-hs3-3-16"_s);
+
+        // An existing library: its 3:1 copies came without the flag; one was edited.
+        Library older;
+        Sleeving copy = *shipped.sleeving(u"seed-hs3-1-4"_s);
+        copy.adhesiveLined = false;
+        Sleeving edited = *shipped.sleeving(u"seed-hs3-3-8"_s);
+        edited.adhesiveLined = false;
+        edited.approximate = false; // the user's own numbers now
+        older.sleevings = {copy, edited};
+        QSettings().setValue(u"library/seedEntriesOffered"_s, libraryStore::seedEntryKeys(older));
+        const Library got = libraryStore::withNewSeedEntries(older, shipped);
+        QVERIFY(got.sleeving(u"seed-hs3-1-4"_s)->adhesiveLined);
+        QVERIFY(!got.sleeving(u"seed-hs3-3-8"_s)->adhesiveLined); // theirs, left alone
+        QVERIFY(got.sleeving(u"seed-hs3-1-8"_s));                  // new sizes offered
+        // Once only: unticked by the user, it does not come back.
+        Library cleared = got;
+        for (Sleeving &sl : cleared.sleevings)
+            sl.adhesiveLined = false;
+        QSettings().setValue(u"library/seedEntriesOffered"_s, libraryStore::seedEntryKeys(shipped));
+        QCOMPARE(libraryStore::withNewSeedEntries(cleared, shipped), cleared);
         QFile::remove(libraryStore::userLibraryPath());
     }
 

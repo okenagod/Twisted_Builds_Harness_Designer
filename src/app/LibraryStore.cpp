@@ -72,8 +72,12 @@ QStringList seedEntryKeys(const Library &library)
     QStringList keys;
     for (const WireType &t : library.wireTypes)
         keys << u"wireType:"_s + t.id;
-    for (const Sleeving &s : library.sleevings)
+    for (const Sleeving &s : library.sleevings) {
         keys << u"sleeving:"_s + s.id;
+        // The adhesive-lined flag added to heat shrink users may already have (v0.1.3).
+        if (s.adhesiveLined)
+            keys << u"adhesiveLined:"_s + s.id;
+    }
     for (const ConnectorPart &c : library.connectorParts) {
         keys << u"connector:"_s + c.partNumber;
         // Accessories added to a housing users may already have (wedgelocks, v0.1.3).
@@ -124,6 +128,15 @@ Library withNewSeedEntries(const Library &library, const Library &seed)
             fresh.pinParts.push_back(p);
     }
     Library merged = mergeLibraries(library, fresh);
+    // Splice covering: the adhesive-lined flag reaches the user's copy of a seed heat shrink
+    // once, if they have not made the entry their own (still approximate).
+    for (const Sleeving &s : seed.sleevings) {
+        if (!s.adhesiveLined || !isNew(u"adhesiveLined:"_s + s.id))
+            continue;
+        for (Sleeving &mine : merged.sleevings)
+            if (mine.id == s.id && mine.approximate)
+                mine.adhesiveLined = true;
+    }
     // A seed housing's accessories reach the user's copy of it once, unless they gave it their own.
     for (const ConnectorPart &c : seed.connectorParts) {
         if (c.accessories.empty() || !isNew(u"accessories:"_s + c.partNumber))
