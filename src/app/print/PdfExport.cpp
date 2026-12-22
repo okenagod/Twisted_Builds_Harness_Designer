@@ -802,7 +802,7 @@ TitleDescription layoutTitleDescription(QPainter &p, const QString &description,
     const QStringList last =
         wrapText(lines.mid(kDescriptionLines - 1).join(u' '), metrics, room - metrics.horizontalAdvance(suffix));
     layout.lines << last.front() + suffix;
-    layout.noteLines = wrapText(u"1. " + last.mid(1).join(u' '), metrics, room);
+    layout.noteLines = wrapText(QStringLiteral("1. ") + last.mid(1).join(u' '), metrics, room);
     return layout;
 }
 
