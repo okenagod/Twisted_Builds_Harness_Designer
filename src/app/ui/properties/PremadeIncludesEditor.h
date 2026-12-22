@@ -17,7 +17,7 @@ class PremadeIncludesEditor : public QWidget
     Q_OBJECT
 
 public:
-    explicit PremadeIncludesEditor(QWidget *parent = nullptr);
+    explicit PremadeIncludesEditor(int columns, QWidget *parent = nullptr);
 
     void setIncludes(const PremadeIncludes &includes); // no changed() signal
     PremadeIncludes includes() const;

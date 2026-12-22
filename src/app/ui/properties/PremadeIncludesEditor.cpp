@@ -5,9 +5,11 @@
 #include <QGridLayout>
 #include <QSignalBlocker>
 
+#include <algorithm>
+
 namespace tbh::app {
 
-PremadeIncludesEditor::PremadeIncludesEditor(QWidget *parent)
+PremadeIncludesEditor::PremadeIncludesEditor(int columns, QWidget *parent)
     : QWidget(parent)
 {
     auto make = [this](const QString &text, const QString &name, const QString &tip) {
@@ -21,16 +23,17 @@ PremadeIncludesEditor::PremadeIncludesEditor(QWidget *parent)
     m_seals = make(tr("S&eals"), tr("Seals"),
                    tr("The seals of the cavities with a crimped contact come with it, already fitted"));
     m_cavityPlugs = make(tr("Ca&vity plugs"), tr("Cavity plugs"), tr("The plugs of its empty cavities come with it"));
-    m_accessories = make(tr("&Wedgelock, TPA, CPA and other accessories"), tr("Wedgelock, TPA, CPA and other accessories"),
-                         tr("The housing's accessories from the parts library come with it"));
+    m_accessories = make(tr("&Wedgelock, TPA, CPA..."), tr("Wedgelock, TPA, CPA and other accessories"),
+                         tr("The housing's wedgelock, TPA, CPA and other accessories from the parts library come "
+                            "with it"));
     m_bootBackshell = make(tr("&Boot / backshell"), tr("Boot / backshell"), tr("Its boot or backshell comes with it"));
     auto *grid = new QGridLayout(this);
     grid->setContentsMargins(0, 0, 0, 0);
-    grid->addWidget(m_housing, 0, 0);
-    grid->addWidget(m_seals, 0, 1);
-    grid->addWidget(m_cavityPlugs, 0, 2);
-    grid->addWidget(m_accessories, 1, 0, 1, 2);
-    grid->addWidget(m_bootBackshell, 1, 2);
+    // Laid out in reading order over `columns` columns (one in the narrow Properties panel).
+    columns = std::max(1, columns);
+    QCheckBox *const order[] = {m_housing, m_seals, m_cavityPlugs, m_accessories, m_bootBackshell};
+    for (int i = 0; i < 5; ++i)
+        grid->addWidget(order[i], i / columns, i % columns);
     setIncludes(PremadeIncludes{});
 }
 

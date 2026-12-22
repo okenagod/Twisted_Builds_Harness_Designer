@@ -12,6 +12,7 @@
 class QCheckBox;
 class QComboBox;
 class QCompleter;
+class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QSpinBox;
@@ -23,6 +24,8 @@ struct Pin;
 } // namespace tbh
 
 namespace tbh::app {
+
+class PremadeIncludesEditor;
 
 class CommitTextEdit;
 class Document;
@@ -126,6 +129,11 @@ private:
     QCompleter *m_boots;
     QLineEdit *m_strainRelief;
     QCheckBox *m_factory;
+    // #16: a placed pre-made part: its part number and what it comes with (this copy).
+    QWidget *m_premade;
+    QLabel *m_premadePart;
+    PremadeIncludesEditor *m_includes;
+    QFormLayout *m_premadeRow = nullptr; // the form holding m_premade (row shown for pre-made only)
     QLineEdit *m_description;
     QComboBox *m_gender;
     CommitTextEdit *m_notes;

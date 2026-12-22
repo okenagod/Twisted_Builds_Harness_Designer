@@ -61,7 +61,7 @@ SaveAssemblyDialog::SaveAssemblyDialog(const QString &libraryName, QWidget *pare
         form->addRow(tr("&Kind:"), m_kind);
         // Included parts: what comes with it besides the leads (a patch cord has no housing:
         // only its crimped ends, below). Anything not ticked is counted in the BOM.
-        m_includes = new PremadeIncludesEditor(this);
+        m_includes = new PremadeIncludesEditor(3, this);
         m_includes->setVisible(!premade->connectors.empty());
         if (!premade->connectors.empty())
             form->addRow(tr("Comes with:"), m_includes);

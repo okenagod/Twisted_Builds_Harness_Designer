@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/properties/ConnectorPanel.h"
 
+#include "ui/properties/PremadeIncludesEditor.h"
+
 #include "Document.h"
 #include "Preferences.h"
 #include "commands/EditOps.h"
@@ -679,6 +681,9 @@ ConnectorPanel::ConnectorPanel(Document *document, QWidget *parent)
     , m_boots(partCompleter(new QStandardItemModel(this), m_boot))
     , m_strainRelief(new QLineEdit(this))
     , m_factory(new QCheckBox(tr("&Factory connector (already there, not built)"), this))
+    , m_premade(new QWidget(this))
+    , m_premadePart(new QLabel(m_premade))
+    , m_includes(new PremadeIncludesEditor(1, m_premade))
     , m_description(new QLineEdit(this))
     , m_gender(new QComboBox(this))
     , m_notes(new CommitTextEdit(this))
@@ -788,6 +793,16 @@ ConnectorPanel::ConnectorPanel(Document *document, QWidget *parent)
     m_factory->setToolTip(tr("Part of the existing (factory) harness: drawn dashed, and only the terminals "
                              "of add-on wires in it are counted in the BOM."));
     form->addRow(m_factory);
+    {
+        auto *premadeLayout = new QVBoxLayout(m_premade);
+        premadeLayout->setContentsMargins(0, 0, 0, 0);
+        premadeLayout->addWidget(m_premadePart);
+        premadeLayout->addWidget(m_includes);
+        m_premade->setToolTip(tr("This copy of a pre-made part: what you tick here comes with it and is not "
+                                 "counted again in the bill of materials. Contacts follow the leads' crimped ends."));
+        form->addRow(tr("Pre-made:"), m_premade);
+        m_premadeRow = form;
+    }
     form->addRow(tr("&Notes:"), m_notes);
     form->addRow(tr("Pins:"), pinsRow);
     form->addRow(tr("Display:"), displayRow);
@@ -831,6 +846,7 @@ ConnectorPanel::ConnectorPanel(Document *document, QWidget *parent)
         connect(edit, &QLineEdit::editingFinished, this, &ConnectorPanel::commitInfo);
     connect(m_gender, &QComboBox::activated, this, &ConnectorPanel::commitInfo);
     connect(m_factory, &QCheckBox::clicked, this, &ConnectorPanel::commitInfo);
+    connect(m_includes, &PremadeIncludesEditor::changed, this, &ConnectorPanel::commitInfo);
     m_notes->onCommit = [this] { commitInfo(); };
     connect(m_pinCount, &QSpinBox::valueChanged, this, [this](int count) {
         if (!changePinCount(this, m_document, m_id, count))
@@ -871,6 +887,9 @@ void ConnectorPanel::refresh()
     const QSignalBlocker b0(m_backshell), b01(m_boot), b00(m_strainRelief), b1(m_label), b2(m_partNumber), b3(m_manufacturer), b4(m_description), b5(m_gender),
         b6(m_pinCount), b7(m_collapsed), b8(m_visibleRows), b9(m_factory);
     m_factory->setChecked(c->factory);
+    m_premadeRow->setRowVisible(m_premade, c->premade.isSet());
+    m_premadePart->setText(tr("Part %1 comes with:").arg(c->premade.partNumber));
+    m_includes->setIncludes(c->premade.includes);
     m_label->setText(c->label);
     m_partNumber->setText(c->partNumber);
     m_manufacturer->setText(c->manufacturer);
@@ -938,6 +957,8 @@ void ConnectorPanel::commitInfo()
     updated.description = m_description->text();
     updated.gender = Gender(m_gender->currentData().toInt());
     updated.factory = m_factory->isChecked();
+    if (updated.premade.isSet())
+        updated.premade.includes = m_includes->includes();
     updated.notes = m_notes->toPlainText();
     if (updated.partNumber.trimmed() != current->partNumber.trimmed()) {
         if (const ConnectorPart *housing = m_document->model()->library().connectorPart(updated.partNumber)) {

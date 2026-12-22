@@ -14,7 +14,10 @@
 #include "ui/properties/CablePanel.h"
 #include "ui/properties/HarnessPanel.h"
 #include "ui/properties/ConnectorPanel.h"
+#include "ui/properties/PremadeIncludesEditor.h"
 
+#include <QCheckBox>
+#include <QLabel>
 #include <QApplication>
 #include <QMessageBox>
 #include <QTimer>
@@ -69,6 +72,65 @@ private slots:
 
     void init() { QSettings().clear(); }
     void cleanupTestCase() { QSettings().clear(); }
+
+    // #16 Included parts on a placed copy (design note, PM option a): a pre-made connector's
+    // Properties show its part number and the checklist; a click is one undoable edit of that
+    // copy only. An untagged connector shows no such row.
+    void premadeIncludesInProperties()
+    {
+        Document doc;
+        Harness h = doc.model()->harness();
+        for (const QString &id : {u"c1"_s, u"c2"_s, u"c3"_s}) {
+            Connector c;
+            c.id = id;
+            c.label = id.toUpper();
+            c.pins = {Pin{u"p1"_s, u"1"_s, {}, {}, {}, false, {}, {}, {}}};
+            h.connectors.push_back(c);
+        }
+        h.connectors[0].premade = PremadeTag{u"PT-1"_s, u"i1"_s};
+        h.connectors[1].premade = PremadeTag{u"PT-1"_s, u"i2"_s}; // another copy of the same part
+        doc.model()->reset(h);
+        ConnectorPanel panel(&doc);
+        panel.show();
+        panel.setConnector(u"c1"_s);
+        auto *editor = panel.findChild<PremadeIncludesEditor *>();
+        QVERIFY(editor);
+        QVERIFY(editor->isVisibleTo(&panel));
+        QCOMPARE(editor->includes(), PremadeIncludes{});
+        bool named = false;
+        for (QLabel *label : panel.findChildren<QLabel *>())
+            named = named || (label->isVisibleTo(&panel) && label->text().contains(u"PT-1"_s));
+        QVERIFY(named);
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            panel.resize(380, 900);
+            panel.grab().save(out + u"/connector-premade.png"_s);
+        }
+        QCheckBox *plugs = nullptr;
+        for (QCheckBox *box : editor->findChildren<QCheckBox *>())
+            if (box->accessibleName() == u"Cavity plugs"_s)
+                plugs = box;
+        QVERIFY(plugs);
+        const int undoBase = doc.undoStack()->count();
+        plugs->click();
+        QCOMPARE(doc.undoStack()->count(), undoBase + 1);
+        auto includesOf = [&](const QString &id) { return doc.model()->find<Connector>(id)->premade.includes; };
+        QCOMPARE(includesOf(u"c1"_s), (PremadeIncludes{true, true, true, false, false}));
+        QCOMPARE(includesOf(u"c2"_s), PremadeIncludes{}); // the other copy is not touched
+        QCOMPARE(doc.model()->find<Connector>(u"c1"_s)->premade.partNumber, u"PT-1"_s);
+        doc.undoStack()->undo();
+        QCOMPARE(includesOf(u"c1"_s), PremadeIncludes{});
+        QVERIFY(!plugs->isChecked()); // the panel follows undo
+        doc.undoStack()->redo();
+        QVERIFY(plugs->isChecked());
+        // Untagged: no checklist.
+        panel.setConnector(u"c3"_s);
+        QVERIFY(!editor->isVisibleTo(&panel));
+        // The checklist does not make the panel (the dock) wider than an untagged connector's.
+        const int untaggedWidth = panel.minimumSizeHint().width();
+        panel.setConnector(u"c1"_s);
+        QVERIFY2(panel.minimumSizeHint().width() <= untaggedWidth,
+                 qPrintable(u"%1 > %2"_s.arg(panel.minimumSizeHint().width()).arg(untaggedWidth)));
+    }
 
     // Spreadsheet-style editing of several pin cells at once, each one undo step.
     void pinTableBulkEdit()
