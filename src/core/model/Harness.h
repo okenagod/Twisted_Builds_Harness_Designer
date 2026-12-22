@@ -76,6 +76,20 @@ struct Settings {
     bool operator==(const Settings &) const = default;
 };
 
+// #16 pre-made parts: a pigtail (a connector with its contacts and wires already crimped)
+// or a patch cord (a wire with a contact crimped on one or both ends), bought as one part
+// number and placed with Insert Assembly.
+enum class PremadeKind { None, Pigtail, PatchCord };
+
+// Which pre-made part a placed connector or wire came with. Empty part number = none.
+struct PremadeTag {
+    QString partNumber;
+    QString instance; // one id per part placed, so the BOM counts how many
+
+    bool isSet() const { return !partNumber.isEmpty(); }
+    bool operator==(const PremadeTag &) const = default;
+};
+
 struct HarnessInfo {
     QString name;
     QString description;
@@ -86,6 +100,9 @@ struct HarnessInfo {
     // Who owns the design, for the printed copyright notice (the business that designed it,
     // also when the file is opened at another shop). Empty = Preferences company name.
     QString copyrightOwner;
+    // #16: this harness file is an assembly saved as a pre-made part (bought as one part
+    // number: info.partNumber). None for drawings and ordinary assemblies.
+    PremadeKind premade = PremadeKind::None;
 
     bool operator==(const HarnessInfo &) const = default;
 };
@@ -120,6 +137,7 @@ struct Connector {
     PinSide schematicPinSide = PinSide::Both; // schematic drawing only
     bool schematicReverseRows = false;        // schematic shows the last pin at the top
     QJsonObject extra;
+    PremadeTag premade; // #16: its housing came with this pre-made part (not counted again)
 
     bool operator==(const Connector &) const = default;
 };
@@ -165,6 +183,13 @@ struct Wire {
     WireLead leadB = WireLead::Auto;
     SchematicRouteStyle schematicRouteStyle = SchematicRouteStyle::Square; // schematic drawing only
     QJsonObject extra;
+    // #16: the wire came with this pre-made part, at its supplied length (lengthOverrideMm):
+    // not cut. crimpA / crimpB: that end comes with a contact crimped on, its part number
+    // ("" = as the pin's terminal part number, or unknown); nullopt = a bare end the builder
+    // terminates.
+    PremadeTag premade;
+    std::optional<QString> crimpA;
+    std::optional<QString> crimpB;
 
     bool operator==(const Wire &) const = default;
 };

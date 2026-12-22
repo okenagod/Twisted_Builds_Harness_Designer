@@ -707,6 +707,77 @@ private slots:
         QVERIFY2(error.contains(u"lightning"_s), qPrintable(error));
     }
 
+    // #16 pre-made parts (Phase 12 step 1): optional keys, written only when set, so files
+    // without pre-made parts are byte-for-byte as before:
+    //   harness.json   "premade": "pigtail" | "patchCord"  (an assembly saved as a pre-made part)
+    //   connector      "premade": {"partNumber", "instance"}
+    //   wire           "premade": {...} and "crimpedEnds": {"A": contact, "B": contact}
+    void premadeRoundTrip()
+    {
+        Harness h = sampleHarness();
+        const io::ZipEntries plain = io::serializeHarness(h);
+        auto json = [](const io::ZipEntries &e, const QString &entry) { return QJsonDocument::fromJson(e.at(entry)); };
+        QVERIFY(!json(plain, u"harness.json"_s).object().contains(u"premade"_s));
+        for (const QJsonValue &c : json(plain, u"connectors.json"_s).array())
+            QVERIFY(!c.toObject().contains(u"premade"_s));
+        for (const QJsonValue &w : json(plain, u"wires.json"_s).array()) {
+            QVERIFY(!w.toObject().contains(u"premade"_s));
+            QVERIFY(!w.toObject().contains(u"crimpedEnds"_s));
+        }
+
+        h.info.premade = PremadeKind::Pigtail;
+        h.connectors[0].premade = PremadeTag{u"PT-DT04-2"_s, u"inst1"_s};
+        h.wires[0].premade = PremadeTag{u"PT-DT04-2"_s, u"inst1"_s};
+        h.wires[0].crimpA = u""_s;          // on the pigtail's pin: its terminal part number
+        h.wires[1].premade = PremadeTag{u"PC-12"_s, u"inst2"_s};
+        h.wires[1].crimpA = u"0460-202-16141"_s;
+        h.wires[1].crimpB = u"0462-201-16141"_s;
+        const io::ZipEntries entries = io::serializeHarness(h);
+        QCOMPARE(json(entries, u"harness.json"_s).object()[u"premade"].toString(), u"pigtail"_s);
+        const QJsonObject c0 = json(entries, u"connectors.json"_s).array()[0].toObject();
+        QCOMPARE(c0[u"premade"].toObject(), (QJsonObject{{u"partNumber"_s, u"PT-DT04-2"_s}, {u"instance"_s, u"inst1"_s}}));
+        QVERIFY(!json(entries, u"connectors.json"_s).array()[1].toObject().contains(u"premade"_s));
+        const QJsonArray wires = json(entries, u"wires.json"_s).array();
+        QCOMPARE(wires[0].toObject()[u"crimpedEnds"].toObject(), (QJsonObject{{u"A"_s, u""_s}}));
+        QCOMPARE(wires[1].toObject()[u"crimpedEnds"].toObject(),
+                 (QJsonObject{{u"A"_s, u"0460-202-16141"_s}, {u"B"_s, u"0462-201-16141"_s}}));
+        QCOMPARE(wires[1].toObject()[u"premade"].toObject()[u"partNumber"].toString(), u"PC-12"_s);
+
+        const auto loaded = io::deserializeHarness(entries, nullptr);
+        QVERIFY(loaded);
+        QCOMPARE(loaded->info.premade, PremadeKind::Pigtail);
+        QCOMPARE(loaded->connectors[0].premade, h.connectors[0].premade);
+        QVERIFY(!loaded->connectors[1].premade.isSet());
+        QCOMPARE(loaded->wires[0].crimpA, std::optional<QString>(u""_s));
+        QCOMPARE(loaded->wires[0].crimpB, std::nullopt);
+        QCOMPARE(loaded->wires[1].crimpB, std::optional<QString>(u"0462-201-16141"_s));
+        QCOMPARE(loaded->wires[1].premade, h.wires[1].premade);
+        // Not kept twice (as a field and in `extra`).
+        QVERIFY(!loaded->connectors[0].extra.contains(u"premade"_s));
+        QVERIFY(!loaded->wires[1].extra.contains(u"crimpedEnds"_s));
+        QVERIFY(!loaded->extra.contains(u"premade"_s));
+        QCOMPARE(io::serializeHarness(*loaded), entries); // stable
+
+        // Cleared again: the keys go away.
+        Harness cleared = *loaded;
+        cleared.info.premade = PremadeKind::None;
+        cleared.connectors[0].premade = {};
+        for (Wire &w : cleared.wires) {
+            w.premade = {};
+            w.crimpA.reset();
+            w.crimpB.reset();
+        }
+        QCOMPARE(io::serializeHarness(cleared), plain);
+
+        // An unknown kind is an error, not silently dropped (like other enum keys).
+        const QString error = readErrorAfter([](io::ZipEntries &e) {
+            QJsonObject harness = QJsonDocument::fromJson(e[u"harness.json"_s]).object();
+            harness[u"premade"] = u"bundle"_s;
+            e[u"harness.json"_s] = QJsonDocument(harness).toJson();
+        });
+        QVERIFY2(error.contains(u"bundle"_s), qPrintable(error));
+    }
+
     void connectorBootRoundTrips()
     {
         Harness h = sampleHarness();

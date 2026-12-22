@@ -99,6 +99,10 @@ Loading fails with a message if:
   copyright part of the share-safe notice on printed copies (export options). Written only
   when set; absent = the Preferences company name at print time. No schema change; older
   versions keep it.
+- `premade` (v0.1.3, optional, #16): `pigtail` | `patchCord`. The file is an assembly saved
+  as a pre-made part, bought as one part number (`partNumber`). Written only when set;
+  absent = a drawing or an ordinary assembly. Older versions keep it and list the file as an
+  ordinary assembly.
 - `twistTakeUpPercent` (schema 4, default 5): extra length for the twist of a built twisted
   cable's conductors, as a percentage of each conductor's run (an approximate default).
 - `stripAllowanceMm` keys: `pin`, `splice`, `flyingLead`, `eyelet`, `ringTerminal`, `bare`.
@@ -138,6 +142,9 @@ Loading fails with a message if:
   part of an existing (factory) harness: drawn dashed, not counted in the BOM except the
   terminals and seals of pins with non-factory wires, and left off pinouts unless such pins
   exist.
+- `premade` (v0.1.3, optional, #16, written only when set): `{"partNumber": ..., "instance":
+  ...}`, the pre-made part (pigtail) the housing came with, and which one placed (an id shared
+  by everything one insert brought). Older versions keep it and count the parts one by one.
 - `backshellPartNumber`, `strainReliefPartNumber` (schema 3, may be empty): the connector's
   backshell and the strain relief fitted at it (e.g. a zip tie or clamp on the backshell),
   counted in the BOM (strain relief with the layout ties).
@@ -187,6 +194,13 @@ Loading fails with a message if:
 - `conductorKind`: written as `single` by schemas 1-3; no longer written, ignored on read.
 - `factory` (schema 3, optional, default `false`, written only when `true`): the wire is part
   of an existing (factory) harness: drawn dashed, left out of the BOM, cut list and pinouts.
+- `premade` (v0.1.3, optional, #16, written only when set): as on a connector; the wire came
+  with that pre-made part (pigtail lead or patch cord) at its supplied length
+  (`lengthOverrideMm`) and is not cut.
+- `crimpedEnds` (v0.1.3, optional, #16, written only when an end is crimped): `{"A":
+  contact, "B": contact}`, the ends that come with a contact crimped on, each with the
+  contact's part number (`""` = the pin's terminal part number, or not known). An end not
+  listed is bare: the builder terminates it.
 - `leadA` / `leadB` (schema 3, optional, default `auto`, written only when not `auto`):
   `left` | `right`, the lead of the splice or free end at that end the wire leaves from on
   the schematic (the item's own left/right). `auto`: a splice wire meets the dot, a free end

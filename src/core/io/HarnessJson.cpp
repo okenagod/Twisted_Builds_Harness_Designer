@@ -54,6 +54,8 @@ constexpr EnumName<BootKind> kBootKinds[] = {{BootKind::Straight, "straight"}, {
 constexpr EnumName<PinPartKind> kPinPartKinds[] = {{PinPartKind::Terminal, "terminal"},
                                                    {PinPartKind::Seal, "seal"},
                                                    {PinPartKind::Plug, "plug"}};
+constexpr EnumName<PremadeKind> kPremadeKinds[] = {{PremadeKind::Pigtail, "pigtail"},
+                                                   {PremadeKind::PatchCord, "patchCord"}};
 constexpr EnumName<Gender> kGenders[] = {
     {Gender::None, "none"}, {Gender::Male, "male"}, {Gender::Female, "female"}};
 constexpr EnumName<GaugeSystem> kGaugeSystems[] = {
@@ -294,6 +296,24 @@ Pin readPin(ObjectReader r)
     return pin;
 }
 
+// #16: {"partNumber", "instance"}; absent = not pre-made.
+PremadeTag readPremadeTag(ObjectReader &r)
+{
+    const QJsonObject o = r.object("premade");
+    if (o.isEmpty())
+        return {};
+    ObjectReader tag(o, r.context() + QStringLiteral(".premade"));
+    return PremadeTag{tag.string("partNumber", true), tag.string("instance")};
+}
+
+void writePremadeTag(QJsonObject &o, const PremadeTag &tag)
+{
+    if (tag.isSet())
+        o[u"premade"] = QJsonObject{{u"partNumber"_s, tag.partNumber}, {u"instance"_s, tag.instance}};
+    else
+        o.remove(u"premade");
+}
+
 Connector readConnector(ObjectReader r)
 {
     Connector c;
@@ -310,6 +330,7 @@ Connector readConnector(ObjectReader r)
     c.factory = r.boolean("factory", false);
     c.schematicPinSide = r.enumValue("schematicPinSide", kPinSides, PinSide::Both);
     c.schematicReverseRows = r.boolean("schematicReverseRows", false);
+    c.premade = readPremadeTag(r);
     const QJsonArray pins = r.array("pins");
     const QString pinsContext = r.context() + QStringLiteral(".pins");
     for (qsizetype i = 0; i < pins.size(); ++i) {
@@ -353,6 +374,13 @@ Wire readWire(ObjectReader r)
     w.leadA = r.enumValue("leadA", kWireLeads, WireLead::Auto);
     w.leadB = r.enumValue("leadB", kWireLeads, WireLead::Auto);
     w.schematicRouteStyle = r.enumValue("schematicRouteStyle", kRouteStyles, SchematicRouteStyle::Square);
+    w.premade = readPremadeTag(r);
+    if (const QJsonObject crimped = r.object("crimpedEnds"); !crimped.isEmpty()) {
+        ObjectReader ends(crimped, base + QStringLiteral(".crimpedEnds"));
+        for (auto [key, end] : {std::pair{"A", &w.crimpA}, std::pair{"B", &w.crimpB}})
+            if (crimped.contains(QLatin1StringView(key)))
+                *end = ends.string(key);
+    }
     const QJsonArray route = r.array("routeSegmentIds");
     for (qsizetype i = 0; i < route.size(); ++i) {
         if (!route[i].isString())
@@ -771,6 +799,7 @@ QJsonObject writeConnector(const Connector &c)
         o[u"schematicReverseRows"] = true;
     else
         o.remove(u"schematicReverseRows");
+    writePremadeTag(o, c.premade);
     QJsonArray pins;
     for (const Pin &p : c.pins)
         pins.append(writePin(p));
@@ -827,6 +856,16 @@ QJsonObject writeWire(const Wire &w)
         else
             o[key] = enumToString(kWireLeads, lead);
     }
+    writePremadeTag(o, w.premade);
+    QJsonObject crimped;
+    if (w.crimpA)
+        crimped[u"A"] = *w.crimpA;
+    if (w.crimpB)
+        crimped[u"B"] = *w.crimpB;
+    if (crimped.isEmpty())
+        o.remove(u"crimpedEnds");
+    else
+        o[u"crimpedEnds"] = crimped;
     QJsonArray route;
     for (const QString &id : w.routeSegmentIds)
         route.append(id);
@@ -1476,6 +1515,10 @@ ZipEntries serializeHarness(const Harness &h)
         harness.remove(u"copyrightOwner");
     else
         harness[u"copyrightOwner"] = h.info.copyrightOwner;
+    if (h.info.premade == PremadeKind::None)
+        harness.remove(u"premade");
+    else
+        harness[u"premade"] = enumToString(kPremadeKinds, h.info.premade);
     harness[u"units"] = unitsSymbol(h.info.units);
     harness[u"settings"] = writeSettings(h.settings);
     entries[QString(kHarnessEntry)] = QJsonDocument(harness).toJson(QJsonDocument::Indented);
@@ -1557,6 +1600,7 @@ std::optional<Harness> deserializeHarness(const ZipEntries &entries, QString *er
         h.info.revision = r.string("revision");
         h.info.author = r.string("author");
         h.info.copyrightOwner = r.string("copyrightOwner");
+        h.info.premade = r.enumValue("premade", kPremadeKinds, PremadeKind::None);
         const QString units = r.string("units");
         if (!units.isEmpty()) {
             const auto parsed = unitsFromSymbol(units);
