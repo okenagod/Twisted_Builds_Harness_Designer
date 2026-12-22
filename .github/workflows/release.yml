@@ -54,19 +54,8 @@ jobs:
         run: ctest --preset release --output-on-failure
       - name: Failing test output (QtTest writes to files; ctest showed nothing on Windows)
         if: failure()
-        run: |
-          mkdir -p test-output
-          for t in build/release/tests/tst_*.exe; do
-            n=$(basename "$t" .exe)
-            code=0; off=0
-            "$t" -o "test-output/$n.txt,txt" > /dev/null 2>&1 || code=$?
-            QT_QPA_PLATFORM=offscreen "$t" -o "test-output/$n-offscreen.txt,txt" > /dev/null 2>&1 || off=$?
-            echo "== $n: exit $code (offscreen: $off)"
-            if [ $code -ne 0 ] || [ $off -ne 0 ]; then
-              echo "---- $n ----"; cat "test-output/$n.txt" || true
-              echo "---- $n (offscreen) ----"; cat "test-output/$n-offscreen.txt" || true
-            fi
-          done
+        # Paths, working folders and environment come from ctest itself (any build layout).
+        run: python scripts/ci_test_output.py release test-output
       - name: Upload test output
         if: failure()
         uses: actions/upload-artifact@v4
