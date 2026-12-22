@@ -108,6 +108,8 @@ QString sectionTitle(CsvSection section)
         return Tr::tr("Cut list");
     case CsvSection::Supplied:
         return Tr::tr("Supplied (pre-made)");
+    case CsvSection::SpliceCoverings:
+        return Tr::tr("Splice coverings");
     case CsvSection::Cables:
         return Tr::tr("Cables");
     case CsvSection::Sleeving:
@@ -148,6 +150,8 @@ QString sectionFileName(CsvSection section)
         return QStringLiteral("cut-list");
     case CsvSection::Supplied:
         return QStringLiteral("supplied");
+    case CsvSection::SpliceCoverings:
+        return QStringLiteral("splice-coverings");
     case CsvSection::Cables:
         return QStringLiteral("cables");
     case CsvSection::Sleeving:
@@ -181,6 +185,11 @@ std::vector<QStringList> sectionRows(const Bom &bom, CsvSection section, Units u
             csv.push_back({s.circuitId, s.name, s.endA, s.endB, s.baseColor, s.stripeColor, gauge(s.gauge), s.wireTypeName,
                            s.partNumber, s.suppliedMm ? length(*s.suppliedMm, units) : QString(),
                            s.trimToMm ? length(*s.trimToMm, units) : QString()});
+        break;
+    case CsvSection::SpliceCoverings:
+        csv.push_back({Tr::tr("Splice"), Tr::tr("Covering"), Tr::tr("Part"), Tr::tr("Cut length (%1)").arg(u)});
+        for (const SpliceCoveringLine &c : bom.spliceCoverings)
+            csv.push_back({c.spliceLabel, coveringKindName(c.kind), c.part, length(c.lengthMm, units)});
         break;
     case CsvSection::CutList:
         csv.push_back({Tr::tr("Circuit ID"), Tr::tr("Wire"), Tr::tr("End A"), Tr::tr("End B"), Tr::tr("Color"), Tr::tr("Stripe"), Tr::tr("Gauge"), Tr::tr("Wire type"),
@@ -230,7 +239,11 @@ QString sectionToCsv(const Bom &bom, CsvSection section, Units units)
 
 bool sectionExported(const Bom &bom, CsvSection section)
 {
-    return section != CsvSection::Supplied || !bom.supplied.empty();
+    if (section == CsvSection::Supplied)
+        return !bom.supplied.empty();
+    if (section == CsvSection::SpliceCoverings)
+        return !bom.spliceCoverings.empty();
+    return true;
 }
 
 QString bomToCsv(const Bom &bom, Units units)

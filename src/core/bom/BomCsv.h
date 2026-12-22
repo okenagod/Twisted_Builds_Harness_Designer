@@ -7,12 +7,14 @@ namespace tbh::bom {
 
 // Supplied (#16): pre-made wires; written only when there are any (bomToCsv(), per-section
 // export), so a CSV without pre-made parts is unchanged.
-enum class CsvSection { Wires, CutList, Supplied, Cables, Sleeving, Parts, Extras };
+// SpliceCoverings (Phase 12): written only when a splice has a covering.
+enum class CsvSection { Wires, CutList, Supplied, SpliceCoverings, Cables, Sleeving, Parts, Extras };
 // Every section, in the order bomToCsv() writes them.
-inline constexpr CsvSection kCsvSections[] = {CsvSection::Wires,  CsvSection::CutList,  CsvSection::Supplied,
-                                              CsvSection::Cables, CsvSection::Sleeving, CsvSection::Parts,
-                                              CsvSection::Extras};
-// False for the Supplied section of a BOM without pre-made wires: left out of exports.
+inline constexpr CsvSection kCsvSections[] = {CsvSection::Wires,    CsvSection::CutList,
+                                              CsvSection::Supplied, CsvSection::SpliceCoverings,
+                                              CsvSection::Cables,   CsvSection::Sleeving,
+                                              CsvSection::Parts,    CsvSection::Extras};
+// False for the Supplied / Splice coverings section of a BOM without any: left out of exports.
 bool sectionExported(const Bom &bom, CsvSection section);
 
 // RFC 4180 CSV (comma separated, CRLF line ends, fields quoted when needed). Numbers use

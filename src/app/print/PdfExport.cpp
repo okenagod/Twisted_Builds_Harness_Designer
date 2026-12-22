@@ -533,6 +533,24 @@ std::vector<TableBlock> suppliedBlocks(const Harness &harness, const Library &li
     return {block};
 }
 
+// Splice covering (Phase 12): the pieces to cut for splice coverings. Empty without any.
+std::vector<TableBlock> spliceCoveringBlocks(const Harness &harness, const Library &library)
+{
+    const bom::Bom bom = bom::buildBom(harness, library);
+    if (bom.spliceCoverings.empty())
+        return {};
+    TableBlock block;
+    block.heading = Tr::tr("Splice coverings");
+    block.columns = {{Tr::tr("Splice"), 1.0, Qt::AlignLeft, false, true},
+                     {Tr::tr("Covering"), 1.2},
+                     {Tr::tr("Part"), 3.0, Qt::AlignLeft, false, true},
+                     {Tr::tr("Cut length"), 1.1, Qt::AlignRight}};
+    for (const bom::SpliceCoveringLine &c : bom.spliceCoverings)
+        block.rows.push_back({textCell(c.spliceLabel), textCell(bom::coveringKindName(c.kind)), textCell(c.part),
+                              textCell(formatLength(c.lengthMm, harness.info.units))});
+    return {block};
+}
+
 // One row per cable: what it is, its wires by circuit id, the twist and the run its wires
 // share (where the jacket or braid goes). Empty without cables.
 std::vector<TableBlock> cableBlocks(const Harness &harness)
@@ -1278,6 +1296,8 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
     const QStringList cutColumns = options.cutListColumns.isEmpty() ? cutListPrintColumnKeys() : options.cutListColumns;
     std::vector<TableBlock> cutList{cutListBlock(harness, model.library(), cutColumns)};
     for (TableBlock &block : suppliedBlocks(harness, model.library()))
+        cutList.push_back(std::move(block));
+    for (TableBlock &block : spliceCoveringBlocks(harness, model.library()))
         cutList.push_back(std::move(block));
     for (TableBlock &block : cableBlocks(harness))
         cutList.push_back(std::move(block));

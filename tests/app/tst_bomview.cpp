@@ -122,6 +122,42 @@ private slots:
         QVERIFY(row.contains(formatLength(810, Units::Millimeters)));
     }
 
+    // Splice covering (Phase 12, step 3): the Cut List tab lists the splice coverings under
+    // the wires, hidden when no splice has one; the sleeving row says which splices use it.
+    void spliceCoveringsOnTheCutListTab()
+    {
+        Document document;
+        document.model()->setUserLibrary(bomLibrary());
+        Harness h = bomSample();
+        h.info.units = Units::Millimeters;
+        document.model()->reset(h);
+        BomView view(&document);
+        QTRY_COMPARE(view.currentBom().cutList.size(), size_t(5));
+        auto *coverings = view.findChild<QTableWidget *>(u"spliceCoveringsTable"_s);
+        QVERIFY(coverings);
+        QVERIFY(coverings->isHidden());
+        h.splices[0].covering = SpliceCovering{SpliceCoveringKind::HeatShrink, u"hs"_s, {}, 30.0, ShrinkPick::Either};
+        document.model()->reset(h);
+        QTRY_COMPARE(view.currentBom().spliceCoverings.size(), size_t(1));
+        QVERIFY(!coverings->isHidden());
+        QCOMPARE(coverings->rowCount(), 1);
+        QStringList row;
+        for (int c = 0; c < coverings->columnCount(); ++c)
+            row << (coverings->item(0, c) ? coverings->item(0, c)->text() : QString());
+        QCOMPARE(row, (QStringList{u"S1"_s, u"Heat shrink"_s, u"Shrink 3/8 in"_s, formatLength(30, Units::Millimeters)}));
+        // The heat shrink sleeving row (seg3 120 + S1 30) says it covers S1.
+        auto *sleeving = view.findChild<QTableWidget *>(u"sleevingTable"_s);
+        QVERIFY(sleeving);
+        bool found = false;
+        for (int r = 0; r < sleeving->rowCount(); ++r)
+            if (sleeving->item(r, 0)->text() == u"Shrink"_s) {
+                found = true;
+                QVERIFY2(sleeving->item(r, 0)->toolTip().contains(u"S1"_s), qPrintable(sleeving->item(r, 0)->toolTip()));
+                QCOMPARE(sleeving->item(r, 2)->text(), u"2"_s); // pieces
+            }
+        QVERIFY(found);
+    }
+
     void extrasAreUndoable()
     {
         Document document;

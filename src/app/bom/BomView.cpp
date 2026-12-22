@@ -268,6 +268,14 @@ BomView::BomView(Document *document, QWidget *parent)
     m_supplied->setMaximumHeight(160);
     m_supplied->hide();
     cutLayout->addWidget(m_supplied);
+    // Splice covering (Phase 12): heat shrink / tape pieces to cut, one per splice.
+    m_spliceCoverings = makeTable({tr("Splice"), tr("Covering"), tr("Part"), tr("Cut length")}, cutPage);
+    m_spliceCoverings->setObjectName(QStringLiteral("spliceCoveringsTable"));
+    m_spliceCoverings->setAccessibleName(tr("Splice coverings"));
+    m_spliceCoverings->setToolTip(tr("The heat shrink, tape or other covering to cut for each splice."));
+    m_spliceCoverings->setMaximumHeight(160);
+    m_spliceCoverings->hide();
+    cutLayout->addWidget(m_spliceCoverings);
     m_cutSummary->setObjectName(QStringLiteral("cutSummary"));
 
     tabs->addTab(cutPage, tr("Cut List"));
@@ -388,6 +396,23 @@ void BomView::refresh()
     }
     m_supplied->setVisible(!m_bom.supplied.empty());
 
+    // Splice coverings.
+    m_spliceCoverings->setRowCount(int(m_bom.spliceCoverings.size()));
+    for (int r = 0; r < int(m_bom.spliceCoverings.size()); ++r) {
+        const bom::SpliceCoveringLine &c = m_bom.spliceCoverings[size_t(r)];
+        m_spliceCoverings->setItem(r, 0, cell(c.spliceLabel));
+        m_spliceCoverings->setItem(r, 1, cell(bom::coveringKindName(c.kind)));
+        auto *part = cell(c.part);
+        if (!c.resolved)
+            flag(part, c.sleevingId.isEmpty() ? tr("Auto found no heat shrink in the parts library that fits the wires here.")
+                                              : tr("This part is not in the parts library."));
+        else if (c.automatic)
+            part->setToolTip(tr("Picked by Auto"));
+        m_spliceCoverings->setItem(r, 2, part);
+        m_spliceCoverings->setItem(r, 3, cell(formatLength(c.lengthMm, units), true));
+    }
+    m_spliceCoverings->setVisible(!m_bom.spliceCoverings.empty());
+
     // In cutting order, so # is the order the printed cut list uses.
     const std::vector<bom::CutLine> cutLines = bom::cutListInCuttingOrder(m_bom.cutList);
     m_cutList->setSortingEnabled(false);
@@ -451,7 +476,11 @@ void BomView::refresh()
         const bom::SleevingLine &s = m_bom.sleeving[size_t(r)];
         auto *family = cell(s.family);
         if (!s.known)
-            flag(family, tr("This sleeving is not in the parts library."));
+            flag(family, s.sleevingId.isEmpty() ? tr("Auto found no heat shrink in the parts library that fits these "
+                                                     "splices: %1.").arg(s.splices.join(QStringLiteral(", ")))
+                                                : tr("This sleeving is not in the parts library."));
+        else if (!s.splices.isEmpty())
+            family->setToolTip(tr("Includes the covering over splices %1.").arg(s.splices.join(QStringLiteral(", "))));
         m_sleeving->setItem(r, 0, family);
         m_sleeving->setItem(r, 1, cell(s.known ? s.sizeLabel : tr("(not in library)")));
         m_sleeving->setItem(r, 2, cell(QString::number(s.pieces), true));
@@ -583,7 +612,7 @@ void BomView::applyPreferences()
 
 std::vector<QTableWidget *> BomView::tables() const
 {
-    return {m_wires, m_cutList, m_supplied, m_cables, m_sleeving, m_parts, m_extras};
+    return {m_wires, m_cutList, m_supplied, m_spliceCoverings, m_cables, m_sleeving, m_parts, m_extras};
 }
 
 void BomView::setTextSizeSetting(TextSizeSetting setting)

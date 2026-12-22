@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "bom/Bom.h"
 
+#include "calc/Bundle.h"
 #include "calc/Protection.h"
 #include "calc/WireLength.h"
 #include "model/Queries.h"
 
+#include <QCoreApplication>
 #include <QHash>
 #include <QSet>
 
@@ -23,6 +25,21 @@ QString cutLineNote(const CutLine &line, const QString &notRouted, const QString
         parts << manual;
     parts << line.pinNotes;
     return parts.join(QStringLiteral("; "));
+}
+
+QString coveringKindName(SpliceCoveringKind kind)
+{
+    switch (kind) {
+    case SpliceCoveringKind::None:
+        return {};
+    case SpliceCoveringKind::HeatShrink:
+        return QCoreApplication::translate("tbh::bom", "Heat shrink");
+    case SpliceCoveringKind::Tape:
+        return QCoreApplication::translate("tbh::bom", "Tape");
+    case SpliceCoveringKind::Other:
+        return QCoreApplication::translate("tbh::bom", "Other");
+    }
+    return {};
 }
 
 int Bom::flaggedCount() const
@@ -315,6 +332,64 @@ Bom buildBom(const Harness &harness, const Library &library)
     for (const LayoutAccessory &a : harness.accessories) {
         if (a.kind == AccessoryKind::Label)
             addSleeving(a.coverSleevingId, a.coverLengthMm);
+    }
+    // Splice coverings (Phase 12): one piece per splice, on the sleeving line of its part
+    // (Auto: the heat shrink it picks). Typed text without a library part gets a line of its
+    // own, named as typed; Auto finding nothing gets a flagged line, so it is not missed.
+    for (const Splice &splice : harness.splices) {
+        const SpliceCovering &covering = splice.covering;
+        if (covering.kind == SpliceCoveringKind::None)
+            continue;
+        const calc::SpliceCoveringPick pick = calc::spliceCoveringPart(harness, library, splice);
+        SpliceCoveringLine cut;
+        cut.spliceId = splice.id;
+        cut.spliceLabel = splice.label;
+        cut.kind = covering.kind;
+        cut.automatic = pick.automatic;
+        cut.lengthMm = covering.lengthMm;
+        QString key;
+        if (pick.sleeving) {
+            key = pick.sleeving->id;
+            cut.sleevingId = key;
+            cut.part = (pick.sleeving->family + u' ' + pick.sleeving->sizeLabel).trimmed();
+            if (!covering.text.isEmpty())
+                cut.part += QStringLiteral(" (%1)").arg(covering.text);
+            addSleeving(key, covering.lengthMm);
+        } else if (!covering.sleevingId.isEmpty()) { // chosen, not in the library
+            key = covering.sleevingId;
+            cut.sleevingId = key;
+            cut.part = key;
+            cut.resolved = false;
+            addSleeving(key, covering.lengthMm);
+        } else if (pick.automatic) {
+            key = QStringLiteral("\x01auto-none");
+            cut.part = QCoreApplication::translate("tbh::bom", "Heat shrink (Auto: none fits)");
+            cut.resolved = false;
+            if (!sleevingIndex.contains(key)) {
+                sleevingIndex.emplace(key, bom.sleeving.size());
+                SleevingLine line;
+                line.family = cut.part;
+                line.known = false;
+                bom.sleeving.push_back(line);
+            }
+            SleevingLine &line = bom.sleeving[sleevingIndex.at(key)];
+            ++line.pieces;
+            line.lengthMm += covering.lengthMm;
+        } else { // tape / other as typed
+            key = QStringLiteral("\x01text:") + covering.text;
+            cut.part = covering.text;
+            if (!sleevingIndex.contains(key)) {
+                sleevingIndex.emplace(key, bom.sleeving.size());
+                SleevingLine line;
+                line.family = covering.text;
+                bom.sleeving.push_back(line);
+            }
+            SleevingLine &line = bom.sleeving[sleevingIndex.at(key)];
+            ++line.pieces;
+            line.lengthMm += covering.lengthMm;
+        }
+        bom.sleeving[sleevingIndex.at(key)].splices << splice.label;
+        bom.spliceCoverings.push_back(cut);
     }
     for (SleevingLine &line : bom.sleeving)
         line.lengthWithWasteMm = line.lengthMm * (1.0 + settings.wasteFactorSleevingPercent / 100.0);

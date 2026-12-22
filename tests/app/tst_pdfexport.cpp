@@ -1212,6 +1212,35 @@ private slots:
         }
     }
 
+    // Splice covering (Phase 12, step 3): the cut list sheet lists the pieces to cut for
+    // splice coverings in a "Splice coverings" table after the wires (and supplied wires):
+    // splice, covering, part, cut length. Without coverings the sheet is as before.
+    void spliceCoveringsPrint()
+    {
+        Harness h = bomSample();
+        h.splices[0].covering = SpliceCovering{SpliceCoveringKind::Tape, {}, u"Vinyl tape"_s, 40.0, ShrinkPick::Either};
+        HarnessModel model;
+        model.reset(h);
+        for (PrintContent content : {PrintContent::BuildPackage, PrintContent::CutList}) {
+            RecordingPrinter printer;
+            const int count = paintSheets(model, printer, content, PdfExportOptions{}, nullptr);
+            QStringList cut;
+            for (int i = 0; i < count; ++i) {
+                const QStringList page = printer.pageText(size_t(i)).split(u'\n');
+                if (page.contains(u"Wire Cut List"_s))
+                    cut << page;
+            }
+            const qsizetype heading = cut.indexOf(u"Splice coverings"_s);
+            QVERIFY(heading > 0);
+            const QStringList after = cut.mid(heading);
+            for (const QString &text : {u"Splice"_s, u"Covering"_s, u"Cut length"_s, u"S1"_s, u"Tape"_s, u"Vinyl tape"_s,
+                                        u"1.57 in"_s}) // 40 mm
+                QVERIFY2(after.contains(text), qPrintable(text + u": "_s + after.join(u" | "_s)));
+            for (const QString &t : cut)
+                QVERIFY2(!t.endsWith(u"\u2026"_s), qPrintable(t));
+        }
+    }
+
     // #16 (Phase 12 step 3c): a pigtail's connector heading on the pinouts says which pre-made
     // part it is ("Pre-made: PT-1"). A share-safe copy with part numbers hidden says only
     // "Pre-made", and its wires stay supplied (not cut). Untagged headings are as before.

@@ -140,6 +140,70 @@ private slots:
         QCOMPARE(bom.sleeving[2].lengthMm, 80.0);
     }
 
+    // Splice covering (Phase 12, step 3): each splice covering is one piece of its part,
+    // counted with the sleeving (same lines, pieces, length and waste), and listed per splice
+    // for the cut list. Hand-worked on bomSample (S1 has w2 18 AWG and w3 20 AWG, estimated
+    // ODs 2.18 and 1.93 mm): packing 0.3: D = sqrt((2.18^2 + 1.93^2) / 0.3) = 5.32 mm, 10 %
+    // margin 5.85: hs (9.5 / 4.8) goes over and grips: Auto picks hs. seg3 already has 120 of
+    // hs: hs = 3 pieces, 120 + 25.4 + 30 = 175.4 mm, with 5 % waste 184.17.
+    void spliceCoverings()
+    {
+        Harness h = bomSample();
+        h.settings.packingFactor = 0.3;
+        h.splices[0].covering = SpliceCovering{SpliceCoveringKind::HeatShrink, {}, {}, 25.4, ShrinkPick::Either};
+        Splice s2{u"sp2"_s, u"S2"_s, u"SPL-1"_s, {}};
+        s2.covering = SpliceCovering{SpliceCoveringKind::HeatShrink, u"hs"_s, {}, 30.0, ShrinkPick::Either};
+        Splice s3{u"sp3"_s, u"S3"_s, u"SPL-1"_s, {}};
+        s3.covering = SpliceCovering{SpliceCoveringKind::Tape, {}, u"Vinyl tape"_s, 40.0, ShrinkPick::Either};
+        Splice s4{u"sp4"_s, u"S4"_s, u"SPL-1"_s, {}}; // no wires: Auto finds nothing that grips
+        s4.covering = SpliceCovering{SpliceCoveringKind::HeatShrink, {}, {}, 25.4, ShrinkPick::Either};
+        Splice s5{u"sp5"_s, u"S5"_s, u"SPL-1"_s, {}}; // none: not listed
+        h.splices.insert(h.splices.end(), {s2, s3, s4, s5});
+        const Bom bom = buildBom(h, bomLibrary());
+
+        auto line = [&](const QString &family) -> const SleevingLine * {
+            for (const SleevingLine &s : bom.sleeving)
+                if (s.family == family)
+                    return &s;
+            return nullptr;
+        };
+        const SleevingLine *shrink = line(u"Shrink"_s);
+        QVERIFY(shrink);
+        QCOMPARE(shrink->pieces, 3);
+        QCOMPARE(shrink->lengthMm, 175.4);
+        QVERIFY(std::abs(shrink->lengthWithWasteMm - 184.17) < 1e-9);
+        QCOMPARE(shrink->splices, (QStringList{u"S1"_s, u"S2"_s}));
+        // Text only: its own line, named as typed, not flagged.
+        const SleevingLine *tape = line(u"Vinyl tape"_s);
+        QVERIFY(tape && tape->known);
+        QCOMPARE(tape->pieces, 1);
+        QCOMPARE(tape->lengthMm, 40.0);
+        QCOMPARE(tape->splices, QStringList{u"S3"_s});
+        // Auto with nothing that fits: a flagged line, so it is not missed.
+        const SleevingLine *none = line(u"Heat shrink (Auto: none fits)"_s);
+        QVERIFY(none && !none->known);
+        QCOMPARE(none->splices, QStringList{u"S4"_s});
+        QCOMPARE(bom.flaggedCount(), buildBom(bomSample(), bomLibrary()).flaggedCount() + 1);
+
+        // The cut list's Splice coverings, in splice order; S5 (none) left out.
+        QCOMPARE(bom.spliceCoverings.size(), size_t(4));
+        const SpliceCoveringLine &c1 = bom.spliceCoverings[0];
+        QCOMPARE(c1.spliceLabel, u"S1"_s);
+        QCOMPARE(c1.kind, SpliceCoveringKind::HeatShrink);
+        QCOMPARE(c1.part, u"Shrink 3/8 in"_s);
+        QVERIFY(c1.automatic && c1.resolved);
+        QCOMPARE(c1.lengthMm, 25.4);
+        QVERIFY(!bom.spliceCoverings[1].automatic);
+        QCOMPARE(bom.spliceCoverings[2].part, u"Vinyl tape"_s);
+        QVERIFY(!bom.spliceCoverings[3].resolved);
+
+        // CSV: a Splice coverings section only when a splice has one (default CSV unchanged).
+        const QString csv = bomToCsv(bom, Units::Millimeters);
+        QVERIFY(csv.contains(u"Splice coverings"_s));
+        QVERIFY(csv.contains(u"S3"_s) && csv.contains(u"Vinyl tape"_s));
+        QVERIFY(!bomToCsv(buildBom(bomSample(), bomLibrary()), Units::Millimeters).contains(u"Splice coverings"_s));
+    }
+
     // One sleeve runs on through a splice or a bend (a point with only those two segments):
     // one piece. Branch points with three or more segments and connectors end a piece.
     void sleevingRunsThroughSplicesAndBends()

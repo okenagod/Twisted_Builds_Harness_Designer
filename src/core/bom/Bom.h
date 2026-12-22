@@ -103,6 +103,23 @@ struct SleevingLine
         bool operator==(const ManualCut &) const = default;
     };
     std::vector<ManualCut> manualCuts;
+    QStringList splices; // splice coverings cut from it: the splices' labels, in splice order
+};
+
+// "Heat shrink", "Tape", "Other" (empty for none), as printed and exported.
+QString coveringKindName(SpliceCoveringKind kind);
+
+// Splice covering (Phase 12): one piece over one splice, for the cut list.
+struct SpliceCoveringLine
+{
+    QString spliceId;
+    QString spliceLabel;
+    SpliceCoveringKind kind = SpliceCoveringKind::None;
+    QString sleevingId; // the library part used (Auto: the one it picked); empty = none
+    QString part;       // what to cut: "<family> <size>", the typed text, or both
+    bool automatic = false; // heat shrink picked by Auto
+    bool resolved = true;   // false: Auto found none, or the chosen part is not in the library
+    double lengthMm = 0;
 };
 
 // Accessory: a housing's wedgelock, TPA, CPA... (ConnectorPart::accessories).
@@ -127,6 +144,7 @@ struct Bom
     std::vector<SuppliedLine> supplied; // #16: pre-made wires, in harness order
     std::vector<CableLine> cables;
     std::vector<SleevingLine> sleeving;
+    std::vector<SpliceCoveringLine> spliceCoverings; // splices with a covering, in splice order
     std::vector<PartLine> parts;
     std::vector<BomExtra> extras;
 
