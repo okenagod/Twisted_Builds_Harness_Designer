@@ -98,9 +98,30 @@ Existing user libraries get these once on the first start of v0.1.3 (seed key
 - **Deutsch wedgelocks** as the `accessories` of the seeded DT, DTM and DTP housings (and their
   -E007 / -E008 / -EE01 variants): DT `W<n>P` (receptacles, DT04) / `W<n>S` (plugs, DT06),
   DTM `WM-<n>P` / `WM-<n>S`, DTP `WP-<n>P` / `WP-<n>S`, where `<n>` is the way count
-  (2, 3, 4, 6, 8, 12). These follow Deutsch's usual naming and were entered without checking a
-  catalog or distributor listing. Color and suffix variants (e.g. `W2S-P012`) are not listed.
-  **Check them against the Deutsch drawing for your housing before ordering.**
+  (2, 3, 4, 6, 8, 12). Color and suffix variants (e.g. `W2S-P012`) are not listed.
+
+  **Checked 2026-12-22** against distributor listings and TE's indexed product pages (te.com
+  blocks scripted access). Status per number:
+
+  | Wedgelocks | Housings | Status | Source |
+  | --- | --- | --- | --- |
+  | W2P W3P W4P W6P W8P W12P | DT04-2P … DT04-12PA | Confirmed ("Standard" for each way count) | [ConnectorRoute, DT receptacle wedgelocks](https://connectorroute.com/en/connectors/deutsch-dt/dt/dt-wedgelock-receptacle/) |
+  | W2S W3S W4S W6S W8S W12S | DT06-2S … DT06-12SA (grey) | Confirmed ("Standard, Grey"; black plugs take `-P012`) | [ConnectorRoute, DT plug wedgelocks](https://connectorroute.com/en/connectors/deutsch-dt/dt/dt-wedgelock-plug/) |
+  | WM-2P WM-3P WM-4P WM-6P WM-8P WM-12P | DTM04-2P … DTM04-12PA | Confirmed | [ConnectorRoute, DTM receptacle wedgelocks](https://connectorroute.com/en/connectors/deutsch-dt/dtm/dtm-wedgelock-receptacle/) |
+  | WM-2S WM-3S WM-4S WM-6S WM-8S WM-12S | DTM06-2S … DTM06-12SA | Confirmed | [ConnectorRoute, DTM plug wedgelocks](https://connectorroute.com/en/connectors/deutsch-dt/dtm/dtm-wedgelock-plug/) |
+  | WP-2P | DTP04-2P | Confirmed | [DigiKey WP-2P](https://www.digikey.com/en/products/detail/te-connectivity-deutsch-ict-connectors/WP-2P/6566620) ("For DTP Series Receptacles", associated with DTP04-2P) |
+  | WP-2S | DTP06-2S | Confirmed | [DigiKey WP-2S](https://www.digikey.com/en/products/detail/te-connectivity-deutsch-ict-connectors/WP-2S/6566621) |
+  | WP-4P | DTP04-4P | Confirmed | [DigiKey WP-4P](https://www.digikey.com/en/products/detail/te-connectivity-deutsch-ict-connectors/WP-4P/6566622) |
+  | WP-4S | DTP06-4S | Confirmed | [DigiKey WP-4S](https://www.digikey.com/en/products/detail/te-connectivity-deutsch-ict-connectors/WP-4S/6566623) |
+  | W2S, W12S | DT06-2S-E008, DT06-12SA-E008 | Confirmed ("Required Wedgelock") | DeutschConnector.com "DT06-2S-E008 Plug Assembly" and "DT06-12SA-E008 Plug Assembly" pages (search the part number there) |
+  | WM-2S, WM-12S | DTM06-2S-E007, DTM06-12SA-E007 | Confirmed | [DeutschConnector.com DTM06-12SA-E007](https://www.deutschconnector.com/products/deutsch_connector_replacement_parts/deutsch_dtm_replacement_parts/deutsch_dtm_12-way_replacement_parts/DTM06-12SA-E007/) (WM-12S); DTM06-2S-E007 kit listing (WM-2S) |
+  | W3P, W4S, W6S, W8S | DT04-3P-E008, DT06-4S-E008, DT06-6S-E008, DT06-08SA-E008 | Same as the plain housing by the pattern above, **not checked one by one** | — |
+  | WM-2P, WM-3S, WM-4S, WM-6S, WM-8S | DTM04-2P-E007, DTM06-3S/4S/6S/08SA-E007 | Same as the plain housing by the pattern above, **not checked one by one** | — |
+  | WP-2S, WP-4S | DTP06-2S-EE01, DTP06-4S-EE01 | **Unconfirmed**: -EE01 is a black (enhanced) plug; no listing found that names its wedgelock | — |
+
+  No number had to change. The housings stay marked approximate as a whole (their terminals,
+  seals and plugs are not all checked). **For the unconfirmed rows, check the Deutsch drawing
+  for your housing before ordering.**
 
 ### Metric ratings of the Deutsch solid contacts (v0.1.3)
 
