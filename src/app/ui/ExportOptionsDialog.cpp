@@ -29,6 +29,7 @@ namespace {
 constexpr auto kPageSizeKey = "export/pdfPageSize";
 constexpr auto kNotesKey = "export/notes";
 constexpr auto kBomKey = "export/bom";
+constexpr auto kBalloonsKey = "export/balloons";
 constexpr auto kFlagNotesKey = "export/flagNotes";
 constexpr auto kLayoutKey = "export/layout";
 constexpr auto kSchematicKey = "export/schematic";
@@ -45,7 +46,7 @@ constexpr auto kPresetsKey = "export/presets";
 const QStringList &choiceKeys()
 {
     static const QStringList keys = {u"layout"_s, u"schematic"_s, u"cutList"_s, u"pinouts"_s, u"bom"_s,
-                                     u"description"_s, u"flagNotes"_s, u"hidePartNumbers"_s,
+                                     u"description"_s, u"flagNotes"_s, u"balloons"_s, u"hidePartNumbers"_s,
                                      u"hideManufacturers"_s, u"hideLengths"_s, u"notice"_s, u"noticeText"_s};
     return keys;
 }
@@ -156,6 +157,20 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
         m_pinouts = addSheet(tr("P&inouts"), saved.pinouts, tr("A pin table for each connector"));
         m_bom = addSheet(tr("&Bill of materials (parts, wire, cables, sleeving, other items)"), saved.bom,
                          tr("BOM sheets after the pinouts, as on the BOM tab"));
+        // BOM balloons (Phase 10 item 2), on the BOM's row: the numbers point into the BOM, so
+        // they are only offered with it.
+        m_balloons = new QCheckBox(tr("with item ball&oons"), sheetsBox);
+        m_balloons->setToolTip(tr("Numbered circles at the parts on the layout sheet; the same numbers in an Item "
+                                  "column of the bill of materials"));
+        m_balloons->setChecked(saved.balloons);
+        m_balloons->setEnabled(saved.bom);
+        connect(m_bom, &QCheckBox::toggled, m_balloons, &QWidget::setEnabled);
+        sheetsLayout->removeWidget(m_bom);
+        auto *bomRow = new QHBoxLayout;
+        bomRow->addWidget(m_bom);
+        bomRow->addWidget(m_balloons);
+        bomRow->addStretch();
+        sheetsLayout->addLayout(bomRow);
         m_noSheets = new QLabel(tr("Choose at least one sheet."), sheetsBox);
         sheetsLayout->addWidget(m_noSheets);
         layout->addWidget(sheetsBox);
@@ -169,6 +184,7 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
         m_flagNotes = new QCheckBox(tr("&Flag notes (numbered symbols on the layout, their text in the Notes box)"), box);
         m_flagNotes->setChecked(saved.flagNotes);
         boxLayout->addWidget(m_flagNotes);
+
         layout->addWidget(box);
 
         // Phase 9 D: copies for customers, without what it takes to build the harness.
@@ -211,7 +227,7 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
 
 QList<QCheckBox *> ExportOptionsDialog::choiceBoxes() const
 {
-    return {m_layout, m_schematic, m_cutList, m_pinouts, m_bom, m_notes, m_flagNotes,
+    return {m_layout, m_schematic, m_cutList, m_pinouts, m_bom, m_notes, m_flagNotes, m_balloons,
             m_hidePartNumbers, m_hideManufacturers, m_hideLengths, m_notice};
 }
 
@@ -243,6 +259,7 @@ QVariantMap ExportOptionsDialog::choicesOf(const PdfExportOptions &o)
             {u"bom"_s, o.bom},
             {u"description"_s, o.description},
             {u"flagNotes"_s, o.flagNotes},
+            {u"balloons"_s, o.balloons},
             {u"hidePartNumbers"_s, o.hidePartNumbers},
             {u"hideManufacturers"_s, o.hideManufacturers},
             {u"hideLengths"_s, o.hideLengths},
@@ -263,6 +280,7 @@ void ExportOptionsDialog::applyChoices(const QVariantMap &c, PdfExportOptions &o
     flag(u"bom"_s, o.bom);
     flag(u"description"_s, o.description);
     flag(u"flagNotes"_s, o.flagNotes);
+    flag(u"balloons"_s, o.balloons);
     flag(u"hidePartNumbers"_s, o.hidePartNumbers);
     flag(u"hideManufacturers"_s, o.hideManufacturers);
     flag(u"hideLengths"_s, o.hideLengths);
@@ -281,6 +299,7 @@ void ExportOptionsDialog::setChoices(const PdfExportOptions &o)
     m_bom->setChecked(o.bom);
     m_notes->setChecked(o.description);
     m_flagNotes->setChecked(o.flagNotes);
+    m_balloons->setChecked(o.balloons);
     m_hidePartNumbers->setChecked(o.hidePartNumbers);
     m_hideManufacturers->setChecked(o.hideManufacturers);
     m_hideLengths->setChecked(o.hideLengths);
@@ -441,6 +460,8 @@ void ExportOptionsDialog::applyTo(PdfExportOptions &options) const
         options.bom = m_bom->isChecked();
     if (m_flagNotes)
         options.flagNotes = m_flagNotes->isChecked();
+    if (m_balloons)
+        options.balloons = m_balloons->isChecked();
     if (m_hidePartNumbers) {
         options.hidePartNumbers = m_hidePartNumbers->isChecked();
         options.hideManufacturers = m_hideManufacturers->isChecked();
@@ -467,6 +488,8 @@ void ExportOptionsDialog::save() const
         settings.setValue(QLatin1StringView(kBomKey), m_bom->isChecked());
     if (m_flagNotes)
         settings.setValue(QLatin1StringView(kFlagNotesKey), m_flagNotes->isChecked());
+    if (m_balloons)
+        settings.setValue(QLatin1StringView(kBalloonsKey), m_balloons->isChecked());
     if (m_hidePartNumbers) {
         settings.setValue(QLatin1StringView(kHidePartNumbersKey), m_hidePartNumbers->isChecked());
         settings.setValue(QLatin1StringView(kHideManufacturersKey), m_hideManufacturers->isChecked());
@@ -505,6 +528,7 @@ void ExportOptionsDialog::applySaved(PdfExportOptions &options)
     options.description = settings.value(QLatin1StringView(kNotesKey), PdfExportOptions{}.description).toBool();
     options.bom = settings.value(QLatin1StringView(kBomKey), PdfExportOptions{}.bom).toBool();
     options.flagNotes = settings.value(QLatin1StringView(kFlagNotesKey), PdfExportOptions{}.flagNotes).toBool();
+    options.balloons = settings.value(QLatin1StringView(kBalloonsKey), PdfExportOptions{}.balloons).toBool();
     options.layout = settings.value(QLatin1StringView(kLayoutKey), PdfExportOptions{}.layout).toBool();
     options.schematic = settings.value(QLatin1StringView(kSchematicKey), PdfExportOptions{}.schematic).toBool();
     options.cutList = settings.value(QLatin1StringView(kCutListKey), PdfExportOptions{}.cutList).toBool();
