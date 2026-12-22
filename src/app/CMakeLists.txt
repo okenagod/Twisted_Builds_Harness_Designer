@@ -20,6 +20,7 @@ add_library(tbh_app_lib STATIC
     layout/LayoutScene.h layout/LayoutScene.cpp
     layout/LayoutView.h layout/LayoutView.cpp
     print/PdfExport.h print/PdfExport.cpp
+    schematic/MultiWire.h schematic/MultiWire.cpp
     schematic/SchematicItems.h schematic/SchematicItems.cpp
     schematic/SchematicScene.h schematic/SchematicScene.cpp
     schematic/SchematicView.h schematic/SchematicView.cpp

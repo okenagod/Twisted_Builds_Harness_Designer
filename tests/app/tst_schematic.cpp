@@ -13,6 +13,7 @@
 #include "io/TbhFile.h"
 #include "model/Queries.h"
 #include "model/Fragment.h"
+#include "schematic/MultiWire.h"
 #include "schematic/SchematicScene.h"
 #include "schematic/SchematicView.h"
 #include "schematic/WireRouting.h"
@@ -600,6 +601,44 @@ private slots:
         // A click without dragging only selects.
         QTest::mouseClick(f.view.viewport(), Qt::LeftButton, {}, from);
         QCOMPARE(f.model()->harness().wires.size(), size_t(2));
+    }
+
+    // Phase 11 item 7 step 1 (#15, draw several wires at once): the plan for a group, to the
+    // design note's (a) answers. Hand-worked: pins at y 100 / 60 / 80 (x 0) and one at y 60 on
+    // a connector to the right (x 400) come out 60@0, 60@400, 80, 100 (D11-7-1 a).
+    void multiWirePlan()
+    {
+        const PinRef a{u"J1"_s, u"1"_s}, b{u"J1"_s, u"2"_s}, c{u"J1"_s, u"3"_s}, d{u"J3"_s, u"1"_s};
+        const std::vector<PinRef> order =
+            sourcesInDrawnOrder({{a, QPointF(0, 100)}, {b, QPointF(0, 60)}, {c, QPointF(0, 80)}, {d, QPointF(400, 60)}});
+        QCOMPARE(order, (std::vector<PinRef>{b, d, c, a}));
+        // Reverse Rows: the drawn positions are flipped, so is the order.
+        QCOMPARE(sourcesInDrawnOrder({{a, QPointF(0, 100)}, {b, QPointF(0, 80)}, {c, QPointF(0, 60)}}),
+                 (std::vector<PinRef>{c, b, a}));
+
+        // Dropped on J2 pin 5 with pins 5, 6, 7 shown below it: wire k -> k-th pin.
+        const std::vector<PinRef> three{a, b, c};
+        MultiWirePlan plan = planToConnector(three, u"J2"_s, {u"5"_s, u"6"_s, u"7"_s, u"8"_s});
+        QVERIFY(plan.fits());
+        QCOMPARE(plan.available, 4);
+        QCOMPARE(plan.ends, (std::vector<WireEnd>{PinRef{u"J2"_s, u"5"_s}, PinRef{u"J2"_s, u"6"_s},
+                                                   PinRef{u"J2"_s, u"7"_s}}));
+        // Exactly enough pins fits.
+        QVERIFY(planToConnector(three, u"J2"_s, {u"5"_s, u"6"_s, u"7"_s}).fits());
+        // D11-7-2 (a): one pin short refuses the whole group, and says how many there are.
+        plan = planToConnector(three, u"J2"_s, {u"7"_s, u"8"_s});
+        QVERIFY(!plan.fits());
+        QVERIFY(plan.ends.empty());
+        QCOMPARE(plan.available, 2);
+        // A wire may not end on its own pin: dropped on the group's own first pin, wire 1
+        // would; two rows further down every wire has a different pin.
+        QVERIFY(!planToConnector(three, u"J1"_s, {u"1"_s, u"2"_s, u"3"_s}).fits());
+        QVERIFY(planToConnector({a, b}, u"J1"_s, {u"3"_s, u"4"_s}).fits());
+
+        // D11-7-3 (a): flying leads stacked one row pitch apart from the drop point down.
+        QCOMPARE(flyingLeadPositions(QPointF(500, 200), 3, 20),
+                 (std::vector<QPointF>{QPointF(500, 200), QPointF(500, 220), QPointF(500, 240)}));
+        QVERIFY(flyingLeadPositions(QPointF(500, 200), 0, 20).empty());
     }
 
     // Phase 11 item 4 (#14, "new wires overlap vertically"): a newly drawn wire whose vertical
