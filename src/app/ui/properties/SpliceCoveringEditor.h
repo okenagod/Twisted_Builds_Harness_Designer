@@ -6,6 +6,7 @@
 #include <QWidget>
 
 class QComboBox;
+class QFormLayout;
 class QLabel;
 class QLineEdit;
 
@@ -27,7 +28,10 @@ class SpliceCoveringEditor : public QWidget
     Q_OBJECT
 
 public:
-    explicit SpliceCoveringEditor(const QString &namePrefix = QString(), QWidget *parent = nullptr);
+    // `into`: add the rows to this form (so the fields line up with the form's other rows)
+    // instead of a form of its own.
+    explicit SpliceCoveringEditor(const QString &namePrefix = QString(), QWidget *parent = nullptr,
+                                  QFormLayout *into = nullptr);
 
     // The library whose sleeving entries are offered (nullptr = none); refills the part list.
     void setLibrary(const Library *library);

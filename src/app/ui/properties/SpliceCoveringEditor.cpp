@@ -24,7 +24,7 @@ QString accessible(const QString &prefix, const QString &name)
 
 } // namespace
 
-SpliceCoveringEditor::SpliceCoveringEditor(const QString &namePrefix, QWidget *parent)
+SpliceCoveringEditor::SpliceCoveringEditor(const QString &namePrefix, QWidget *parent, QFormLayout *into)
     : QWidget(parent)
     , m_kind(new QComboBox(this))
     , m_part(new QComboBox(this))
@@ -61,8 +61,14 @@ SpliceCoveringEditor::SpliceCoveringEditor(const QString &namePrefix, QWidget *p
     m_fit->setWordWrap(true);
     m_fit->hide();
 
-    auto *form = new QFormLayout(this);
-    form->setContentsMargins(0, 0, 0, 0);
+    // In the caller's form (fields line up with its rows), or a form of its own.
+    QFormLayout *form = into;
+    if (!form) {
+        form = new QFormLayout(this);
+        form->setContentsMargins(0, 0, 0, 0);
+    } else {
+        hide(); // the controls live in the caller's form; this widget only owns the logic
+    }
     form->addRow(tr("Co&vering:"), m_kind);
     form->addRow(tr("Covering pa&rt:"), m_part);
     form->addRow(tr("Covering te&xt:"), m_text);

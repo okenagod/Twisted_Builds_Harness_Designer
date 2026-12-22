@@ -490,14 +490,13 @@ SplicePanel::SplicePanel(Document *document, QWidget *parent)
     , m_label(new QLineEdit(this))
     , m_partNumber(new QLineEdit(this))
     , m_symbol(symbolCombo(this))
-    , m_covering(new SpliceCoveringEditor(QString(), this))
     , m_connections(new ConnectionPointsBox(document, this))
 {
     auto *form = new QFormLayout(this);
     form->addRow(tr("&Label:"), m_label);
     form->addRow(tr("&Part number:"), m_partNumber);
     form->addRow(tr("S&ymbol:"), m_symbol);
-    form->addRow(m_covering);
+    m_covering = new SpliceCoveringEditor(QString(), this, form); // rows line up with the ones above
     form->addRow(m_connections);
     connect(m_covering, &SpliceCoveringEditor::edited, this, [this](const QString &what) {
         const Splice *current = m_document->model()->find<Splice>(m_id);
