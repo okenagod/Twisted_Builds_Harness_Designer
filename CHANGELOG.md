@@ -2,6 +2,12 @@
 
 ## 0.1.3
 
+> **A note from Twisted Builds LLC:** we are releasing v0.1.3 earlier than planned. Our latest
+> wiring harness design work needs features that are in this version, so we are putting it to use
+> now, and we would rather share it with everyone than keep it to ourselves. If something does not
+> work the way you expect, please
+> [open an issue](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues).
+
 ### Printing and PDF export
 - **The harness description prints** ([#9](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/9)):
   in full in a *Notes* box beside the title block on the layout sheet, and if you tick *also in
@@ -169,19 +175,10 @@
   it. On a read-only stick you get one warning and the computer's usual places are used.
   *Help > About* shows the mode and the data folder.
 
-### Fixed
-- **Emptying a wire's *Length override* works.** Clearing the field left the old length in
-  place; it now goes back to the calculated length.
-- **Enter in a *Length override* nobody typed in changes nothing.** With several wires selected
-  whose lengths differ, pressing Enter in the empty "(multiple)" field cleared all of them.
+### Bug fixes
+Also fixed, described above: the description that never printed (#9), new wires stacked on one
+line (#14) and metric wire flagged on AWG-rated contacts.
 
-### Compatibility
-- No schema change: files saved by 0.1.3 open in 0.1.2, which keeps the new information
-  (connection points, flag notes, accessories) when it saves. Older files open as before.
-- The export choices, logo, title block text and library folders are kept in your settings,
-  not in harness files.
-
-### Fixes from hands-on testing
 - **No more short cut lengths:** a wire whose route passes a branch with no length yet has no
   cut length. The cut list, BOM, PDF, CSV and wire Properties say so, instead of adding up only
   the branches that have one. A typed length override still counts.
@@ -209,6 +206,16 @@
   calls every heat shrink too loose; Enter on a *Wired to* suggestion finishes the cell; the
   Project panel follows the selected connector; Tab reaches *Copyright owner*; Alt keys of
   Properties no longer clash with the Place, File, Edit and Arrange menus.
+- **Emptying a wire's *Length override* works.** Clearing the field left the old length in
+  place; it now goes back to the calculated length.
+- **Enter in a *Length override* nobody typed in changes nothing.** With several wires selected
+  whose lengths differ, pressing Enter in the empty "(multiple)" field cleared all of them.
+
+### Compatibility
+- No schema change: files saved by 0.1.3 open in 0.1.2, which keeps the new information
+  (connection points, flag notes, accessories) when it saves. Older files open as before.
+- The export choices, logo, title block text and library folders are kept in your settings,
+  not in harness files.
 
 ## 0.1.2
 

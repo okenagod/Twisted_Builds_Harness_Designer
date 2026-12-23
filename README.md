@@ -16,20 +16,92 @@ roadmap, and [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 ## What's new in 0.1.3
 
-- **Build package options:** pick what the PDF and printout include: the harness
-  description, numbered **flag notes** from the layout, and **bill of materials** sheets.
-  Your **logo and company text** go on every title block (*Edit > Preferences > Printing*).
-- **Connection points** on splices, flying leads and eyelets, numbered like connector pins.
-- **Parts library:** parts that fit several contact sizes, and housing **accessories**
-  (wedgelocks, TPA, CPA) counted in the BOM, with Deutsch wedgelocks included (approximate).
-- **Shared parts libraries:** add library folders on a shared drive, USB stick or git
-  checkout in *Edit > Preferences > Parts Libraries*; *File > Reload Parts Libraries*.
-- **Assemblies:** save a group of connectors (an ECU and its plugs) and insert copies of it in
-  other drawings (*Edit > Save Selection as Assembly...*, *Place > Insert Assembly...*).
-- **Works fully offline**, including from a USB stick on a computer with no network.
+> **A note from Twisted Builds LLC:** we are releasing v0.1.3 earlier than planned. Our latest
+> wiring harness design work needs features that are in this version, so we are putting it to use
+> now, and we would rather share it with everyone than keep it to ourselves. If something does not
+> work the way you expect, please
+> [open an issue](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues).
 
-Full list: [CHANGELOG.md](CHANGELOG.md). Files saved by 0.1.3 still open in 0.1.2 (no schema
-change).
+### New features
+
+**Printing and PDF**
+- **Choose what prints** ([#12](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/12)): layout, schematic, cut list, pinouts and bill of materials
+  sheets, each with its own check box, plus the page size. Choices are remembered.
+- **Presets:** *Full build package*, *Customer review*, *Supplier quote*, or save your own.
+- **Share-safe copies:** hide part numbers, manufacturer names, lengths or the harness part
+  number, and add a confidentiality notice with the design's copyright owner.
+- **Export or print just the sheet on screen.**
+- **Flag notes:** numbered squares on the layout, with their text listed in a printed Notes box.
+- **Connector and pin notes** print with the pinouts and cut list.
+- **Your logo and company text** in every title block (*Edit > Preferences > Printing*).
+
+**Schematic**
+- **Draw several wires at once** ([#15](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/15)): Ctrl+click pins, then drag them together.
+- **Find connectors by name** ([#17](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/17)): *Ctrl+F* searches names, pins and circuits on every sheet.
+- **Jump to a connector** ([#18](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/18)): double-click it in the *Project* panel.
+
+**Layout**
+- **Single-line view** ([#12](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/12)): each bundle as one line with its wire count, on screen and printed.
+
+**Splices and eyelets**
+- **Connection points** ([#11](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/11)): numbered points on splices, flying leads and eyelets, with the
+  circuit on each and where it goes, including to other sheets. *View > Show Splice Circuits*
+  lists them on the drawing.
+- **Splice coverings:** heat shrink (sized automatically if you like), tape or other, counted in
+  the BOM and cut list and drawn on the layout, with a warning when heat shrink is too small.
+
+**Assemblies and pre-made parts**
+- **Assemblies** ([#13](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/13)): save a group of connectors, such as an ECU and its plugs, and insert
+  copies of it in any drawing.
+- **Pigtails and patch cords** ([#16](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/16)): save them under the part number you order. Each one is a
+  single BOM line, its wires are listed as supplied instead of cut, and leads that are too short
+  for their route are flagged.
+
+**Parts library**
+- **Shared libraries** ([#7](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/7)): use folders on a shared drive, USB stick or git checkout together
+  with your own library.
+- **Accessories** ([#8](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/8)): wedgelocks, TPAs, CPAs and the like, counted in the BOM for each connector.
+  Deutsch DT, DTM and DTP wedgelocks are included (approximate until you check them).
+- **Parts that fit several contact sizes** ([#5](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/5)).
+- **More heat shrink:** adhesive-lined is marked, and small 3:1 sizes were added.
+
+**Offline and portable**
+- **Run from a USB stick:** the Windows zip keeps your settings, parts library and assemblies
+  beside the program. The Linux AppImage does too with a `portable-data` folder next to it.
+- Everything works with no internet connection.
+
+### Changes
+
+- **Inch drawings round cut lengths up to the next 1/16 in** instead of the next 1 mm, so 6 in
+  stays 6 in. Existing inch drawings that still use the old default switch when opened, so **some
+  cut lengths can change slightly**. Metric drawings and rounding you set yourself do not change.
+- **Lengths take fractions**, such as `12 1/2` or `3/4`.
+- BOM lengths use the same number of decimals throughout a column.
+- New and pasted items go to a clear spot and get the next free name, and *Problems* lists
+  connectors or splices that share a name.
+- Split View gives the layout more room, and *Preferences* is arranged in tabs.
+
+### Bug fixes
+
+- **Cut lengths that came out too short:** a wire routed through a branch with no length yet now
+  shows no cut length, instead of the total of the other branches.
+- The harness description never printed ([#9](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/9)).
+- New schematic wires were drawn on top of each other ([#14](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/14)).
+- Metric wire was flagged as too large for AWG-rated contacts, such as 1.5 mm² in a size 16
+  Deutsch contact.
+- Long names and circuit text were cut short on printed sheets, and collapsed connectors printed
+  without all their pins.
+- *Select All* and *Delete* on one sheet removed twisted pairs on other sheets.
+- *Delete* with nothing selected added an undo step and cleared redo.
+- Clearing a wire's *Length override* did not go back to the calculated length, and pressing Enter
+  in the field with several wires selected cleared all of theirs.
+- *Ctrl+Z* did not undo a Properties change while the cursor was still in the field, and *Ctrl+Y*
+  did not redo on Linux.
+- Dragging from a splice's lead a second time moved the first wire instead of drawing another.
+- Smaller fixes to keyboard shortcuts, table sizing, the *Problems* list and pre-made part saving.
+
+Full details: [CHANGELOG.md](CHANGELOG.md). Files saved by 0.1.3 still open in 0.1.2, and older
+files open as before.
 
 ## What's new in 0.1.2
 
@@ -85,7 +157,8 @@ them. That is expected; the steps below get past it.
   shows "Windows protected your PC", click **More info**, then **Run anyway**. The installer
   asks whether to install for you only (no admin rights needed) or for all users, and can
   make `.tbh` files open in the app. The `-windows-x64.zip` is a portable copy: unzip it
-  and run `bin\twisted-harness-designer.exe`.
+  and run `bin\twisted-harness-designer.exe`; its settings and parts library stay in the
+  unzipped folder.
 - **macOS 12 or newer (Apple Silicon and Intel):** open the `.dmg` and drag
   **Twisted Harness Designer** to **Applications**. The first time, macOS says it cannot
   check the app for malicious software. On macOS 15 and newer, open **System Settings >
