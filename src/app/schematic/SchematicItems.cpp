@@ -758,17 +758,18 @@ ConnectionListItem::ConnectionListItem(PlacedItem *parent)
     setAcceptedMouseButtons(Qt::NoButton);
 }
 
-void ConnectionListItem::setLines(const QStringList &lines)
+QSizeF ConnectionListItem::sizeOf(const QStringList &lines)
 {
-    // Below the symbol (its size changes with the item, so placed again even for equal text).
-    const qreal top = parentItem()->boundingRect().bottom();
     qreal width = 0;
     const QFontMetricsF metrics(connectionListFont());
     for (const QString &line : lines)
         width = std::max(width, metrics.horizontalAdvance(line));
-    const QRectF rect = lines.isEmpty() ? QRectF()
-                                        : QRectF(-width / 2 - 4, top, width + 8,
-                                                 kConnectionLineHeight * qreal(lines.size()) + 4);
+    return QSizeF(width + 8, kConnectionLineHeight * qreal(lines.size()) + 4);
+}
+
+void ConnectionListItem::setLines(const QStringList &lines, const QPointF &topLeft)
+{
+    const QRectF rect = lines.isEmpty() ? QRectF() : QRectF(topLeft, sizeOf(lines));
     if (lines == m_lines && rect == m_rect)
         return;
     prepareGeometryChange();

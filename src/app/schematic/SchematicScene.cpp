@@ -13,7 +13,9 @@
 #include <QPalette>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <limits>
 
 namespace tbh::app {
 
@@ -238,6 +240,8 @@ void SchematicScene::applySheet()
     recordObstacles();
     for (const Wire &w : m_model->harness().wires)
         updateWire(w.id);
+    if (m_connectionLists)
+        refreshConnectionLists(); // now, not scheduled: printing draws each sheet right after
 }
 
 void SchematicScene::applyNoteSheet(NoteItem *item)
@@ -328,6 +332,7 @@ void SchematicScene::scheduleConnectionLists()
 void SchematicScene::refreshConnectionLists()
 {
     const Harness &h = model()->harness();
+    std::vector<QRectF> placed; // the lists so far, on this sheet
     auto apply = [&](PlacedItem *item, const WireEnd &end, bool always) {
         ConnectionListItem *list = nullptr;
         for (QGraphicsItem *child : item->childItems()) {
@@ -341,13 +346,91 @@ void SchematicScene::refreshConnectionLists()
             lines.clear(); // the wire drawn there says it all
         if (!list && !lines.isEmpty())
             list = new ConnectionListItem(item);
-        if (list)
-            list->setLines(lines);
+        if (!list)
+            return;
+        const QSizeF size = ConnectionListItem::sizeOf(lines);
+        const QPointF spot = lines.isEmpty() ? QPointF() : clearListSpot(item, size, placed);
+        list->setLines(lines, spot);
+        if (!lines.isEmpty() && item->isVisible())
+            placed.push_back(QRectF(item->pos() + spot, size));
     };
-    for (SpliceItem *item : std::as_const(m_splices))
-        apply(item, SpliceRef{item->id()}, true);
-    for (FreeEndItem *item : std::as_const(m_freeEnds))
-        apply(item, FreeEndRef{item->id()}, false);
+    // In harness order, so the same drawing always gets the same spots.
+    for (const Splice &s : h.splices) {
+        if (SpliceItem *item = m_splices.value(s.id))
+            apply(item, SpliceRef{s.id}, true);
+    }
+    for (const FreeEnd &f : h.freeEnds) {
+        if (FreeEndItem *item = m_freeEnds.value(f.id))
+            apply(item, FreeEndRef{f.id}, false);
+    }
+}
+
+QPointF SchematicScene::clearListSpot(const PlacedItem *item, const QSizeF &size,
+                                      const std::vector<QRectF> &placed) const
+{
+    const QRectF own = item->boundingRect();
+    const qreal w = size.width(), h = size.height();
+    const qreal side = 30; // clear of the short lead on each side of the symbol
+    const QPointF below(-w / 2, own.bottom());
+    if (!item->isVisible())
+        return below;
+    // Best first; each keeps next to its symbol, so it is plain whose list it is.
+    const qreal past = 62; // clear of a wide label above the symbol
+    const std::array<QPointF, 12> spots{below,
+                                        QPointF(-side, own.bottom()),
+                                        QPointF(side - w, own.bottom()),
+                                        QPointF(-w / 2, own.top() - h),
+                                        QPointF(-side, own.top() - h),
+                                        QPointF(side - w, own.top() - h),
+                                        QPointF(side, 4),
+                                        QPointF(-side - w, 4),
+                                        QPointF(side, -4 - h),
+                                        QPointF(-side - w, -4 - h),
+                                        QPointF(past, -4 - h),
+                                        QPointF(-past - w, -4 - h)};
+    // What a spot covers, in square units of box, symbol or list; a wire counts as a strip.
+    constexpr qreal kWireCost = 250, kSpotCost = 20, kTouchCost = 300;
+    const QRectF label(-60, -30, 120, 16); // of a splice or free end, above its symbol
+    std::vector<QRectF> solid = placed;
+    solid.push_back(label.translated(item->pos()));
+    std::vector<QPainterPath> lines;
+    const QRectF reach = QRectF(-w - past, own.top() - h, 2 * (w + past), own.height() + 2 * h).translated(item->pos());
+    for (const QGraphicsItem *g : items(reach, Qt::IntersectsItemBoundingRect)) {
+        if (g == item || !g->isVisible())
+            continue;
+        switch (g->type()) {
+        case ConnectorItemType:
+            solid.push_back(g->sceneBoundingRect());
+            break;
+        case SpliceItemType:
+        case FreeEndItemType:
+            solid.push_back(g->mapToScene(g->shape()).boundingRect().united(label.translated(g->scenePos())));
+            break;
+        case WireItemType:
+        case CableItemType:
+            lines.push_back(g->mapToScene(g->shape()));
+            break;
+        default:
+            break;
+        }
+    }
+    QPointF best = below;
+    qreal bestCost = std::numeric_limits<qreal>::max();
+    for (size_t i = 0; i < spots.size(); ++i) {
+        const QRectF rect = QRectF(spots[i], size).translated(item->pos());
+        qreal cost = kSpotCost * qreal(i);
+        for (const QRectF &r : solid) {
+            const QRectF over = r.intersected(rect);
+            cost += over.isEmpty() ? 0 : kTouchCost + over.width() * over.height();
+        }
+        for (const QPainterPath &path : lines)
+            cost += path.intersects(rect) ? kWireCost : 0;
+        if (cost < bestCost) {
+            bestCost = cost;
+            best = spots[i];
+        }
+    }
+    return best;
 }
 
 QString SchematicScene::connectionsToolTipAt(const QPointF &scenePos) const

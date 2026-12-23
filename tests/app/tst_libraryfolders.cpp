@@ -337,6 +337,43 @@ private slots:
         QCOMPARE(readAll(team + u"/library.json"_s), teamBefore);
     }
 
+    // Saving to a shared folder never guesses: a folder that is gone is not made again (even
+    // when its library was empty), and a library.json that cannot be read (half written by a
+    // sync program, say) is not replaced.
+    void sharedSaveRefusals()
+    {
+        QTemporaryDir dir;
+        const QString team = dir.filePath(u"team"_s);
+        const Library mine = wireLibrary({u"gxl=GXL"_s});
+        libraryStore::LoadedLibraries loaded;
+        loaded.writableFolder = team;
+        QString error;
+        QVERIFY(!libraryStore::saveLibraryEdits(loaded, mine, &error));
+        QVERIFY2(error.contains(QDir::toNativeSeparators(team)), qPrintable(error));
+        QVERIFY(!QDir(team).exists());
+
+        QVERIFY(QDir().mkpath(team));
+        const QByteArray half = "{\"wireTypes\": [";
+        QFile file(team + u"/library.json"_s);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(half);
+        file.close();
+        error.clear();
+        QVERIFY(!libraryStore::saveLibraryEdits(loaded, mine, &error));
+        QVERIFY(!error.isEmpty());
+        QCOMPARE(readAll(file.fileName()), half);
+
+        // The file was there when the program started and is gone now: someone may be replacing it.
+        QVERIFY(file.remove());
+        loaded.writableRead = wireLibrary({u"gxl=GXL"_s, u"txl=TXL"_s});
+        QVERIFY(!libraryStore::saveLibraryEdits(loaded, mine, &error));
+        QVERIFY(!file.exists());
+        // A new, empty shared folder is fine: the library starts there.
+        loaded.writableRead = {};
+        QVERIFY2(libraryStore::saveLibraryEdits(loaded, mine, &error), qPrintable(error));
+        QCOMPARE(wireTypes(*io::deserializeLibrary(readAll(file.fileName()), nullptr)), QStringList{u"gxl=GXL"_s});
+    }
+
     // Preferences in tabs (General, Printing, Splices, Pre-made Parts, Parts Libraries) so it fits a 768 px laptop
     // screen with the taskbar: under 600 px tall; every control is on a tab and still saves
     // (each check box flipped comes back flipped, keys unchanged).

@@ -1443,6 +1443,54 @@ private slots:
         QVERIFY(safeCut.contains(u"Supplied (pre-made)"_s)); // still supplied, not cut
     }
 
+    // Hide part numbers clears every part number a harness can hold, also ones no sheet
+    // prints today, so a new column cannot give one away.
+    void shareSafeClearsEveryPartNumber()
+    {
+        Harness h;
+        Connector c;
+        c.id = u"c1"_s;
+        c.partNumber = c.backshellPartNumber = c.strainReliefPartNumber = c.bootPartNumber = u"SECRET"_s;
+        c.manufacturer = u"Acme"_s;
+        Pin p;
+        p.id = u"p1"_s;
+        p.terminalPartNumber = p.sealPartNumber = p.plugPartNumber = u"SECRET"_s;
+        c.pins.push_back(p);
+        h.connectors.push_back(c);
+        Cable cable;
+        cable.partNumber = cable.shieldPartNumber = u"SECRET"_s;
+        h.cables.push_back(cable);
+        Splice s;
+        s.partNumber = u"SECRET"_s;
+        h.splices.push_back(s);
+        FreeEnd f;
+        f.terminalPartNumber = u"SECRET"_s;
+        h.freeEnds.push_back(f);
+        LayoutAccessory a;
+        a.partNumber = u"SECRET"_s;
+        h.accessories.push_back(a);
+        Wire w;
+        w.premade = PremadeTag{u"SECRET"_s, u"i1"_s};
+        w.crimpA = w.crimpB = u"SECRET"_s;
+        h.wires.push_back(w);
+
+        PdfExportOptions options;
+        QVERIFY(shareSafeHarness(h, options) == h); // nothing asked, nothing changed
+        options.hidePartNumbers = true;
+        const Harness safe = shareSafeHarness(h, options);
+        const Connector &sc = safe.connectors[0];
+        QCOMPARE((QStringList{sc.partNumber, sc.backshellPartNumber, sc.strainReliefPartNumber, sc.bootPartNumber,
+                              sc.pins[0].terminalPartNumber, sc.pins[0].sealPartNumber, sc.pins[0].plugPartNumber,
+                              safe.cables[0].partNumber, safe.cables[0].shieldPartNumber, safe.splices[0].partNumber,
+                              safe.freeEnds[0].terminalPartNumber, safe.accessories[0].partNumber,
+                              safe.wires[0].premade.partNumber})
+                     .join(QString()),
+                 QString());
+        QCOMPARE(safe.wires[0].crimpA, std::optional(QString())); // still crimped
+        QCOMPARE(safe.wires[0].crimpB, std::optional(QString()));
+        QCOMPARE(sc.manufacturer, u"Acme"_s); // its own choice
+    }
+
     // #12 follow-up (PM, item 5b): long names wrap: in the cut list's Wire, From and To
     // columns and the pinouts' text columns a row grows to two lines or more instead of
     // cutting the name short. On S10 (long connector and circuit names): no cut list or
@@ -1467,6 +1515,17 @@ private slots:
                 for (const QString &t : page)
                     QVERIFY2(!t.endsWith(u"\u2026"_s), qPrintable(u"sheet %1: %2"_s.arg(i + 1).arg(t)));
                 names << page;
+                // The rows grow with the wrapped names: texts in one column (same left edge) stay
+                // at least 100/1200 in (6 pt) apart, so none is printed over the next.
+                std::map<int, std::vector<qreal>> columns;
+                for (const PrintedText &t : printer.pages()[size_t(i)])
+                    columns[qRound(t.position.x())].push_back(t.position.y());
+                for (auto &[x, ys] : columns) {
+                    std::sort(ys.begin(), ys.end());
+                    for (size_t k = 1; k < ys.size(); ++k)
+                        QVERIFY2(ys[k] - ys[k - 1] >= 100,
+                                 qPrintable(u"sheet %1, x %2: %3 and %4"_s.arg(i + 1).arg(x).arg(ys[k - 1]).arg(ys[k])));
+                }
             }
             QVERIFY(tablePages > 0);
             // A name that was cut short before is printed whole, over two lines.

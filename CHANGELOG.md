@@ -73,7 +73,8 @@
   a splice, flying lead or eyelet has numbered points, like connector pins. Properties lists
   each point with its circuit, where its wire goes and, when that is on another sheet, the
   sheet's name. The schematic tooltip shows the circuits landed there; *View > Show Splice
-  Circuits* lists them under each splice and eyelet, on screen and printed (off by default).
+  Circuits* lists them beside each splice and eyelet, where they cover the least of the
+  drawing, on screen and printed (off by default).
 - **Splice covering.** Each splice has a *Covering* in Properties: none, heat shrink, tape
   or other, with a part from the parts library (or text as typed) and a length. Heat shrink
   set to *Auto* takes the smallest heat shrink that goes over the wires at the splice and

@@ -100,6 +100,58 @@ class TestConnectionPoints : public QObject
     Q_OBJECT
 
 private slots:
+    // A splice's circuit list goes where it covers no box, symbol or other list when there is
+    // such a spot (on S10, S6's list hid S5's name when lists always went directly below).
+    void splicesListsKeepClear()
+    {
+        Harness h;
+        for (int i = 0; i < 2; ++i) {
+            Splice s;
+            s.id = u"s%1"_s.arg(i + 1);
+            s.label = u"S%1"_s.arg(i + 1);
+            h.splices.push_back(s);
+            FreeEnd a, b;
+            a.id = u"a%1"_s.arg(i);
+            b.id = u"b%1"_s.arg(i);
+            h.freeEnds.push_back(a);
+            h.freeEnds.push_back(b);
+            Wire w1, w2;
+            w1.id = u"w1%1"_s.arg(i);
+            w1.name = w2.name = u"LONG CIRCUIT NAME"_s;
+            w1.endA = w2.endA = SpliceRef{s.id};
+            w1.endB = FreeEndRef{a.id};
+            w2.id = u"w2%1"_s.arg(i);
+            w2.endB = FreeEndRef{b.id};
+            h.wires.push_back(w1);
+            h.wires.push_back(w2);
+            // Free ends out of the way; S2 right below S1.
+            h.schematic.placements[a.id].position = QPointF(900, 1000 * i);
+            h.schematic.placements[b.id].position = QPointF(900, 1000 * i + 200);
+        }
+        h.schematic.placements[u"s1"_s].position = QPointF(0, 0);
+        h.schematic.placements[u"s2"_s].position = QPointF(20, 50);
+        HarnessModel model;
+        model.reset(h);
+        SelectionModel selection(&model);
+        SchematicScene scene(&model, &selection);
+        scene.setConnectionListsShown(true);
+        std::vector<QRectF> lists;
+        for (const QString &id : {u"s1"_s, u"s2"_s}) {
+            for (QGraphicsItem *child : scene.spliceItem(id)->childItems()) {
+                if (child->type() == ConnectionListItemType)
+                    lists.push_back(child->sceneBoundingRect());
+            }
+        }
+        QCOMPARE(lists.size(), size_t(2));
+        QVERIFY(!lists[0].intersects(lists[1]));
+        for (const QRectF &list : lists) {
+            for (const QString &id : {u"s1"_s, u"s2"_s}) {
+                const SpliceItem *s = scene.spliceItem(id);
+                QVERIFY2(!list.intersects(s->mapToScene(s->shape()).boundingRect()), qPrintable(id));
+            }
+        }
+    }
+
     void initTestCase()
     {
         QStandardPaths::setTestModeEnabled(true);

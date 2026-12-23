@@ -166,6 +166,10 @@ private:
     // Rewrites the connection lists on the next event loop pass, when shown.
     void scheduleConnectionLists();
     void refreshConnectionLists();
+    // Where a circuit list of `size` goes beside `item` (item coordinates): the spot around it
+    // that covers the least, connector boxes, other symbols and the lists in `placed` (scene
+    // rects) counting most, then wires. Directly below when that is clear.
+    QPointF clearListSpot(const PlacedItem *item, const QSizeF &size, const std::vector<QRectF> &placed) const;
     void applyPartWarnings();
     void applyPartWarnings(ConnectorItem *item);
     void applyPartWarnings(FreeEndItem *item);

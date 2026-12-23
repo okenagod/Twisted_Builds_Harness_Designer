@@ -111,7 +111,7 @@ HelpDialog::HelpDialog(const std::vector<ShortcutEntry> &shortcuts, Page start, 
         "<i>ECU : 12</i>) to wire a point to anything, on any sheet; clear it to remove the wire. "
         "<i>Off sheet</i> names the sheet a wire goes to when it is drawn with an off-sheet tag. Point "
         "at a splice or free end on the schematic to see its circuits; <i>View &gt; Show Splice Circuits</i> "
-        "lists them under each splice and eyelet, on screen and in print.</li>"
+        "lists them beside each splice and eyelet, on screen and in print.</li>"
         "<li><b>Splice covering.</b> Each splice has a <i>Covering</i> in Properties: none, heat shrink, "
         "tape or other, with a part from the parts library and a length. Heat shrink set to <i>Auto</i> "
         "takes the smallest heat shrink that goes over the wires at the splice and grips them when shrunk; "

@@ -410,6 +410,57 @@ private slots:
         QCOMPARE(buildBom(bomSample(), library).parts.front().category, PartCategory::Connector);
     }
 
+    // #16: a pre-made part on the car already (factory), and pins where not every wire end
+    // comes crimped. SENSOR is pigtail PT-1 with leads w1 and w4; w3's eyelet RING-6 is on a
+    // patch cord PC-1 (S1 bare, eyelet crimped).
+    void premadeEndsAndFactory()
+    {
+        Harness h = bomSample();
+        Connector &sensor = h.connectors[1];
+        sensor.premade = PremadeTag{u"PT-1"_s, u"i1"_s};
+        for (Wire &w : h.wires) {
+            if (w.id == u"w1"_s || w.id == u"w4"_s) {
+                w.premade = PremadeTag{u"PT-1"_s, u"i1"_s};
+                w.crimpB = u""_s;
+            } else if (w.id == u"w3"_s) {
+                w.premade = PremadeTag{u"PC-1"_s, u"i2"_s};
+                w.crimpB = u"RING-6"_s;
+            }
+        }
+        Bom bom = buildBom(h, bomLibrary());
+        QCOMPARE(findPart(bom, PartCategory::Premade, u"PT-1"_s)->quantity, 1);
+        QCOMPARE(findPart(bom, PartCategory::Premade, u"PC-1"_s)->quantity, 1);
+        QVERIFY(!findPart(bom, PartCategory::Terminal, u"RING-6"_s)); // on the cord already
+        QVERIFY(!findPart(bom, PartCategory::Terminal, u"T-2"_s));    // SENSOR 1, 2 (T-2) crimped
+
+        // A shop-built wire doubled into SENSOR 1 needs its own terminal there (one: T-2 or
+        // no number, whatever SENSOR 1 has).
+        const QString pn1 = sensor.pins[0].terminalPartNumber;
+        const auto count = [&](const Bom &b) {
+            const PartLine *line = findPart(b, PartCategory::Terminal, pn1);
+            return line ? line->quantity : 0;
+        };
+        const int before = count(bom);
+        Harness doubled = h;
+        doubled.wires.push_back(wire(u"w9"_s, PinRef{u"sensor"_s, u"sensor1"_s}, SpliceRef{u"sp"_s}));
+        QCOMPARE(count(buildBom(doubled, bomLibrary())), before + 1);
+
+        // Crimped ends without a pre-made tag mean nothing: the terminal is bought.
+        Harness untagged = h;
+        for (Wire &w : untagged.wires)
+            if (w.id == u"w3"_s)
+                w.premade = {};
+        QCOMPARE(findPart(buildBom(untagged, bomLibrary()), PartCategory::Terminal, u"RING-6"_s)->quantity, 1);
+
+        // On the car already: neither the pigtail nor the cord is bought.
+        for (Wire &w : h.wires)
+            w.factory = w.premade.isSet();
+        sensor.factory = true;
+        bom = buildBom(h, bomLibrary());
+        QVERIFY(!findPart(bom, PartCategory::Premade, u"PT-1"_s));
+        QVERIFY(!findPart(bom, PartCategory::Premade, u"PC-1"_s));
+    }
+
     // #16 Included parts checklist (design note 2026-12-22, PM (a)): each group ticked on a
     // placed pigtail is left off the BOM for that copy; everything unticked counts as for any
     // connector. SENSOR (pigtail PT-1, leads w1 and w4 crimped at SENSOR 1 and 2) gets seals

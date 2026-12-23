@@ -194,8 +194,8 @@ private:
     bool m_highlighted = false;
 };
 
-// The connection points of a splice or free end written under its symbol (View > Show Splice
-// Circuits). A child of that item, so it moves, hides and dims with it; the mouse passes
+// The connection points of a splice or free end written beside its symbol (View > Show Splice
+// Circuits), where SchematicScene::clearListSpot() finds room. A child of that item, so it moves, hides and dims with it; the mouse passes
 // through it.
 class ConnectionListItem : public QGraphicsItem
 {
@@ -204,7 +204,9 @@ public:
 
     int type() const override { return ConnectionListItemType; }
     QStringList lines() const { return m_lines; }
-    void setLines(const QStringList &lines); // none: nothing drawn
+    // `topLeft`: the list's corner in the parent item's coordinates. No lines: nothing drawn.
+    void setLines(const QStringList &lines, const QPointF &topLeft = {});
+    static QSizeF sizeOf(const QStringList &lines);
 
     QRectF boundingRect() const override { return m_rect; }
     QPainterPath shape() const override { return {}; }
