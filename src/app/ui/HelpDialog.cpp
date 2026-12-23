@@ -209,7 +209,7 @@ HelpDialog::HelpDialog(const std::vector<ShortcutEntry> &shortcuts, Page start, 
         "(the bill of materials then counts them one by one). Its wires print in their own Supplied "
         "(pre-made) table on the cut list sheet; untick <i>with Supplied (pre-made) wires</i> in the "
         "export options to leave it out. The Problems panel checks each supplied "
-        "wire against its route: shorter than the route needs (or a Trim to longer than what was supplied) "
+        "wire against its route (marked red or amber on the layout when it fails): shorter than the route needs (or a Trim to longer than what was supplied) "
         "is an error; a patch cord crimped at both ends with much more length than needed is a warning, "
         "set in Preferences, Pre-made Parts. "
         "When a terminal or seal does not take its wire's "

@@ -147,7 +147,8 @@
   pre-made part*. The Problems panel checks supplied wires against their route: too short
   (or a *Trim to* longer than the supplied length) is an error, shown with an error icon; a
   cord crimped at both ends that is over its route by more than 20 % and 6 in is a warning
-  (Preferences, *Pre-made Parts*).
+  (Preferences, *Pre-made Parts*). On the layout, the route of such a wire glows red (error) or
+  amber (warning). A placed part with some of its leads deleted is a warning too.
 
 ### Works offline
 - The program needs no internet connection for anything: copy it from a USB stick onto a shop

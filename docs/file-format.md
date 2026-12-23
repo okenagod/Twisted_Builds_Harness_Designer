@@ -155,6 +155,8 @@ Loading fails with a message if:
   - any other combination: `"includes"`, a list of `"housing"`, `"seals"`, `"cavityPlugs"`,
     `"accessories"`, `"bootBackshell"` in that order (empty = nothing included). An unknown
     entry is an error.
+  `"pieces"` (written only when known): how many connectors and wires a whole copy has, noted
+  when it was placed; fewer left in the drawing is a warning.
   Older v0.1.3 builds ignore `includes` and read housing and seals. Versions before v0.1.3 keep
   the tag and count the parts one by one.
 - `backshellPartNumber`, `strainReliefPartNumber` (schema 3, may be empty): the connector's

@@ -736,7 +736,7 @@ private slots:
 
         h.info.premade = PremadeKind::Pigtail;
         h.info.premadeIncludes.accessories = true; // D12-4
-        h.connectors[0].premade = PremadeTag{u"PT-DT04-2"_s, u"inst1"_s, PremadeIncludes{true, true, false, true, false}};
+        h.connectors[0].premade = PremadeTag{u"PT-DT04-2"_s, u"inst1"_s, PremadeIncludes{true, true, false, true, false}, 3};
         h.wires[0].premade = PremadeTag{u"PT-DT04-2"_s, u"inst1"_s};
         h.wires[0].crimpA = u""_s;          // on the pigtail's pin: its terminal part number
         h.wires[1].premade = PremadeTag{u"PC-12"_s, u"inst2"_s};
@@ -746,7 +746,8 @@ private slots:
         QCOMPARE(json(entries, u"harness.json"_s).object()[u"premade"].toString(), u"pigtail"_s);
         const QJsonObject c0 = json(entries, u"connectors.json"_s).array()[0].toObject();
         QCOMPARE(c0[u"premade"].toObject(), (QJsonObject{{u"partNumber"_s, u"PT-DT04-2"_s}, {u"instance"_s, u"inst1"_s},
-                                                          {u"accessories"_s, true}}));
+                                                          {u"accessories"_s, true}, {u"pieces"_s, 3}}));
+        QVERIFY(!json(entries, u"wires.json"_s).array()[0].toObject()[u"premade"].toObject().contains(u"pieces"_s)); // 0
         QCOMPARE(json(entries, u"harness.json"_s).object()[u"premadeAccessories"], QJsonValue(true));
         QVERIFY(!wires_has_accessories(json(entries, u"wires.json"_s).array()));
         QVERIFY(!json(entries, u"connectors.json"_s).array()[1].toObject().contains(u"premade"_s));

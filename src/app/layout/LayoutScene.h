@@ -52,6 +52,9 @@ public:
     // Flag notes show their text beside the symbol (on screen); off for the printed layout,
     // where the text is listed in the Notes box.
     void setFlagNoteTextShown(bool on);
+    // #16: marks the route of a supplied (pre-made) wire that fails its length check. Off by
+    // default (printed drawings); the view on screen turns it on.
+    void setLengthChecksShown(bool on);
     // Hides flag notes (printing without them).
     void setFlagNotesShown(bool on);
     // The existing (factory) harness (calc::factoryOnlyParts()) is drawn faded; off hides it,
@@ -94,6 +97,7 @@ private:
     bool m_refreshPending = false;
     bool m_showDiameters = false;
     bool m_singleLine = false;
+    bool m_showLengthChecks = false;
     bool m_showLengths = true;
     bool m_showFactory = true;
     calc::FactoryParts m_factory;

@@ -163,6 +163,11 @@ public:
     void setWires(std::vector<WireStripe> wires);
     // Phase 11 (#12): drawn as one solid line (see paint()) instead of a stripe per wire.
     void setSingleLine(bool on);
+    // #16: a supplied (pre-made) wire through here fails its length check: a red (error) or
+    // amber (warning) glow along the segment.
+    enum class LengthCheck { Ok, Warning, Error };
+    void setLengthCheck(LengthCheck check);
+    LengthCheck lengthCheck() const { return m_lengthCheck; }
     int wireCount() const { return int(m_wires.size()); }
     qreal lineWidth() const { return lineWidthFor(wireCount()); }
     static qreal lineWidthFor(int wireCount);
@@ -200,6 +205,7 @@ private:
     qreal m_detailWidth = 0;
     std::vector<WireStripe> m_wires;
     bool m_singleLine = false;
+    LengthCheck m_lengthCheck = LengthCheck::Ok;
 };
 
 // A label or tie on a segment (LayoutAccessory). Drawn as a band across the bundle at its

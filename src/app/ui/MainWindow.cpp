@@ -666,6 +666,12 @@ void MainWindow::createDocks()
                     || kind == calc::Problem::Kind::SuppliedTooShort || kind == calc::Problem::Kind::SuppliedSlack) {
                     selection.wires.insert(id);
                     showEditor(m_schematic);
+                } else if (kind == calc::Problem::Kind::IncompletePremade) {
+                    if (m_document->model()->find<Connector>(id))
+                        selection.connectors.insert(id);
+                    else
+                        selection.wires.insert(id);
+                    showEditor(m_schematic);
                 } else if (kind == calc::Problem::Kind::SpliceCoveringFit) {
                     selection.splices.insert(id);
                     showEditor(m_schematic);
@@ -795,6 +801,7 @@ void MainWindow::createMenus()
                                                        reloadLibraries();
                                                    m_document->partWarnings()->refresh();
                                                    m_bom->applyPreferences();
+                                                   m_layout->view()->layoutScene()->refreshCaptions(); // slack limits
                                                    if (m_problems)
                                                        m_problems->refresh();
                                                }

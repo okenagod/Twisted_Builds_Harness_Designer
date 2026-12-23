@@ -192,7 +192,9 @@ struct Problem
         SuppliedSlack, // itemId: the wire
         // Heat shrink over a splice that does not fit it or its wires, or is shorter than the
         // splice (calc::spliceCoveringPart()). A warning.
-        SpliceCoveringFit // itemId: the splice
+        SpliceCoveringFit, // itemId: the splice
+        // #16: a placed pre-made part with some of its connectors or leads deleted. A warning.
+        IncompletePremade // itemId: a connector or wire that is left
     };
     Kind kind;
     QString itemId; // wire, segment, connector, free end or cable id
@@ -215,13 +217,18 @@ struct ProblemOptions
     double slackMinMm = 152.4; // 6 in
 };
 
+// The length check of supplied (pre-made) wires on its own: SuppliedTooShort and
+// SuppliedSlack problems, appended to `problems`. The layout marks their routes.
+void addSuppliedLengthProblems(const Harness &harness, const LayoutGraph &graph, const ProblemOptions &options,
+                               std::vector<Problem> &problems);
+
 // Issues the user should fix: unrouted wires, segments without a length, assigned
 // sleeving too small for its bundle (needs the effective library), and circuit ids used by
 // more than one wire (one problem per id, on its second wire), and connector parts that do
 // not suit their wires or housing (partProblems()), twisted cables whose routed conductors
 // do not all take the same route (the twist would split), and bought cables without a
 // jacket diameter; #16 the length check of supplied (pre-made) wires; heat shrink that does
-// not fit its splice.
+// not fit its splice, and pre-made parts with pieces missing.
 std::vector<Problem> findProblems(const Harness &harness, const Library &library, const ProblemOptions &options = {});
 
 } // namespace tbh::calc

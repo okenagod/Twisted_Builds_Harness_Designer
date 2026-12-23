@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "layout/LayoutScene.h"
 
+#include "Preferences.h"
 #include "SelectionModel.h"
 #include "calc/Bundle.h"
 #include "calc/WireLength.h"
@@ -350,6 +351,12 @@ void LayoutScene::refreshCaptions()
                 twistGroup.insert(id, int(c));
         }
     }
+    QHash<QString, const calc::Problem *> lengthProblems; // supplied wire id -> its problem
+    std::vector<calc::Problem> suppliedProblems;
+    if (m_showLengthChecks)
+        calc::addSuppliedLengthProblems(h, graph, preferences::problemOptions(), suppliedProblems);
+    for (const calc::Problem &p : suppliedProblems)
+        lengthProblems.insert(p.itemId, &p);
     for (LayoutSegmentItem *item : std::as_const(m_segments)) {
         const LayoutSegment &s = item->segment();
         const auto wires = usage.value(s.id); // in model order: stripes line up across segments
@@ -394,6 +401,18 @@ void LayoutScene::refreshCaptions()
         }
         if (!s.label.isEmpty())
             tip.prepend(s.label);
+        auto check = LayoutSegmentItem::LengthCheck::Ok;
+        for (const QString &id : wires) {
+            const calc::Problem *problem = lengthProblems.value(id);
+            if (!problem)
+                continue;
+            tip << problem->message;
+            if (problem->error)
+                check = LayoutSegmentItem::LengthCheck::Error;
+            else if (check == LayoutSegmentItem::LengthCheck::Ok)
+                check = LayoutSegmentItem::LengthCheck::Warning;
+        }
+        item->setLengthCheck(check);
         item->setCaption(lengthText, details.join(QStringLiteral(" \u00b7 ")));
         item->setToolTip(tip.join(QStringLiteral(" \u00b7 ")));
         std::vector<LayoutSegmentItem::WireStripe> stripes;
@@ -455,6 +474,14 @@ void LayoutScene::applyHighlight()
         item->setOpacity((!set || set->layoutSegments.contains(item->accessory().segmentId) ? 1.0 : kDimmed)
                          * (factory ? kFactory : 1.0));
     }
+}
+
+void LayoutScene::setLengthChecksShown(bool on)
+{
+    if (on == m_showLengthChecks)
+        return;
+    m_showLengthChecks = on;
+    refreshCaptions();
 }
 
 void LayoutScene::setShowFactoryHarness(bool on)

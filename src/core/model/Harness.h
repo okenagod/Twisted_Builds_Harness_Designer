@@ -101,6 +101,9 @@ struct PremadeTag {
     QString instance; // one id per part placed, so the BOM counts how many
     // On its connector: what comes with it besides the leads.
     PremadeIncludes includes;
+    // Connectors and wires a whole copy has, noted when it was placed; 0 = not noted.
+    // With fewer left the copy is incomplete (Problem::Kind::IncompletePremade).
+    int pieces = 0;
 
     bool isSet() const { return !partNumber.isEmpty() || !instance.isEmpty(); }
     bool operator==(const PremadeTag &) const = default;

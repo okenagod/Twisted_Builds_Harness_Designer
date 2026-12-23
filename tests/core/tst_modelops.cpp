@@ -387,10 +387,14 @@ private slots:
         prepareAssembly(second, first);
         const QString instance = first.connectors[0].premade.instance;
         QVERIFY(!instance.isEmpty());
+        // 4b: every tag also records how many pieces a whole copy has (connectors + wires),
+        // so a copy with a piece deleted can be reported as incomplete.
+        const int pieces = int(pigtail.connectors.size() + pigtail.wires.size());
+        QCOMPARE(pieces, 5); // J1, J2 + w1..w3 (splices and free ends carry no tag)
         for (const Connector &c : first.connectors) // D12-4: on its connectors
-            QCOMPARE(c.premade, (PremadeTag{u"PT-1"_s, instance, PremadeIncludes{true, true, false, true, false}}));
+            QCOMPARE(c.premade, (PremadeTag{u"PT-1"_s, instance, PremadeIncludes{true, true, false, true, false}, pieces}));
         for (const Wire &w : first.wires)
-            QCOMPARE(w.premade, (PremadeTag{u"PT-1"_s, instance}));
+            QCOMPARE(w.premade, (PremadeTag{u"PT-1"_s, instance, {}, pieces}));
         QVERIFY(second.wires[0].premade.instance != instance);
         // An ordinary assembly gets no tags.
         Harness plain = extractFragment(sample(), {u"j1"_s, u"j2"_s}, {});

@@ -408,6 +408,53 @@ private slots:
             QVERIFY(!p.error);
     }
 
+    // 4b (PM: (a), a warning): a placed copy with fewer tagged pieces than its tags record is
+    // incomplete; one warning per copy, on a piece that is left. Copies without a count
+    // (files from before) are not checked.
+    void incompletePremadeCopies()
+    {
+        Harness h = sample(); // J1, J2 (+ LAMP etc.), w1 J1:1-J2:1, w2 J1:2-S1, w3 S1-F1, ...
+        const PremadeTag tag{u"PT-1"_s, u"i1"_s, {}, 3};
+        h.connectors[0].premade = tag; // J1
+        h.wires[0].premade = tag;      // w1
+        h.wires[1].premade = tag;      // w2
+        auto incomplete = [](const Harness &harness) {
+            std::vector<Problem> found;
+            for (const Problem &p : findProblems(harness, harness.library))
+                if (p.kind == Problem::Kind::IncompletePremade)
+                    found.push_back(p);
+            return found;
+        };
+        QVERIFY(incomplete(h).empty()); // whole: 3 of 3
+        Harness missing = h;
+        missing.wires.erase(missing.wires.begin() + 1); // w2 deleted
+        auto found = incomplete(missing);
+        QCOMPARE(found.size(), size_t(1));
+        QVERIFY(!found[0].error); // a warning: an unused lead may go on purpose
+        QCOMPARE(found[0].itemId, missing.connectors[0].id); // a piece that is left
+        QVERIFY2(found[0].message.contains(u"PT-1"_s) && found[0].message.contains(u"2 of its 3"_s),
+                 qPrintable(found[0].message));
+        // Two copies: only the broken one; a copy with only wires left points at a wire.
+        Harness two = missing;
+        Wire other = h.wires[2];
+        other.premade = PremadeTag{u"PT-1"_s, u"i2"_s, {}, 2};
+        two.wires.push_back(other);
+        two.connectors[0].premade = {};
+        found = incomplete(two);
+        QCOMPARE(found.size(), size_t(2)); // i1: 1 of 3, i2: 1 of 2
+        QCOMPARE(found[0].itemId, two.wires[0].id);
+        // No count (a file from before): not checked. More than counted (pasted twice): fine.
+        Harness uncounted = missing;
+        for (Connector &c : uncounted.connectors)
+            c.premade.pieces = 0;
+        for (Wire &w : uncounted.wires)
+            w.premade.pieces = 0;
+        QVERIFY(incomplete(uncounted).empty());
+        Harness extra = h;
+        extra.wires[2].premade = tag;
+        QVERIFY(incomplete(extra).empty());
+    }
+
     void problems()
     {
         Harness h = sample();

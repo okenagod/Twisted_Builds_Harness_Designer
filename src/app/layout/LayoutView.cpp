@@ -32,6 +32,7 @@ LayoutView::LayoutView(Document *document, SelectionModel *selection, QWidget *p
     , m_scene(new LayoutScene(document->model(), selection, this))
 {
     setScene(m_scene);
+    m_scene->setLengthChecksShown(true);
     setAccessibleName(tr("Layout editor"));
     setAccessibleDescription(tr("Branch points and segments of the physical harness. Press ] or [ to move "
                                 "between items, arrow keys to move points, Delete to delete."));

@@ -221,6 +221,34 @@ private slots:
         }
     }
 
+    // Cutting a supplied (pre-made) lead: both pieces still come with the part, each contact
+    // stays on its own end (none at the cut), and the typed lengths of the whole lead go.
+    void cuttingASuppliedLead()
+    {
+        Document doc;
+        Harness h = testing::bomSample();
+        Wire &w1 = h.wires[0]; // ecu1 - sensor1
+        w1.premade = PremadeTag{u"PC-1"_s, u"i1"_s, {}, 1};
+        w1.crimpA = u"CA"_s;
+        w1.crimpB = u"CB"_s;
+        w1.lengthOverrideMm = 1200;
+        w1.trimToMm = 900;
+        doc.model()->reset(h);
+        QString piece;
+        doc.undoStack()->push(cutWire(doc.model(), u"w1"_s, {}, QPointF(10, 0), {}, &piece).release());
+        const Wire first = *doc.model()->find<Wire>(u"w1"_s), second = *doc.model()->find<Wire>(piece);
+        QCOMPARE(first.crimpA, std::optional<QString>(u"CA"_s));
+        QCOMPARE(first.crimpB, std::nullopt);
+        QCOMPARE(second.crimpA, std::nullopt);
+        QCOMPARE(second.crimpB, std::optional<QString>(u"CB"_s));
+        for (const Wire &w : {first, second}) {
+            QCOMPARE(w.premade, w1.premade);
+            QVERIFY(!w.lengthOverrideMm && !w.trimToMm);
+        }
+        doc.undoStack()->undo();
+        QVERIFY(doc.model()->harness() == h);
+    }
+
     // #16 D12-3 (a): what a placed pre-made part fixes is read-only in Properties (housing
     // part number, maker, description, gender, pin count and labels, the contacts and seals in
     // the pin table; a lead's color, stripe, gauge, type and supplied length); labels, circuit

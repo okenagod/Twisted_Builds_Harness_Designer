@@ -846,12 +846,16 @@ std::unique_ptr<QUndoCommand> cutWire(HarnessModel *model, const QString &wireId
     first.endB = FreeEndRef{endA.id};
     first.routeSegmentIds.clear();
     first.lengthOverrideMm.reset();
+    first.trimToMm.reset();
     Wire second = first;
     second.id = newId();
     second.circuitId = nextCircuitId(h);
     second.endA = FreeEndRef{endB.id};
     second.endB = current->endB;
     second.leadB = current->leadB;
+    // #16: a cut supplied lead keeps its contact only on its own end, not at the cut.
+    first.crimpB.reset();
+    second.crimpA.reset();
     // Each piece leaves its cut end on the lead facing away from the other cut end, so an
     // add-on drawn from the open lead stays clear of it.
     first.leadB = cutA.x() <= cutB.x() ? WireLead::Left : WireLead::Right;

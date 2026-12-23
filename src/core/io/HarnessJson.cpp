@@ -361,6 +361,7 @@ PremadeTag readPremadeTag(ObjectReader &r)
     ObjectReader tag(o, r.context() + QStringLiteral(".premade"));
     PremadeTag result{tag.string("partNumber", true), tag.string("instance"), {}};
     result.includes = premadeIncludesFrom(tag, "includes", "accessories");
+    result.pieces = std::max(0, int(tag.number("pieces", 0)));
     return result;
 }
 
@@ -369,6 +370,8 @@ void writePremadeTag(QJsonObject &o, const PremadeTag &tag)
     if (!tag.partNumber.isEmpty()) { // a file tag always has its part number
         QJsonObject t{{u"partNumber"_s, tag.partNumber}, {u"instance"_s, tag.instance}};
         writePremadeIncludes(t, tag.includes, u"includes"_s, u"accessories"_s);
+        if (tag.pieces > 0)
+            t[u"pieces"] = tag.pieces;
         o[u"premade"] = t;
     } else
         o.remove(u"premade");

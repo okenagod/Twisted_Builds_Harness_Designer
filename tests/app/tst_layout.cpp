@@ -635,6 +635,57 @@ private slots:
         }
     }
 
+    // #16: the route of a supplied wire that fails its length check glows: w1 runs ecu - 300 -
+    // branch - 450 - sensor and needs 750 + 2 x 10 (pins) = 770 mm. Supplied 700: an error on
+    // s1 and s2, nothing on s3 (w2, not supplied). Supplied 1000, crimped at both ends:
+    // over 770 by 230, more than max(20 % = 154, 152.4): a warning; 900 (130 over) is fine.
+    void suppliedLengthOnTheRoute()
+    {
+        Document document;
+        Harness h = sample();
+        h.wires[0].premade = PremadeTag{u"PC-1"_s, u"i1"_s};
+        h.wires[0].crimpA = u""_s;
+        h.wires[0].crimpB = u""_s;
+        document.model()->reset(h);
+        SelectionModel selection(document.model());
+        LayoutScene scene(document.model(), &selection);
+        using Check = LayoutSegmentItem::LengthCheck;
+        auto checks = [&] {
+            return QList<Check>{scene.segmentItem(u"s1"_s)->lengthCheck(), scene.segmentItem(u"s2"_s)->lengthCheck(),
+                                scene.segmentItem(u"s3"_s)->lengthCheck()};
+        };
+        auto supply = [&](double mm) {
+            Wire w = *document.model()->find<Wire>(u"w1"_s);
+            w.lengthOverrideMm = mm;
+            document.undoStack()->push(new UpdateEntityCommand<Wire>(document.model(), w, u"length"_s));
+            scene.refreshCaptions();
+        };
+        const QList<Check> none{Check::Ok, Check::Ok, Check::Ok};
+        supply(700);
+        QCOMPARE(checks(), none); // off by default: printed drawings have no marks
+        scene.setLengthChecksShown(true);
+        QCOMPARE(checks(), (QList<Check>{Check::Error, Check::Error, Check::Ok}));
+        QVERIFY2(scene.segmentItem(u"s1"_s)->toolTip().contains(u"too short"_s),
+                 qPrintable(scene.segmentItem(u"s1"_s)->toolTip()));
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            QImage image(1000, 500, QImage::Format_RGB32);
+            image.fill(Qt::white);
+            QPainter painter(&image);
+            scene.render(&painter, {}, scene.itemsBoundingRect().adjusted(-20, -20, 20, 20));
+            image.save(out + u"/layout-too-short.png"_s);
+        }
+        supply(1000);
+        QCOMPARE(checks(), (QList<Check>{Check::Warning, Check::Warning, Check::Ok}));
+        supply(900);
+        QCOMPARE(checks(), none);
+
+        // The view on screen shows them.
+        supply(700);
+        LayoutView view(&document, &selection);
+        const auto *shown = static_cast<LayoutScene *>(view.scene())->segmentItem(u"s1"_s);
+        QCOMPARE(shown->lengthCheck(), Check::Error);
+    }
+
     // Phase 11 item 6 (#12, blessedbiped: "the layout view could use a single wire option"):
     // View > Layout Wires > Single Line draws each segment as one solid line, as wide as its
     // bundle, in one neutral color, with "N wires" in its caption; Every Wire (the default)

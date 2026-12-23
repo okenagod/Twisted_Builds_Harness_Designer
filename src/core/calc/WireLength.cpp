@@ -462,31 +462,66 @@ QString routeStatusReason(const Harness &harness, const Wire &wire, RouteStatus 
     return {};
 }
 
-std::vector<Problem> findProblems(const Harness &harness, const Library &library, const ProblemOptions &options)
+namespace {
+
+// "12 in", "12.25 in", "304.8 mm": whole numbers without decimals.
+QString lengthText(const Harness &harness, double mm)
 {
-    std::vector<Problem> problems;
+    const int decimals = harness.info.units == Units::Inches ? 2 : 1;
+    QString text = QLocale().toString(mmToUnits(mm, harness.info.units), 'f', decimals);
+    const QString zero = QLocale().decimalPoint() + QString(decimals, QLatin1Char('0'));
+    if (text.endsWith(zero))
+        text.chop(zero.size());
+    return text + QLatin1Char(' ') + unitsSymbol(harness.info.units);
+}
+
+// #16: one warning per placed copy that has fewer connectors and wires than it came with, on
+// a piece that is left (a connector if there is one).
+void addIncompletePremade(const Harness &harness, std::vector<Problem> &problems)
+{
+    struct Copy
+    {
+        QString partNumber, instance, itemId;
+        int expected = 0;
+        int left = 0;
+    };
+    std::vector<Copy> copies;
+    auto count = [&](const PremadeTag &tag, const QString &itemId) {
+        if (tag.pieces <= 0)
+            return;
+        auto it = std::find_if(copies.begin(), copies.end(), [&](const Copy &c) {
+            return c.partNumber == tag.partNumber && c.instance == tag.instance;
+        });
+        if (it == copies.end())
+            it = copies.insert(copies.end(), Copy{tag.partNumber, tag.instance, itemId, tag.pieces, 0});
+        ++it->left;
+    };
+    for (const Connector &c : harness.connectors)
+        count(c.premade, c.id);
+    for (const Wire &w : harness.wires)
+        count(w.premade, w.id);
+    for (const Copy &c : copies)
+        if (c.left < c.expected)
+            problems.push_back({Problem::Kind::IncompletePremade, c.itemId,
+                                Tr::tr("Pre-made part %1 is incomplete: %2 of its %3 connectors and wires are left. "
+                                       "It still counts as a whole one in the bill of materials.")
+                                    .arg(c.partNumber)
+                                    .arg(c.left)
+                                    .arg(c.expected),
+                                {}, {}});
+}
+
+} // namespace
+
+void addSuppliedLengthProblems(const Harness &harness, const LayoutGraph &graph, const ProblemOptions &options,
+                               std::vector<Problem> &problems)
+{
+    auto length = [&](double mm) { return lengthText(harness, mm); };
     auto add = [&](Problem::Kind kind, const QString &itemId, const QString &message) {
         problems.push_back({kind, itemId, message, {}, {}});
     };
-    const LayoutGraph graph(harness);
-    for (const Wire &w : harness.wires) {
-        const Route route = graph.route(w);
-        if (route.status == RouteStatus::Ok)
-            continue;
-        const QString reason = routeStatusReason(harness, w, route.status);
-        add(Problem::Kind::UnroutedWire, w.id,
-                            Tr::tr("Wire %1 is not routed: %2.").arg(describeWire(harness, w), reason));
-    }
     // #16 length check: supplied (pre-made) wires against what their route needs (routed
     // base + end allowances; no service loop or rounding, which are build allowances).
-    auto length = [&](double mm) {
-        const int decimals = harness.info.units == Units::Inches ? 2 : 1;
-        QString text = QLocale().toString(mmToUnits(mm, harness.info.units), 'f', decimals);
-        const QString zero = QLocale().decimalPoint() + QString(decimals, QLatin1Char('0'));
-        if (text.endsWith(zero))
-            text.chop(zero.size());
-        return text + QLatin1Char(' ') + unitsSymbol(harness.info.units);
-    };
     constexpr double kTolerance = 0.05; // mm: lengths equal at the printed precision
     for (const Wire &w : harness.wires) {
         if (!w.premade.isSet() || w.factory || !w.lengthOverrideMm)
@@ -522,6 +557,25 @@ std::vector<Problem> findProblems(const Harness &harness, const Library &library
                     .arg(name, w.premade.partNumber, length(supplied - needed), length(supplied), length(needed)));
         }
     }
+}
+
+std::vector<Problem> findProblems(const Harness &harness, const Library &library, const ProblemOptions &options)
+{
+    std::vector<Problem> problems;
+    auto add = [&](Problem::Kind kind, const QString &itemId, const QString &message) {
+        problems.push_back({kind, itemId, message, {}, {}});
+    };
+    const LayoutGraph graph(harness);
+    for (const Wire &w : harness.wires) {
+        const Route route = graph.route(w);
+        if (route.status == RouteStatus::Ok)
+            continue;
+        const QString reason = routeStatusReason(harness, w, route.status);
+        add(Problem::Kind::UnroutedWire, w.id,
+                            Tr::tr("Wire %1 is not routed: %2.").arg(describeWire(harness, w), reason));
+    }
+    addSuppliedLengthProblems(harness, graph, options, problems);
+    addIncompletePremade(harness, problems);
     QSet<QString> inLayout;
     for (const LayoutNode &n : harness.layoutNodes) {
         if (n.type == LayoutNodeType::Connector)
@@ -630,7 +684,7 @@ std::vector<Problem> findProblems(const Harness &harness, const Library &library
         if (pick.tooShort)
             add(Problem::Kind::SpliceCoveringFit, s.id,
                 Tr::tr("The heat shrink on splice %1 (%2) is shorter than the splice (%3).")
-                    .arg(name, length(s.covering.lengthMm), length(*s.bodyLengthMm)));
+                    .arg(name, lengthText(harness, s.covering.lengthMm), lengthText(harness, *s.bodyLengthMm)));
     }
     return problems;
 }

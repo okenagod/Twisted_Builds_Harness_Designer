@@ -819,6 +819,14 @@ QPainterPath LayoutSegmentItem::shape() const
     return path;
 }
 
+void LayoutSegmentItem::setLengthCheck(LengthCheck check)
+{
+    if (check == m_lengthCheck)
+        return;
+    m_lengthCheck = check;
+    update();
+}
+
 void LayoutSegmentItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidget *)
 {
     const QPalette pal = paletteOf(this);
@@ -830,6 +838,13 @@ void LayoutSegmentItem::paint(QPainter *painter, const QStyleOptionGraphicsItem 
     painter->setRenderHint(QPainter::Antialiasing);
     painter->setBrush(Qt::NoBrush);
     const QPainterPath centerLine = path();
+    if (m_lengthCheck != LengthCheck::Ok) { // wider than the selection glow, so both show
+        const QColor glow = m_lengthCheck == LengthCheck::Error ? warning : QColor(0xff, 0xa0, 0x00);
+        painter->setPen(QPen(glow, width + 11, Qt::SolidLine, Qt::RoundCap));
+        painter->drawPath(centerLine);
+        painter->setPen(QPen(base, width + 5, Qt::SolidLine, Qt::RoundCap));
+        painter->drawPath(centerLine);
+    }
     if (isSelected()) {
         painter->setPen(QPen(pal.color(QPalette::Highlight), width + 6, Qt::SolidLine, Qt::RoundCap));
         painter->drawPath(centerLine);

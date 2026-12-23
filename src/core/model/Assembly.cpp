@@ -45,7 +45,8 @@ void prepareAssembly(Harness &assembly, const Harness &target)
 {
     assignNewIds(assembly);
     if (assembly.info.premade != PremadeKind::None) {
-        const PremadeTag tag{assembly.info.partNumber.trimmed(), newId()};
+        const PremadeTag tag{assembly.info.partNumber.trimmed(), newId(), {},
+                             int(assembly.connectors.size() + assembly.wires.size())};
         for (Connector &c : assembly.connectors) {
             c.premade = tag;
             c.premade.includes = assembly.info.premadeIncludes;
