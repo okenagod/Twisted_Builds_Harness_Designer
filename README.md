@@ -214,8 +214,8 @@ against your manufacturer's datasheets before trusting bundle diameters or sleev
 ## Building from source
 
 Requirements: Qt 6.8 or newer, CMake 3.21+, Ninja, and a C++20 compiler
-(GCC 11+, Clang 14+, or MSVC 2022). The first configure downloads the
-[miniz](https://github.com/richgel999/miniz) zip library; nothing is downloaded at runtime.
+(GCC 11+, Clang 14+, or MSVC 2022). Nothing is downloaded: the
+[miniz](https://github.com/richgel999/miniz) zip library is in `third_party/miniz` (MIT license).
 
 ```sh
 cmake --preset release -DCMAKE_PREFIX_PATH=/path/to/Qt/6.8.3/<compiler>
