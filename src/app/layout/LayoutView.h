@@ -11,6 +11,7 @@
 #include <memory>
 
 class QGraphicsLineItem;
+class QLabel;
 class QListWidget;
 class QListWidgetItem;
 
@@ -164,8 +165,14 @@ public:
     LayoutEditor(Document *document, SelectionModel *selection, QWidget *parent = nullptr);
     LayoutView *view() const { return m_view; }
 
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+
 private:
     void refreshUnplaced();
+    // In a narrow editor (Split View side by side) the side panel leaves the room to the
+    // drawing: gone while everything is placed, and without its hint otherwise.
+    void fitSidePanel();
     void placeSelected();
     void placeAll();
     void placeItems(const QList<QListWidgetItem *> &items);
@@ -173,6 +180,8 @@ private:
     Document *m_document;
     LayoutView *m_view;
     QListWidget *m_unplaced;
+    QWidget *m_side = nullptr;
+    QLabel *m_hint = nullptr;
     bool m_refreshPending = false;
 };
 

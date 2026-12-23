@@ -1055,6 +1055,8 @@ LayoutEditor::LayoutEditor(Document *document, SelectionModel *selection, QWidge
     sideLayout->addWidget(note);
     sideLayout->addWidget(hint);
 
+    m_side = side;
+    m_hint = hint;
     auto *splitter = new QSplitter(this);
     splitter->addWidget(side);
     splitter->addWidget(m_view);
@@ -1122,6 +1124,21 @@ void LayoutEditor::refreshUnplaced()
         if (ref.refId == current)
             m_unplaced->setCurrentItem(item);
     }
+    fitSidePanel();
+}
+
+void LayoutEditor::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    fitSidePanel();
+}
+
+void LayoutEditor::fitSidePanel()
+{
+    constexpr int kNarrow = 600;
+    const bool narrow = width() < kNarrow;
+    m_side->setVisible(!narrow || m_unplaced->count() > 0);
+    m_hint->setVisible(!narrow);
 }
 
 void LayoutEditor::placeSelected()

@@ -1179,6 +1179,8 @@ QPointF SchematicView::clearOffset(const QRectF &area) const
         const int type = item->type();
         if (item->isVisible() && (type == ConnectorItemType || type == SpliceItemType || type == FreeEndItemType))
             taken.push_back(item->sceneBoundingRect());
+        else if (item->isVisible() && type == WireItemType && static_cast<const WireItem *>(item)->isOffSheet())
+            taken.push_back(static_cast<const WireItem *>(item)->tagRect());
     }
     auto isClear = [&](const QRectF &r) {
         return std::none_of(taken.begin(), taken.end(), [&](const QRectF &t) { return t.intersects(r); });

@@ -181,6 +181,31 @@
 - The export choices, logo, title block text and library folders are kept in your settings,
   not in harness files.
 
+### Fixes from hands-on testing
+- **No more short cut lengths:** a wire whose route passes a branch with no length yet has no
+  cut length. The cut list, BOM, PDF, CSV and wire Properties say so, instead of adding up only
+  the branches that have one. A typed length override still counts.
+- **Lengths take fractions:** `12 1/2`, `12-1/2` or `3/4`, as read off a tape measure. Text that
+  is not a length is pointed out under the field.
+- *Select All* and *Delete* on one schematic sheet leave the twisted pairs of other sheets alone.
+  *Delete* with nothing selected, or cancelled, no longer adds an undo step or clears redo.
+- Pasted copies get the next free name (`J1` becomes `J2`, `ECU` becomes `ECU-2`), and Problems
+  lists connectors or splices that share a name.
+- *Ctrl+Z* undoes a Properties change right away, with the cursor still in the field, and
+  *Ctrl+Y* redoes on Linux too.
+- Dragging from a splice's lead twice draws two wires; the second drag no longer moves the first
+  wire. Neighbouring wires to pins a row lower no longer run on one line.
+- New connectors, splices, branch points and inserted assemblies go to a clear place in view,
+  not on top of each other or off screen.
+- The printed BOM wraps a long *Used at* onto more lines. The splice covering and supplied wire
+  tables on the Cut List tab fit their text.
+- Saving a pre-made part asks for missing wire lengths before the form is filled in, not after.
+- Split View side by side gives the layout room: its side panel hides while everything is placed.
+- Smaller: "Not wired" goes away with the connector it was about; an unwired splice no longer
+  calls every heat shrink too loose; Enter on a *Wired to* suggestion finishes the cell; the
+  Project panel follows the selected connector; Tab reaches *Copyright owner*; Alt keys of
+  Properties no longer clash with the Place, File, Edit and Arrange menus.
+
 ## 0.1.2
 
 ### At the bench: cut list, colors, text size, a second screen

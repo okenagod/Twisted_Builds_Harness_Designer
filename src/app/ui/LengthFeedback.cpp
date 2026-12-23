@@ -17,8 +17,10 @@ void showLengthHint(QLineEdit *field, const QString &message)
 std::optional<double> readTypedLength(QLineEdit *field, Units units, double minimumMm)
 {
     const std::optional<double> mm = parseLength(field->text(), units);
-    if (mm && *mm >= minimumMm)
+    if (mm && *mm >= minimumMm) {
+        QToolTip::hideText(); // from an earlier try
         return mm;
+    }
     showLengthHint(field, notALengthText(field->text().trimmed(), units));
     return std::nullopt;
 }
