@@ -474,6 +474,36 @@ QCompleter *partCompleter(QStandardItemModel *items, QWidget *parent)
 }
 
 // Typing in a cell while several cells of its column are selected fills them all.
+// Enter in a completion list picks (or, with nothing picked, keeps what was typed) and is then
+// done with the cell too: Qt only closes the list, so the edit looked accepted when it was not.
+class EnterFinishesCell : public QObject
+{
+public:
+    EnterFinishesCell(QCompleter *completer, QLineEdit *editor)
+        : QObject(editor)
+        , m_editor(editor)
+    {
+        completer->popup()->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::KeyPress) {
+            const int key = static_cast<QKeyEvent *>(event)->key();
+            if (key == Qt::Key_Return || key == Qt::Key_Enter) // after the list has closed
+                QTimer::singleShot(0, m_editor, [editor = m_editor] {
+                    QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+                    QCoreApplication::sendEvent(editor, &enter);
+                });
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    QLineEdit *m_editor;
+};
+
 class PinCellDelegate : public QStyledItemDelegate
 {
 public:
@@ -503,6 +533,7 @@ public:
             completer->setCaseSensitivity(Qt::CaseInsensitive);
             completer->setFilterMode(Qt::MatchContains);
             line->setCompleter(completer);
+            new EnterFinishesCell(completer, line);
         }
         const std::vector<PartChoice> parts =
             line ? m_pins->partChoices(index.column(), index.row()) : std::vector<PartChoice>{};
@@ -694,7 +725,7 @@ ConnectorPanel::ConnectorPanel(Document *document, QWidget *parent)
     , m_boot(new QLineEdit(this))
     , m_boots(partCompleter(new QStandardItemModel(this), m_boot))
     , m_strainRelief(new QLineEdit(this))
-    , m_factory(new QCheckBox(tr("&Factory connector (already there, not built)"), this))
+    , m_factory(new QCheckBox(tr("Factor&y connector (already there, not built)"), this))
     , m_premade(new QWidget(this))
     , m_premadePart(new QLabel(m_premade))
     , m_includes(new PremadeIncludesEditor(1, m_premade))
@@ -772,7 +803,7 @@ ConnectorPanel::ConnectorPanel(Document *document, QWidget *parent)
     form->addRow(tr("&Label:"), m_label);
     // A row holding a layout gets no buddy, so the label is made here to keep its shortcut
     // (otherwise Qt shows the "&" itself).
-    auto *partNumberLabel = new QLabel(tr("&Part number:"), this);
+    auto *partNumberLabel = new QLabel(tr("Part n&umber:"), this);
     partNumberLabel->setBuddy(m_partNumber);
     form->addRow(partNumberLabel, partNumberRow);
     form->addRow(tr("&Manufacturer:"), m_manufacturer);
@@ -899,6 +930,8 @@ ConnectorPanel::ConnectorPanel(Document *document, QWidget *parent)
 
 void ConnectorPanel::setConnector(const QString &id)
 {
+    if (id != m_id)
+        m_wiredMessage->hide(); // it was about the connector shown before
     m_id = id;
     m_pins->setConnector(id);
     refresh();

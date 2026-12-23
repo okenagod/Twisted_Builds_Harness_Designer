@@ -5,6 +5,7 @@
 #include "Preferences.h"
 #include "commands/HarnessCommands.h"
 #include "ui/Format.h"
+#include "ui/LengthFeedback.h"
 #include "ui/UnitsCombo.h"
 #include "ui/properties/PanelWidgets.h"
 
@@ -40,14 +41,16 @@ HarnessPanel::HarnessPanel(Document *document, QWidget *parent)
     fillUnitsCombo(m_units);
     auto *info = new QFormLayout;
     info->addRow(tr("&Name:"), m_name);
-    info->addRow(tr("&Part number:"), m_partNumber);
+    info->addRow(tr("Part nu&mber:"), m_partNumber);
     info->addRow(tr("&Revision:"), m_revision);
-    info->addRow(tr("&Author:"), m_author);
+    info->addRow(tr("Au&thor:"), m_author);
     m_copyrightOwner = new QLineEdit(this);
     m_copyrightOwner->setToolTip(tr("The business that designed this harness, for the copyright notice of shared "
                                     "copies (export options: footer). Empty: the company name in Edit > "
                                     "Preferences > Printing. Saved in the file, so it stays with the design."));
     info->addRow(tr("C&opyright owner:"), m_copyrightOwner);
+    setTabOrder(m_author, m_copyrightOwner); // Tab goes down the form
+    setTabOrder(m_copyrightOwner, m_units);
     info->addRow(tr("&Units:"), m_units);
     info->addRow(tr("&Description:"), m_description);
 
@@ -192,7 +195,7 @@ void HarnessPanel::commitSettings()
     auto readLength = [&](QLineEdit *edit, double storedMm) -> std::optional<double> {
         if (edit->text() == formatLength(storedMm, units, false))
             return storedMm;
-        return parseLength(edit->text(), units);
+        return readTypedLength(edit, units);
     };
     const auto rounding = readLength(m_rounding, current.lengthRoundingIncrementMm);
     if (!rounding) {

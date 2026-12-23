@@ -153,7 +153,6 @@ private:
     std::optional<qreal> m_accessoryDrop; // curve parameter it would land at
     std::map<QString, QPointF> m_pressPositions;     // selected nodes at mouse press
     std::map<QString, QPointF> m_notePressPositions; // selected notes at mouse press
-    int m_placeCount = 0;
 };
 
 // The Layout tab: a list of items not yet placed in the layout next to the canvas.

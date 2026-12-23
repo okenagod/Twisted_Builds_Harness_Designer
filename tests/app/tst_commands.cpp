@@ -11,6 +11,7 @@
 #include "io/HarnessJson.h"
 #include "model/Fragment.h"
 #include "model/Queries.h"
+#include "ui/Format.h"
 #include "commands/HarnessCommands.h"
 #include "ui/properties/CablePanel.h"
 #include "ui/properties/HarnessPanel.h"
@@ -278,9 +279,104 @@ private slots:
         doc.model()->remove<Wire>(u"extra"_s);
         QCOMPARE(text(), two);
         Splice thick = *doc.model()->find<Splice>(id);
-        thick.bodyDiameterMm = 12.0;
+        thick.bodyDiameterMm = 12.0; // shown in the drawing's units: 12 / 25.4 = 0.47 in
         doc.model()->update(thick);
-        QVERIFY2(text().contains(u"too small to go over the splice (12"_s), qPrintable(text()));
+        QVERIFY2(text().contains(u"too small to go over the splice (0.47 in)"_s), qPrintable(text()));
+    }
+
+    // With nothing wired there is no size to compare with, so no verdict on the heat shrink.
+    void coveringTextOfAnUnwiredSplice()
+    {
+        Document doc;
+        Harness h;
+        h.library.sleevings = {Sleeving{}};
+        h.library.sleevings[0].id = u"hs"_s;
+        h.library.sleevings[0].kind = SleevingKind::HeatShrink;
+        h.library.sleevings[0].innerDiameterMm = 3.2;
+        h.splices = {Splice{u"s"_s, u"S1"_s, {}, {}}};
+        h.splices[0].covering = SpliceCovering{SpliceCoveringKind::HeatShrink, {}, {}, 25.4, ShrinkPick::Either};
+        doc.model()->reset(h);
+        SplicePanel panel(&doc);
+        panel.setSplice(u"s"_s);
+        for (QLabel *label : panel.findChildren<QLabel *>()) {
+            if (label->accessibleName() == u"Covering fit"_s) {
+                QVERIFY2(label->text().contains(u"Wire the splice"_s), qPrintable(label->text()));
+                return;
+            }
+        }
+        QFAIL("no covering text");
+    }
+
+    void typedLengths()
+    {
+        // As read off a tape: 12 1/2 in = 12.5 * 25.4 = 317.5; 3/4 in = 19.05; 1/16 in = 1.5875.
+        QCOMPARE(parseLength(u"12.5"_s, Units::Inches), std::optional(317.5));
+        QCOMPARE(parseLength(u"12 1/2"_s, Units::Inches), std::optional(317.5));
+        QCOMPARE(parseLength(u" 12-1/2 "_s, Units::Inches), std::optional(317.5));
+        QCOMPARE(parseLength(u"3/4"_s, Units::Inches), std::optional(0.75 * 25.4));
+        QCOMPARE(parseLength(u"1 / 16"_s, Units::Inches), std::optional(25.4 / 16));
+        for (const QString &bad : {u"1/0"_s, u"-1/2"_s, u"1/2/3"_s, u"twelve"_s, u"12 1 / "_s, u"inf"_s, u""_s})
+            QVERIFY2(!parseLength(bad, Units::Inches), qPrintable(bad));
+    }
+
+    // A typed override that is no length leaves the stored one, instead of becoming 0 or none.
+    void lengthOverrideField()
+    {
+        Document doc;
+        doc.model()->reset(testing::sample()); // w4: 1000 mm typed
+        WirePanel panel(&doc);
+        panel.setWires({u"w4"_s});
+        QLineEdit *field = nullptr;
+        for (QLineEdit *edit : panel.findChildren<QLineEdit *>())
+            if (edit->accessibleName() == u"Length override"_s)
+                field = edit;
+        QVERIFY(field);
+        auto type = [&](const QString &text) {
+            field->selectAll();
+            QTest::keyClicks(field, text);
+            QTest::keyClick(field, Qt::Key_Return);
+        };
+        auto stored = [&] { return testing::wireById(doc.model()->harness(), u"w4"_s).lengthOverrideMm; };
+        type(u"12 1/2"_s);
+        QCOMPARE(stored(), std::optional(317.5)); // inches: 12.5 * 25.4
+        type(u"12 1/"_s);
+        QCOMPARE(stored(), std::optional(317.5));
+        QCOMPARE(field->text(), u"12.50"_s);
+        field->selectAll();
+        QTest::keyClick(field, Qt::Key_Delete);
+        QTest::keyClick(field, Qt::Key_Return);
+        QCOMPARE(stored(), std::optional<double>());
+    }
+
+    // Pasted on the sheet it was copied from: the copies get the next free labels.
+    void pastedCopiesGetFreeLabels()
+    {
+        Document doc;
+        Harness h;
+        h.connectors = {testing::connector(u"a"_s, 1), testing::connector(u"b"_s, 1), testing::connector(u"c"_s, 1)};
+        h.connectors[0].label = u"J1"_s;
+        h.connectors[1].label = u"J2"_s;
+        h.connectors[2].label = u"ECU"_s;
+        h.splices = {Splice{u"s"_s, u"S1"_s, {}, {}}};
+        h.freeEnds = {FreeEnd{u"t"_s, FreeEndKind::FlyingLead, {}, {}, {}}, FreeEnd{u"g"_s, FreeEndKind::Eyelet, {}, {}, {}}};
+        h.freeEnds[1].symbol = SchematicSymbol::Ground;
+        h.freeEnds[0].label = u"TP1"_s;
+        h.freeEnds[1].label = u"GND"_s;
+        for (const QString &id : {u"a"_s, u"b"_s, u"c"_s, u"s"_s, u"t"_s, u"g"_s})
+            h.schematic.placements[id] = SchematicPlacement{};
+        doc.model()->reset(h);
+        doc.undoStack()->push(pasteFragment(doc.model(), h, QPointF(40, 40), nullptr).release());
+        auto labels = [](const auto &items) {
+            QStringList result;
+            for (const auto &item : items)
+                result << item.label;
+            return result;
+        };
+        const Harness &now = doc.model()->harness();
+        // J1's copy counts on past J2, which is taken; J2's past J3; ECU has no number yet.
+        QCOMPARE(labels(now.connectors), (QStringList{u"J1"_s, u"J2"_s, u"ECU"_s, u"J3"_s, u"J4"_s, u"ECU-2"_s}));
+        QCOMPARE(labels(now.splices), (QStringList{u"S1"_s, u"S2"_s}));
+        QCOMPARE(labels(now.freeEnds), (QStringList{u"TP1"_s, u"GND"_s, u"TP2"_s, u"GND"_s})); // several GND are normal
     }
 
     // Cutting a supplied (pre-made) lead: both pieces still come with the part, each contact

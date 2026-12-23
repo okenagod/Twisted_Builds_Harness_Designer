@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/properties/SpliceCoveringEditor.h"
 
+#include "ui/Format.h"
+#include "ui/LengthFeedback.h"
+
 #include <QComboBox>
-#include <QDoubleValidator>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -47,9 +49,6 @@ SpliceCoveringEditor::SpliceCoveringEditor(const QString &namePrefix, QWidget *p
     m_text->setPlaceholderText(tr("e.g. vinyl tape, half-lapped"));
     m_text->setToolTip(tr("What to use when it is not in the parts library, or more detail. Printed as typed."));
     m_length->setAccessibleName(accessible(namePrefix, tr("Covering length")));
-    auto *validator = new QDoubleValidator(0.001, 1e5, 3, this);
-    validator->setNotation(QDoubleValidator::StandardNotation);
-    m_length->setValidator(validator);
     m_length->setToolTip(tr("The length of one piece over the splice."));
     m_autoPick->addItem(tr("Either"), int(ShrinkPick::Either));
     m_autoPick->addItem(tr("Adhesive-lined"), int(ShrinkPick::AdhesiveLined));
@@ -109,14 +108,15 @@ SpliceCoveringEditor::SpliceCoveringEditor(const QString &namePrefix, QWidget *p
         emit edited(tr("Set splice covering text"));
     });
     connect(m_length, &QLineEdit::editingFinished, this, [this] {
-        bool ok = false;
-        const double value = QLocale().toDouble(m_length->text(), &ok);
-        if (!ok || value <= 0)
-            return;
         if (m_length->text() == m_shownLength)
             return; // unchanged (the shown text is rounded)
+        const std::optional<double> mm = readTypedLength(m_length, m_units, 1e-6);
+        if (!mm) {
+            m_length->setText(m_shownLength);
+            return;
+        }
         m_shownLength = m_length->text();
-        m_covering.lengthMm = unitsToMm(value, m_units);
+        m_covering.lengthMm = *mm;
         emit edited(tr("Set splice covering length"));
     });
     connect(m_autoPick, &QComboBox::currentIndexChanged, this, [this] {
@@ -161,10 +161,9 @@ SpliceCovering SpliceCoveringEditor::covering() const
     SpliceCovering covering = m_covering;
     covering.text = m_text->text().trimmed();
     // The length only when changed: the shown text is rounded (40 mm shows as 1.57 in).
-    bool ok = false;
-    const double value = QLocale().toDouble(m_length->text(), &ok);
-    if (m_length->text() != m_shownLength && ok && value > 0)
-        covering.lengthMm = unitsToMm(value, m_units);
+    const std::optional<double> mm = parseLength(m_length->text(), m_units);
+    if (m_length->text() != m_shownLength && mm && *mm > 0)
+        covering.lengthMm = *mm;
     return covering;
 }
 

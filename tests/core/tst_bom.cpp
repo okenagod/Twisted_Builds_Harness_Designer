@@ -128,6 +128,24 @@ private slots:
         QVERIFY(!bom.cutList[4].cutMm); // w5 not routed
     }
 
+    // A branch without a length leaves its wires out of the totals, flagged, not short.
+    void cutListWithoutSegmentLength()
+    {
+        Harness h = bomSample();
+        h.layoutSegments[1].lengthMm = 0; // seg2: on w1 (red) and w4 (typed 1000)
+        const Bom bom = buildBom(h, bomLibrary());
+        QVERIFY(!bom.cutList[0].cutMm);
+        QVERIFY(bom.cutList[0].segmentWithoutLength);
+        QCOMPARE(bom.cutList[3].cutMm, std::optional<double>(1000.0));
+        QVERIFY(!bom.cutList[4].segmentWithoutLength); // w5: not routed at all
+        QCOMPARE(cutLineNote(bom.cutList[0], u"route"_s, u"length"_s, u"manual"_s), u"length"_s);
+        QCOMPARE(cutLineNote(bom.cutList[4], u"route"_s, u"length"_s, u"manual"_s), u"route"_s);
+        // Red is w1 + w2: only w2's 460 is known (1270 with w1's 810).
+        QCOMPARE(bom.wires[0].lengthMm, 460.0);
+        QCOMPARE(bom.wires[0].piecesWithoutLength, 1);
+        QVERIFY(sectionToCsv(bom, CsvSection::CutList, Units::Millimeters).contains(u",,a branch has no length\r\n"_s));
+    }
+
     void sleevingTotals()
     {
         const Bom bom = buildBom(bomSample(), bomLibrary());

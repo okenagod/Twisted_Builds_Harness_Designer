@@ -9,6 +9,7 @@
 #include "model/Library.h"
 #include "model/PinLabels.h"
 #include "model/Queries.h"
+#include "ui/CanvasView.h" // kCanvasGrid
 
 #include <QCoreApplication>
 #include <QRegularExpression>
@@ -312,6 +313,7 @@ std::unique_ptr<QUndoCommand> pasteFragment(HarnessModel *model, Harness fragmen
     });
     pruneCables(fragment);
 
+    labelCopies(fragment, h);
     assignNewIds(fragment);
     for (auto &[key, placement] : fragment.schematic.placements) {
         placement.position += offset;
@@ -1405,7 +1407,9 @@ std::unique_ptr<QUndoCommand> insertAssembly(HarnessModel *model, Harness assemb
         include(s.id);
     for (const FreeEnd &f : assembly.freeEnds)
         include(f.id);
-    const QPointF offset = center - (low + high) / 2;
+    // Whole grid steps, so the items stay on the grid they were drawn on.
+    const QPointF wanted = center - (low + high) / 2;
+    const QPointF offset(std::round(wanted.x() / kCanvasGrid) * kCanvasGrid, std::round(wanted.y() / kCanvasGrid) * kCanvasGrid);
     const Library missing = missingParts(assembly.library, model->library());
 
     auto chain = std::make_unique<ChainCommand>(name.isEmpty() ? Tr::tr("Insert assembly")

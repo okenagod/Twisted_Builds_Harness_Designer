@@ -427,6 +427,28 @@ private slots:
         verifyLoadable(model->harness());
     }
 
+    // Branch points added one after the other stay in view, apart from each other.
+    void addedBranchPointsStayInView()
+    {
+        Document document;
+        SelectionModel selection(document.model());
+        LayoutView view(&document, &selection);
+        view.resize(700, 500);
+        view.show();
+        QTest::qWait(1);
+        view.resetTransform();
+        view.centerOn(QPointF(0, 0));
+        std::vector<QPointF> places;
+        for (int i = 0; i < 20; ++i) {
+            view.addBranchPoint();
+            const QPointF p = document.model()->harness().layoutNodes.back().position;
+            QVERIFY2(view.viewport()->rect().contains(view.mapFromScene(p)), qPrintable(QString::number(i)));
+            for (const QPointF &other : places)
+                QVERIFY((p - other).manhattanLength() >= 25);
+            places.push_back(p);
+        }
+    }
+
     void branchPointsGrowLegs()
     {
         HarnessModel model;

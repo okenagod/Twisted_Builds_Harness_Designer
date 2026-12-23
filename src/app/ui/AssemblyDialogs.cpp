@@ -4,6 +4,7 @@
 #include "ui/properties/PremadeIncludesEditor.h"
 
 #include "model/Assembly.h"
+#include "model/Queries.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -11,12 +12,12 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QHash>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
-#include <QSet>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -65,11 +66,11 @@ SaveAssemblyDialog::SaveAssemblyDialog(const QString &libraryName, QWidget *pare
         m_includes->setVisible(!premade->connectors.empty());
         if (!premade->connectors.empty())
             form->addRow(tr("Comes with:"), m_includes);
-        QSet<QString> wiredFreeEnds;
+        QHash<QString, QString> wiredFreeEnds; // free end id -> what is wired to it, to tell unlabeled ones apart
         for (const Wire &w : premade->wires)
             for (const WireEnd *end : {&w.endA, &w.endB})
                 if (const auto *free = std::get_if<FreeEndRef>(end))
-                    wiredFreeEnds.insert(free->freeEndId);
+                    wiredFreeEnds.insert(free->freeEndId, describeWireEnd(*premade, end == &w.endA ? w.endB : w.endA));
         m_freeEnds = new QTableWidget(0, 2, this);
         m_freeEnds->setAccessibleName(tr("Crimped free ends"));
         m_freeEnds->setHorizontalHeaderLabels({tr("Crimped end"), tr("Contact part number")});
@@ -83,7 +84,7 @@ SaveAssemblyDialog::SaveAssemblyDialog(const QString &libraryName, QWidget *pare
                 continue;
             const int row = m_freeEnds->rowCount();
             m_freeEnds->insertRow(row);
-            auto *end = new QTableWidgetItem(f.label.isEmpty() ? tr("(no label)") : f.label);
+            auto *end = new QTableWidgetItem(f.label.isEmpty() ? tr("Wired to %1").arg(wiredFreeEnds.value(f.id)) : f.label);
             end->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
             end->setCheckState(Qt::Unchecked); // bare: the builder terminates it
             end->setData(Qt::UserRole, f.id);

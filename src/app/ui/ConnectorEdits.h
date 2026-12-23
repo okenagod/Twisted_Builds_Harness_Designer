@@ -27,7 +27,8 @@ bool confirmWireRemoval(QWidget *parent, const Harness &harness, const std::vect
 bool changePinCount(QWidget *parent, Document *document, const QString &connectorId, int count);
 bool setPins(QWidget *parent, Document *document, const QString &connectorId, std::vector<Pin> pins,
              const QString &undoText);
-bool deleteItems(QWidget *parent, Document *document, const Selection &selection);
+// Asks before deleting `selection` would delete wires that are not selected themselves.
+bool confirmItemRemoval(QWidget *parent, Document *document, const Selection &selection);
 
 // Wiring pins by naming their far ends (planPinConnections()): each pin is wired to exactly
 // the ends its text names.

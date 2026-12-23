@@ -12,12 +12,15 @@ namespace tbh::app {
 QString formatLength(double mm, Units units, bool withSymbol = true);
 // Like formatLength() with the unit spelled out: "10 inches", "1 inch", "254 millimeters".
 QString formatLengthWords(double mm, Units units);
-// Parses a number in `units` (locale or C decimal point). Returns millimeters.
+// Parses a number in `units` (locale or C decimal point) or a fraction ("3/4", "12 1/2").
+// Returns millimeters.
 std::optional<double> parseLength(const QString &text, Units units);
+// What to tell the user about typed text that parseLength() cannot read.
+QString notALengthText(const QString &text, Units units);
 
 struct WireLengthText
 {
-    QString headline; // "810 mm" or "Not routed"
+    QString headline; // "810 mm", "Not routed" or "No length"
     QString detail;   // how the number was reached, or why there is none
 };
 

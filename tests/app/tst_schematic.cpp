@@ -16,6 +16,7 @@
 #include "schematic/MultiWire.h"
 #include "schematic/SchematicScene.h"
 #include "schematic/SchematicView.h"
+#include "schematic/WireLanes.h"
 #include "schematic/WireRouting.h"
 #include "ui/ConnectorEdits.h"
 #include "ui/MainWindow.h"
@@ -24,14 +25,21 @@
 #include "ui/Twist.h"
 #include "ui/theme/Theme.h"
 
+#include <QAbstractItemView>
+#include <QCompleter>
 #include <QElapsedTimer>
 #include <QImage>
+#include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPainter>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QSpinBox>
 #include <QStandardPaths>
+#include <QTableView>
 #include <QTabWidget>
+#include <QTimer>
 #include <QTemporaryDir>
 #include <QDir>
 #include <QDockWidget>
@@ -495,8 +503,8 @@ private slots:
             window.grab().save(imageDir() + u"/project-goto.png"_s);
     }
 
-    // Adding connectors/splices repeatedly without moving the view must not stack them:
-    // each new one steps 20, 20 (two grid cells) past the one already there.
+    // Adding connectors/splices repeatedly without moving the view must not stack them, nor put
+    // one across another: each goes to the nearest clear place, on the grid.
     void addedItemsAreOffset()
     {
         Fixture f;
@@ -506,13 +514,23 @@ private slots:
         f.view.addConnector();
         const Harness &h = f.model()->harness();
         QCOMPARE(h.connectors.size(), size_t(3));
-        const QPointF p0 = f.model()->placement(h.connectors[0].id)->position;
-        QCOMPARE(f.model()->placement(h.connectors[1].id)->position, p0 + QPointF(20, 20));
-        QCOMPARE(f.model()->placement(h.connectors[2].id)->position, p0 + QPointF(40, 40));
         f.view.addSplice();
         f.view.addSplice();
-        const QPointF s0 = f.model()->placement(h.splices[0].id)->position;
-        QCOMPARE(f.model()->placement(h.splices[1].id)->position, s0 + QPointF(20, 20));
+        std::vector<QRectF> areas;
+        for (const Connector &c : h.connectors)
+            areas.push_back(f.scene()->connectorItem(c.id)->sceneBoundingRect());
+        for (const Splice &sp : h.splices)
+            areas.push_back(f.scene()->spliceItem(sp.id)->sceneBoundingRect());
+        const QRectF visible = f.view.mapToScene(f.view.viewport()->rect()).boundingRect();
+        for (size_t i = 0; i < areas.size(); ++i) {
+            QVERIFY2(visible.contains(areas[i]), qPrintable(QString::number(i)));
+            for (size_t j = i + 1; j < areas.size(); ++j)
+                QVERIFY2(!areas[i].intersects(areas[j]), qPrintable(u"%1 and %2"_s.arg(i).arg(j)));
+        }
+        for (const Connector &c : h.connectors) {
+            const QPointF p = f.model()->placement(c.id)->position;
+            QCOMPARE(SchematicScene::snapped(p), p);
+        }
         f.document.undoStack()->undo(); // one undo removes one splice
         QCOMPARE(h.splices.size(), size_t(1));
     }
@@ -559,9 +577,9 @@ private slots:
         QCOMPARE(model.freeEnds[1].kind, FreeEndKind::FlyingLead);
         const QString eyeletId = model.freeEnds[0].id;
         QCOMPARE(f.selection.selection().freeEnds, QSet<QString>{model.freeEnds[1].id});
-        // Added at the same view center: the second steps 20, 20 past the first.
-        QCOMPARE(f.model()->placement(model.freeEnds[1].id)->position,
-                 f.model()->placement(eyeletId)->position + QPointF(20, 20));
+        // Added at the same view center: the second goes beside the first, not on it.
+        QVERIFY(!f.scene()->freeEndItem(model.freeEnds[1].id)->sceneBoundingRect().intersects(
+            f.scene()->freeEndItem(eyeletId)->sceneBoundingRect()));
 
         // Move the eyelet to (500, 100), then drag from its left lead onto pin 2's circuit cell.
         f.document.undoStack()->push(new SetPlacementsCommand(
@@ -1156,6 +1174,252 @@ private slots:
         drag(leadA(3), leadB(3));
         QCOMPARE(wires.size(), size_t(1));
         QCOMPARE(pinEnds(0), (std::pair{pinA(3), pinB(3)}));
+    }
+
+    // B sits one row lower than A, so where one wire turns down its last leg is level with the
+    // next wire's first: beside it on the wrong side they were drawn on one line.
+    void neighbouringWiresDoNotOverlap()
+    {
+        QSettings().remove(u"preferences/newWireSpacing"_s);
+        for (bool upperFirst : {true, false}) {
+            Harness h;
+            h.connectors = {makeConnector(u"A"_s, 3), makeConnector(u"B"_s, 3)};
+            h.schematic.placements[h.connectors[0].id] = SchematicPlacement{QPointF(0, 0), false, 0, {}};
+            h.schematic.placements[h.connectors[1].id] = SchematicPlacement{QPointF(500, ConnectorItem::kRowHeight), false, 0, {}};
+            Fixture f;
+            f.reset(h);
+            for (int k = 0; k < 3; ++k) {
+                const size_t row = size_t(upperFirst ? k : 2 - k);
+                Wire w;
+                w.id = u"w%1"_s.arg(row);
+                w.endA = PinRef{h.connectors[0].id, h.connectors[0].pins[row].id};
+                w.endB = PinRef{h.connectors[1].id, h.connectors[1].pins[row].id};
+                f.document.undoStack()->push(addWire(f.model(), w, {}, u"Add"_s).release());
+                if (auto lanes = newWireLanes(f.model(), {w.id}, u"Add"_s))
+                    f.document.undoStack()->push(lanes.release());
+            }
+            // Each leg going down ends level with the next wire's start, so the upper wire has
+            // to turn later than the one below it.
+            auto run = [&](int row) { return f.scene()->wireItem(u"w%1"_s.arg(row))->runX(); };
+            QVERIFY2(run(0) > run(1) && run(1) > run(2),
+                     qPrintable(u"%1 %2 %3"_s.arg(run(0)).arg(run(1)).arg(run(2))));
+        }
+    }
+
+    // The wire just drawn is still selected, with its handles on the splice's lead: dragging
+    // from there again is a second wire. After a click on the wire it moves that wire's end.
+    void nextWireFromTheSameLead()
+    {
+        Fixture f;
+        Harness h;
+        h.connectors = {makeConnector(u"A"_s, 3)};
+        h.splices = {Splice{u"s"_s, u"S1"_s, {}, {}}};
+        h.schematic.placements[h.connectors[0].id] = SchematicPlacement{QPointF(0, 0), false, 0, {}};
+        h.schematic.placements[u"s"_s] = SchematicPlacement{QPointF(600, 100), false, 0, {}};
+        f.reset(h);
+        const ConnectorItem *a = f.scene()->connectorItem(h.connectors[0].id);
+        auto drag = [&](const QPoint &from, const QPoint &to) {
+            QTest::mousePress(f.view.viewport(), Qt::LeftButton, {}, from);
+            QTest::mouseMove(f.view.viewport(), from + QPoint(-20, 0));
+            QTest::mouseMove(f.view.viewport(), to);
+            QTest::mouseRelease(f.view.viewport(), Qt::LeftButton, {}, to);
+        };
+        auto pin = [&](int row) {
+            return f.toView(a->mapToScene(QPointF(ConnectorItem::kWidth + ConnectorItem::kStubLength / 2,
+                                                  a->rowRect(row).center().y())));
+        };
+        const Anchor lead = f.scene()->spliceItem(u"s"_s)->anchor(WireLead::Left);
+        const QPoint onLead = f.toView(lead.point + QPointF(3, 0));
+        const auto &wires = f.model()->harness().wires;
+        drag(onLead, pin(0));
+        QCOMPARE(wires.size(), size_t(1));
+        const Wire first = wires[0];
+        drag(onLead, pin(1));
+        QCOMPARE(wires.size(), size_t(2));
+        QVERIFY(wires[0] == first);
+        // Clicked, the wire shows its handles and that drag re-attaches it.
+        const QPoint middle = f.toView(QPointF(f.scene()->wireItem(wires[1].id)->runX(),
+                                               (lead.point.y() + a->mapToScene(a->rowRect(1).center()).y()) / 2));
+        QTest::mouseClick(f.view.viewport(), Qt::LeftButton, {}, middle);
+        QCOMPARE(f.selection.selection().wires.size(), 1);
+        drag(onLead, pin(2));
+        QCOMPARE(wires.size(), size_t(2));
+    }
+
+    // Delete with nothing to delete, or with Cancel in its question, changes nothing: no undo
+    // step, no unsaved change, and redo still there.
+    void deleteThatDeletesNothing()
+    {
+        Fixture f;
+        f.reset(placedSample());
+        f.document.undoStack()->push(removeItems(f.model(), {}, {}, {}, {u"w4"_s}).release());
+        f.document.undoStack()->undo();
+        f.document.undoStack()->setClean();
+        f.selection.setSelection({});
+        f.view.deleteSelection();
+        QCOMPARE(f.document.undoStack()->count(), 1);
+        QVERIFY(f.document.undoStack()->canRedo());
+        QVERIFY(f.document.undoStack()->isClean());
+
+        const Harness before = f.model()->harness();
+        Selection s;
+        s.connectors.insert(u"ecu"_s); // wired: it asks
+        f.selection.setSelection(s);
+        QTimer::singleShot(0, [] {
+            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            QVERIFY(box);
+            box->reject();
+        });
+        f.view.deleteSelection();
+        QVERIFY(f.model()->harness() == before);
+        QVERIFY(f.document.undoStack()->canRedo());
+        QVERIFY(f.document.undoStack()->isClean());
+    }
+
+    // Select All on one sheet leaves the cables of the others alone.
+    void selectAllLeavesOtherSheetsCables()
+    {
+        Fixture f;
+        Harness h = placedSample();
+        h.cables = {testing::cable(u"pair"_s, u"TP1"_s, {u"w1"_s, u"w4"_s})};
+        f.reset(h);
+        QString second;
+        f.document.undoStack()->push(addSheet(f.model(), &second).release());
+        f.scene()->setCurrentSheet(second);
+        f.view.addSplice();
+        f.view.selectAll();
+        QVERIFY(f.selection.selection().cables.isEmpty());
+        f.view.deleteSelection();
+        QCOMPARE(f.model()->harness().cables.size(), size_t(1));
+        QCOMPARE(f.model()->harness().splices.size(), h.splices.size());
+        // On its own sheet it is selected with the rest.
+        f.scene()->setCurrentSheet(kDefaultSheetId);
+        f.view.selectAll();
+        QCOMPARE(f.selection.selection().cables, QSet<QString>{u"pair"_s});
+    }
+
+    // Inserted twice without moving the view: side by side, on the grid.
+    void insertedAssembliesDoNotStack()
+    {
+        Fixture f;
+        f.reset(Harness{});
+        Harness part;
+        part.connectors = {makeConnector(u"P"_s, 2)};
+        part.schematic.placements[part.connectors[0].id] = SchematicPlacement{QPointF(30, 70), false, 0, {}};
+        f.view.insertAssembly(part);
+        f.view.insertAssembly(part);
+        const Harness &h = f.model()->harness();
+        QCOMPARE(h.connectors.size(), size_t(2));
+        QVERIFY(!f.scene()->connectorItem(h.connectors[0].id)->sceneBoundingRect().intersects(
+            f.scene()->connectorItem(h.connectors[1].id)->sceneBoundingRect()));
+        for (const Connector &c : h.connectors) {
+            const QPointF p = f.model()->placement(c.id)->position;
+            QCOMPARE(SchematicScene::snapped(p), p);
+        }
+    }
+
+    // "Not wired: nothing is called ..." is about the connector it was typed on. Enter on a name
+    // the list completes wires the pin at once.
+    void wiredToMessageAndEnter()
+    {
+        Document document;
+        document.model()->reset(placedSample());
+        ConnectorPanel panel(&document);
+        panel.resize(700, 700);
+        panel.show();
+        panel.setConnector(u"lamp"_s);
+        auto *table = panel.findChild<QTableView *>();
+        auto message = [&]() -> QLabel * {
+            for (QLabel *label : panel.findChildren<QLabel *>())
+                if (label->text().startsWith(u"Not wired"_s))
+                    return label;
+            return nullptr;
+        };
+        const QModelIndex cell = table->model()->index(0, PinTableModel::Wired);
+        table->model()->setData(cell, u"NOWHERE : 9"_s);
+        QVERIFY(message());
+        QVERIFY(!message()->isHidden());
+        panel.setConnector(u"ecu"_s);
+        QVERIFY(message()->isHidden());
+
+        document.model()->reset(placedSample());
+        panel.setConnector(u"sensor"_s);
+        const QModelIndex wired = table->model()->index(0, PinTableModel::Wired);
+        table->setCurrentIndex(wired);
+        table->edit(wired);
+        auto *editor = table->findChild<QLineEdit *>();
+        QVERIFY(editor && editor->completer());
+        editor->selectAll();
+        QTest::keyClicks(editor, u"S1"_s);
+        QAbstractItemView *popup = editor->completer()->popup();
+        QTRY_VERIFY(popup->isVisible());
+        QTest::keyClick(popup, Qt::Key_Return);
+        const auto onS1 = [&] {
+            const auto &wires = document.model()->harness().wires;
+            return std::any_of(wires.begin(), wires.end(), [](const Wire &w) {
+                const auto *pin = std::get_if<PinRef>(&w.endA);
+                const auto *other = std::get_if<PinRef>(&w.endB);
+                const bool sensor = (pin && pin->pinId == u"sensor1"_s) || (other && other->pinId == u"sensor1"_s);
+                return sensor && (std::holds_alternative<SpliceRef>(w.endA) || std::holds_alternative<SpliceRef>(w.endB));
+            });
+        };
+        QTRY_VERIFY(onS1());
+    }
+
+    // Ctrl+Z with the cursor still in the field just used undoes that change; with typing not
+    // entered yet it is the field's own.
+    void undoFromAPropertiesField()
+    {
+        QSettings().clear();
+        QDir(Autosave::recoveryDirectory()).removeRecursively();
+        Theme theme;
+        MainWindow window(&theme);
+        auto *document = window.findChild<Document *>();
+        auto *selection = window.findChild<SelectionModel *>();
+        window.show();
+        document->model()->reset(placedSample());
+        Selection s;
+        s.connectors.insert(u"ecu"_s);
+        selection->setSelection(s);
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *panel = window.findChild<ConnectorPanel *>();
+        QLineEdit *label = nullptr;
+        for (QLineEdit *edit : panel->findChildren<QLineEdit *>())
+            if (edit->text() == u"ECU"_s)
+                label = edit;
+        QVERIFY(label);
+        auto stored = [&] { return document->model()->find<Connector>(u"ecu"_s)->label; };
+        label->setFocus();
+        label->selectAll();
+        QTest::keyClicks(label, u"DASH"_s);
+        QTest::keyClick(label, Qt::Key_Z, Qt::ControlModifier); // typing: the field's own
+        QCOMPARE(stored(), u"ECU"_s);
+        QVERIFY(label->text() != u"DASH"_s);
+        label->selectAll();
+        QTest::keyClicks(label, u"DASH"_s);
+        QTest::keyClick(label, Qt::Key_Return);
+        QCOMPARE(stored(), u"DASH"_s);
+        QVERIFY(label->hasFocus());
+        // The Project panel shows which connector is selected.
+        auto *tree = window.findChild<QTreeWidget *>();
+        QVERIFY(tree->currentItem());
+        QCOMPARE(tree->currentItem()->data(0, Qt::UserRole).toString(), u"ecu"_s);
+        QTest::keyClick(label, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(stored(), u"ECU"_s);
+        QTest::keyClick(label, Qt::Key_Y, Qt::ControlModifier);
+        QCOMPARE(stored(), u"DASH"_s);
+
+        auto *count = panel->findChild<QSpinBox *>();
+        for (QSpinBox *box : panel->findChildren<QSpinBox *>())
+            if (box->accessibleName() == u"Pin count"_s)
+                count = box;
+        count->setFocus();
+        const int pins = count->value();
+        QTest::keyClick(count, Qt::Key_Up);
+        QCOMPARE(int(document->model()->find<Connector>(u"ecu"_s)->pins.size()), pins + 1);
+        QTest::keyClick(count, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(int(document->model()->find<Connector>(u"ecu"_s)->pins.size()), pins);
+        document->undoStack()->setClean();
     }
 
     void dragFromLeadCreatesWireAndCopiesCircuit()

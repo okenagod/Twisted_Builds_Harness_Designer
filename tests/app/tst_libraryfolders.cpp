@@ -736,12 +736,14 @@ private slots:
             }
         });
         driver.start();
-        // The leads have no supplied length yet: a message, nothing saved.
+        // The leads have no supplied length yet: a message before the form is filled in, not
+        // after, and nothing saved.
         selection->setSelection(pick);
         actionNamed(&window, u"Save Selection as Pre-made &Part..."_s)->trigger();
         QVERIFY2(warning.contains(u"length"_s), qPrintable(warning));
         const QString saved = libraryStore::assemblyPath(QString(), u"DT 2-way pigtail"_s);
         QVERIFY(!QFile::exists(saved));
+        QVERIFY(boxNames.isEmpty()); // the form never opened
         // With lengths: saved as a pigtail, the pin ends crimped, the flying-lead ends bare.
         for (Wire &w : drawing.wires)
             w.lengthOverrideMm = 300.0;

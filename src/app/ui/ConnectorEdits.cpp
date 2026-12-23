@@ -74,10 +74,8 @@ bool changePinCount(QWidget *parent, Document *document, const QString &connecto
                    Tr::tr("Change pin count"));
 }
 
-bool deleteItems(QWidget *parent, Document *document, const Selection &selection)
+bool confirmItemRemoval(QWidget *parent, Document *document, const Selection &selection)
 {
-    if (selection.isEmpty())
-        return false;
     HarnessModel *model = document->model();
     // Explicitly selected wires need no confirmation; wires removed as a side effect do.
     std::vector<QString> implicit;
@@ -85,13 +83,7 @@ bool deleteItems(QWidget *parent, Document *document, const Selection &selection
         if (!selection.wires.contains(id))
             implicit.push_back(id);
     }
-    if (!confirmWireRemoval(parent, model->harness(), implicit, Tr::tr("Deleting the selection")))
-        return false;
-    document->undoStack()->push(
-        removeItems(model, selection.connectors, selection.splices, selection.freeEnds, selection.wires, selection.notes,
-                    selection.cables)
-            .release());
-    return true;
+    return confirmWireRemoval(parent, model->harness(), implicit, Tr::tr("Deleting the selection"));
 }
 
 } // namespace tbh::app

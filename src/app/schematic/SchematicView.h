@@ -213,7 +213,10 @@ private:
 
     QString uniqueLabel(const QString &prefix, bool splice) const;
     QPointF viewCenterSnapped() const;
-    QPointF unoccupiedPosition(QPointF position) const;
+    // How far to move something about to take `area` so it covers no item on this sheet.
+    QPointF clearOffset(const QRectF &area) const;
+    // `position` for a new item covering `itemRect` around it, or the nearest clear place.
+    QPointF unoccupiedPosition(const QPointF &position, const QRectF &itemRect) const;
     QByteArray selectionFragment() const;
     // The selection as a fragment (see extractFragment()), positioned as on this sheet.
     Harness selectionHarness() const;
@@ -237,6 +240,7 @@ private:
     SpliceItem *m_hoverSplice = nullptr;
     FreeEndItem *m_hoverFreeEnd = nullptr;
     // Re-attaching an existing wire end.
+    QString m_drawnWire; // the wire last drawn, until a wire is clicked (selectedWireEndAt())
     QString m_reattachWire;
     bool m_reattachEndB = false;
 

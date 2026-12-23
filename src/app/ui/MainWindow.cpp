@@ -33,6 +33,7 @@
 #include "ui/properties/CablePanel.h"
 #include "ui/properties/PropertiesPanel.h"
 
+#include <QAbstractItemView>
 #include <QActionGroup>
 #include <QApplication>
 #include <QCloseEvent>
@@ -43,6 +44,7 @@
 #include <QFileOpenEvent>
 #include <QInputDialog>
 #include <QRegularExpression>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -51,6 +53,7 @@
 #include <QMessageBox>
 #include <QPrintDialog>
 #include <QPrinter>
+#include <QPlainTextEdit>
 #include <QPointer>
 #include <QScreen>
 #include <QSignalBlocker>
@@ -66,6 +69,7 @@
 
 #include <functional>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 
 namespace tbh::app {
 
@@ -180,6 +184,12 @@ MainWindow::MainWindow(Theme *theme, QWidget *parent)
     connect(m_schematic, &SchematicView::statusMessage, this, showMessage);
     connect(m_layout->view(), &LayoutView::statusMessage, this, showMessage);
     connect(m_selection, &SelectionModel::selectionChanged, this, &MainWindow::showSelectionStatus);
+    connect(m_selection, &SelectionModel::selectionChanged, this, &MainWindow::showSelectionInProject);
+    // The selected wire's length follows edits, unless another message took its place.
+    connect(m_document->undoStack(), &QUndoStack::indexChanged, this, [this] {
+        if (!m_wireStatus.isEmpty() && statusBar()->currentMessage() == m_wireStatus)
+            showSelectionStatus();
+    });
 
     m_autosave = new Autosave(m_document, this);
     m_autosave->setIntervalMinutes(preferences::autosaveMinutes());
@@ -630,6 +640,7 @@ void MainWindow::createDocks()
     addDockWidget(Qt::LeftDockWidgetArea, projectDock);
 
     auto *properties = new PropertiesPanel(m_document, m_selection, this);
+    m_properties = properties;
     connect(properties->connectorPanel(), &ConnectorPanel::displayChangeRequested, m_schematic,
             &SchematicView::setConnectorDisplay);
     connect(properties->connectorPanel(), &ConnectorPanel::shownPinsRequested, m_schematic,
@@ -680,6 +691,12 @@ void MainWindow::createDocks()
                         selection.connectors.insert(id);
                     else
                         selection.wires.insert(id);
+                    showEditor(m_schematic);
+                } else if (kind == calc::Problem::Kind::DuplicateLabel) {
+                    if (m_document->model()->find<Connector>(id))
+                        selection.connectors.insert(id);
+                    else
+                        selection.splices.insert(id);
                     showEditor(m_schematic);
                 } else if (kind == calc::Problem::Kind::SpliceCoveringFit) {
                     selection.splices.insert(id);
@@ -753,7 +770,10 @@ void MainWindow::createMenus()
     QAction *undo = m_document->undoStack()->createUndoAction(this, tr("&Undo"));
     undo->setShortcut(QKeySequence::Undo);
     QAction *redo = m_document->undoStack()->createRedoAction(this, tr("&Redo"));
-    redo->setShortcut(QKeySequence::Redo);
+    QList<QKeySequence> redoKeys = QKeySequence::keyBindings(QKeySequence::Redo);
+    if (const QKeySequence ctrlY(Qt::CTRL | Qt::Key_Y); !redoKeys.contains(ctrlY))
+        redoKeys << ctrlY; // not standard on Linux, but what many expect
+    redo->setShortcuts(redoKeys);
     edit->addAction(undo);
     edit->addAction(redo);
     edit->addSeparator();
@@ -1210,15 +1230,23 @@ void MainWindow::saveSelectionAsPremade()
     }
     const QString folder = m_libraries.writableFolder;
     const QString libraryName = folder.isEmpty() ? tr("your library") : QDir::toNativeSeparators(folder);
-    SaveAssemblyDialog dialog(libraryName, this, &*selected);
-    if (dialog.exec() != QDialog::Accepted)
-        return;
-    std::optional<Harness> part = m_schematic->selectionAssembly(dialog.name(), dialog.description());
-    if (!part)
-        return;
-    if (const QString problem = premadeProblem(*part, dialog.partNumber()); !problem.isEmpty()) {
+    // What the dialog cannot fix, said before it is filled in.
+    if (const QString problem = premadeProblem(*selected, QStringLiteral("-")); !problem.isEmpty()) {
         QMessageBox::warning(this, tr("Save as Pre-made Part"), problem);
         return;
+    }
+    SaveAssemblyDialog dialog(libraryName, this, &*selected);
+    std::optional<Harness> part;
+    while (true) { // back to the form, as filled in, until it can be saved
+        if (dialog.exec() != QDialog::Accepted)
+            return;
+        part = m_schematic->selectionAssembly(dialog.name(), dialog.description());
+        if (!part)
+            return;
+        const QString problem = premadeProblem(*part, dialog.partNumber());
+        if (problem.isEmpty())
+            break;
+        QMessageBox::warning(this, tr("Save as Pre-made Part"), problem);
     }
     makePremade(*part, dialog.kind(), dialog.partNumber(), dialog.crimpedFreeEnds(), dialog.includes());
     const QString path = libraryStore::assemblyPath(folder, dialog.name());
@@ -1283,8 +1311,8 @@ void MainWindow::showSelectionStatus()
         if (const Wire *w = m_document->model()->find<Wire>(*s.wires.begin())) {
             const WireLengthText length =
                 describeWireLength(h, *w, calc::wireLength(h, calc::LayoutGraph(h), *w));
-            statusBar()->showMessage(tr("Wire %1 — cut length %2. %3")
-                                         .arg(describeWire(h, *w), length.headline, length.detail));
+            m_wireStatus = tr("Wire %1 — cut length %2. %3").arg(describeWire(h, *w), length.headline, length.detail);
+            statusBar()->showMessage(m_wireStatus);
         }
     } else if (!s.isEmpty()) {
         statusBar()->showMessage(tr("%n item(s) selected", nullptr,
@@ -1296,6 +1324,21 @@ void MainWindow::showSelectionStatus()
     }
 }
 
+// Whether Ctrl+Z (`undo`) or redo in a Properties field has typing of its own to go through.
+// Table cells count as such: their editor is open on a value not entered yet.
+static bool hasTypingToUndo(const QWidget *field, bool undo)
+{
+    for (const QWidget *w = field->parentWidget(); w; w = w->parentWidget())
+        if (qobject_cast<const QAbstractItemView *>(w))
+            return true;
+    if (const auto *text = qobject_cast<const QPlainTextEdit *>(field))
+        return undo ? text->document()->isUndoAvailable() : text->document()->isRedoAvailable();
+    const auto *line = qobject_cast<const QLineEdit *>(field);
+    if (!line) // a spin box or an editable list
+        line = field->findChild<QLineEdit *>();
+    return line && line->isModified() && (undo ? line->isUndoAvailable() : line->isRedoAvailable());
+}
+
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == qApp && event->type() == QEvent::FileOpen) {
@@ -1303,6 +1346,18 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         if (!path.isEmpty() && maybeSave())
             openFile(path);
         return true;
+    }
+    // A text field takes Ctrl+Z for its own typing even with none to undo, so right after a
+    // change made in Properties it did nothing. Then it is the drawing's undo.
+    if (event->type() == QEvent::ShortcutOverride) {
+        auto *key = static_cast<QKeyEvent *>(event);
+        const bool undo = key->matches(QKeySequence::Undo);
+        auto *field = qobject_cast<QWidget *>(watched);
+        if ((undo || key->matches(QKeySequence::Redo)) && field && m_properties && m_properties->isAncestorOf(field)
+            && !hasTypingToUndo(field, undo)) {
+            event->ignore();
+            return true;
+        }
     }
     return QMainWindow::eventFilter(watched, event);
 }
@@ -1568,6 +1623,19 @@ void MainWindow::refreshProjectTree()
                                    .arg(h.layoutNodes.size())
                                    .arg(h.layoutSegments.size())});
     m_projectTree->expandAll();
+    showSelectionInProject();
+}
+
+void MainWindow::showSelectionInProject()
+{
+    const QSet<QString> &connectors = m_selection->selection().connectors;
+    QTreeWidgetItem *current = nullptr;
+    if (connectors.size() == 1) {
+        for (QTreeWidgetItemIterator it(m_projectTree); *it; ++it)
+            if ((*it)->data(0, Qt::UserRole).toString() == *connectors.begin())
+                current = *it;
+    }
+    m_projectTree->setCurrentItem(current);
 }
 
 void MainWindow::updateTitle()

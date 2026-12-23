@@ -3,6 +3,9 @@
 
 #include <QCoreApplication>
 #include <QLocale>
+#include <QRegularExpression>
+
+#include <cmath>
 
 namespace tbh::app {
 
@@ -41,6 +44,29 @@ QString formatLengthWords(double mm, Units units)
     return formatLength(mm, units);
 }
 
+// "3/4", "12 1/2" or "12-1/2", as read off a tape measure.
+static std::optional<double> parseFraction(const QString &text)
+{
+    static const QRegularExpression pattern(QStringLiteral("^(?:(\\d+)(?:\\s+|\\s*-\\s*))?(\\d+)\\s*/\\s*(\\d+)$"));
+    const QRegularExpressionMatch match = pattern.match(text);
+    if (!match.hasMatch() || match.captured(3).toDouble() == 0)
+        return std::nullopt;
+    return match.captured(1).toDouble() + match.captured(2).toDouble() / match.captured(3).toDouble();
+}
+
+QString notALengthText(const QString &text, Units units)
+{
+    switch (units) {
+    case Units::Inches:
+        return Tr::tr("\"%1\" is not a length in inches (type 12.5 or 12 1/2).").arg(text);
+    case Units::Millimeters:
+        return Tr::tr("\"%1\" is not a length in millimeters.").arg(text);
+    case Units::Centimeters:
+        return Tr::tr("\"%1\" is not a length in centimeters.").arg(text);
+    }
+    return {};
+}
+
 std::optional<double> parseLength(const QString &text, Units units)
 {
     const QString trimmed = text.trimmed();
@@ -48,7 +74,13 @@ std::optional<double> parseLength(const QString &text, Units units)
     double value = QLocale().toDouble(trimmed, &ok);
     if (!ok)
         value = QLocale::c().toDouble(trimmed, &ok);
-    if (!ok || value < 0)
+    if (!ok) {
+        const std::optional<double> fraction = parseFraction(trimmed);
+        if (!fraction)
+            return std::nullopt;
+        value = *fraction;
+    }
+    if (!std::isfinite(value) || value < 0)
         return std::nullopt;
     return unitsToMm(value, units);
 }
@@ -84,6 +116,9 @@ WireLengthText describeWireLength(const Harness &harness, const Wire &wire, cons
             detail += QLatin1Char(' ') + Tr::tr("Calculated: %1").arg(steps);
         return {Tr::tr("%1 (override)").arg(f(length.cutMm)), detail};
     }
+    if (length.status == calc::RouteStatus::SegmentWithoutLength)
+        return {Tr::tr("No length"),
+                Tr::tr("A branch on its route has no length in the layout. Enter it to get a cut length.")};
     if (length.status != calc::RouteStatus::Ok)
         return {Tr::tr("Not routed"), calc::routeStatusReason(harness, wire, length.status) + QLatin1Char('.')};
     return {f(length.cutMm), steps};

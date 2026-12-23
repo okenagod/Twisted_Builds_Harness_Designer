@@ -31,6 +31,7 @@ add_library(tbh_app_lib STATIC
     ui/NoteItem.h ui/NoteItem.cpp
     ui/ConnectorEdits.h ui/ConnectorEdits.cpp
     ui/Format.h ui/Format.cpp
+    ui/LengthFeedback.h ui/LengthFeedback.cpp
     ui/HelpDialog.h ui/HelpDialog.cpp
     ui/ExportOptionsDialog.h ui/ExportOptionsDialog.cpp
     ui/LibraryDialog.h ui/LibraryDialog.cpp

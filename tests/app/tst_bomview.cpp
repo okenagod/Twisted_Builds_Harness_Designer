@@ -14,6 +14,7 @@
 #include "ui/Format.h"
 #include "commands/EntityCommands.h"
 
+#include <QFontMetrics>
 #include <QDir>
 #include <QFile>
 #include <QLabel>
@@ -118,6 +119,8 @@ private slots:
         for (int c = 0; c < supplied->columnCount(); ++c)
             row << (supplied->item(0, c) ? supplied->item(0, c)->text() : QString());
         QVERIFY2(row.contains(u"PT-1"_s), qPrintable(row.join(u" | "_s)));
+        for (int c = 0; c < supplied->columnCount(); ++c) // columns fit their text
+            QVERIFY2(supplied->columnWidth(c) > QFontMetrics(supplied->font()).horizontalAdvance(supplied->item(0, c)->text()), qPrintable(QString::number(c)));
         QVERIFY(row.contains(formatLength(1200, Units::Millimeters)));
         QVERIFY(row.contains(formatLength(810, Units::Millimeters)));
         QVERIFY(supplied->item(0, 8)->toolTip().contains(u"route needs"_s));
@@ -154,6 +157,9 @@ private slots:
         for (int c = 0; c < coverings->columnCount(); ++c)
             row << (coverings->item(0, c) ? coverings->item(0, c)->text() : QString());
         QCOMPARE(row, (QStringList{u"S1"_s, u"Heat shrink"_s, u"Shrink 3/8 in"_s, formatLength(30, Units::Millimeters)}));
+        // Columns fit their text.
+        for (int c = 0; c < coverings->columnCount(); ++c)
+            QVERIFY2(coverings->columnWidth(c) > QFontMetrics(coverings->font()).horizontalAdvance(coverings->item(0, c)->text()), qPrintable(QString::number(c)));
         // The heat shrink sleeving row (seg3 120 + S1 30) says it covers S1.
         auto *sleeving = view.findChild<QTableWidget *>(u"sleevingTable"_s);
         QVERIFY(sleeving);

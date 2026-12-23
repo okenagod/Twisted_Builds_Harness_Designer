@@ -485,7 +485,8 @@ TableBlock cutListBlock(const Harness &harness, const Library &library, const QS
     for (const bom::CutLine &c : lines) {
         // Status and the pins' notes (Phase 11); fitNotes() moves any that does not fit (also
         // "Manual length" alone on Letter) under the table.
-        const QString note = bom::cutLineNote(c, Tr::tr("Not routed"), Tr::tr("Manual length"));
+        const QString note = bom::cutLineNote(c, Tr::tr("Not routed"), Tr::tr("A branch has no length"),
+                                              Tr::tr("Manual length"));
         const std::vector<Cell> cells = {checkboxCell(),
                                          textCell(QString::number(++number)),
                                          textCell(c.circuitId),
@@ -586,7 +587,7 @@ std::vector<TableBlock> cableBlocks(const Harness &harness)
                               textCell(c.shielded() ? circuitOf(c.shieldWireId) : QStringLiteral("—")),
                               textCell(c.twisted && c.layLengthMm ? formatLength(*c.layLengthMm, units)
                                                                   : QStringLiteral("—")),
-                              textCell(run ? formatLength(*run, units) : Tr::tr("Not routed"))});
+                              textCell(run ? formatLength(*run, units) : Tr::tr("No length"))});
     }
     return {block};
 }
@@ -672,16 +673,18 @@ std::vector<TableBlock> bomBlocks(const Harness &harness, const Library &library
         for (qsizetype c = 0; c < header.size(); ++c) {
             qsizetype longest = header[c].size();
             bool numbers = true;
+            bool words = false;
             for (size_t r = 1; r < rows.size(); ++r) {
                 const QString text = c < rows[r].size() ? rows[r][c] : QString();
                 longest = std::max(longest, text.size());
+                words = words || text.contains(u' ');
                 bool ok = text.isEmpty();
                 if (!ok)
                     text.toDouble(&ok);
                 numbers = numbers && ok;
             }
             block.columns.push_back({header[c], qreal(std::clamp<qsizetype>(longest, 5, 40)),
-                                     numbers ? Qt::AlignRight : Qt::AlignLeft});
+                                     numbers ? Qt::AlignRight : Qt::AlignLeft, false, words}); // e.g. a long "Used at"
         }
         for (size_t r = 1; r < rows.size(); ++r) {
             std::vector<Cell> cells;
@@ -1338,6 +1341,7 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
         makers.hideManufacturers = options.hideManufacturers;
         bomTables = bomBlocks(shareSafeHarness(source.harness(), makers), model.library());
         dropColumns(bomTables, options);
+        fitNotes(bomTables, painter, content.width());
     }
     if (!bomTables.empty()) {
         addTableSheets(Tr::tr("Bill of Materials"), Tr::tr("Lengths are cut lengths; \"with waste\" adds the harness waste factor."),

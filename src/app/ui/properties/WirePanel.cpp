@@ -8,6 +8,7 @@
 #include "model/Queries.h"
 #include "calc/Bundle.h"
 #include "ui/Format.h"
+#include "ui/LengthFeedback.h"
 #include "ui/properties/ConnectionPointsBox.h"
 #include "ui/properties/PanelWidgets.h"
 #include "ui/properties/SpliceCoveringEditor.h"
@@ -44,7 +45,7 @@ WirePanel::WirePanel(Document *document, QWidget *parent)
     , m_lengthDetail(new QLabel(this))
     , m_lengthOverride(new QLineEdit(this))
     , m_overrideUnits(new QLabel(this))
-    , m_factory(new QCheckBox(tr("&Factory wire (already there, not built)"), this))
+    , m_factory(new QCheckBox(tr("Factor&y wire (already there, not built)"), this))
 {
     m_title->setWordWrap(true);
     QFont titleFont = m_title->font();
@@ -75,8 +76,6 @@ WirePanel::WirePanel(Document *document, QWidget *parent)
     QFont detailFont = m_lengthDetail->font();
     detailFont.setPointSizeF(detailFont.pointSizeF() * 0.9);
     m_lengthDetail->setFont(detailFont);
-    auto *validator = new OptionalNumberValidator(0, 1e7, 3, this);
-    m_lengthOverride->setValidator(validator);
     m_lengthOverride->setPlaceholderText(tr("none"));
 
     auto row = [this](QWidget *a, QWidget *b) {
@@ -99,7 +98,6 @@ WirePanel::WirePanel(Document *document, QWidget *parent)
     form->addRow(tr("Length override:"), row(m_lengthOverride, m_overrideUnits));
     m_trimTo = new QLineEdit(this);
     m_trimTo->setAccessibleName(tr("Trim to"));
-    m_trimTo->setValidator(validator);
     m_trimTo->setToolTip(tr("The length to trim this supplied lead to, e.g. to stagger splices or cut down a long "
                             "lead. Empty: the length its route needs."));
     m_trimUnits = new QLabel(this);
@@ -203,19 +201,27 @@ WirePanel::WirePanel(Document *document, QWidget *parent)
     connect(m_lengthOverride, &QLineEdit::editingFinished, this, [this] {
         if (!m_lengthOverride->isModified())
             return; // not typed in: the shown text is rounded, or empty for "(multiple)"
-        const QString text = m_lengthOverride->text().trimmed();
         std::optional<double> mm;
-        if (!text.isEmpty())
-            mm = unitsToMm(QLocale().toDouble(text), m_document->model()->harness().info.units);
+        if (!m_lengthOverride->text().trimmed().isEmpty()) {
+            mm = readTypedLength(m_lengthOverride, m_document->model()->harness().info.units);
+            if (!mm) {
+                refresh();
+                return;
+            }
+        }
         apply([&](Wire &w) { w.lengthOverrideMm = mm; }, tr("Set length override"));
     });
     connect(m_trimTo, &QLineEdit::editingFinished, this, [this] {
         if (!m_trimTo->isModified())
             return; // not typed in: the shown text is rounded, or empty for "(multiple)"
-        const QString text = m_trimTo->text().trimmed();
         std::optional<double> mm;
-        if (!text.isEmpty())
-            mm = unitsToMm(QLocale().toDouble(text), m_document->model()->harness().info.units);
+        if (!m_trimTo->text().trimmed().isEmpty()) {
+            mm = readTypedLength(m_trimTo, m_document->model()->harness().info.units);
+            if (!mm) {
+                refresh();
+                return;
+            }
+        }
         apply([&](Wire &w) { w.trimToMm = mm; }, tr("Set trim to"));
     });
 
@@ -259,7 +265,7 @@ void WirePanel::refreshLength(const std::vector<Wire> &wires)
             ++unknown;
     }
     m_length->setText(tr("%1 total").arg(formatLength(total, h.info.units)));
-    m_lengthDetail->setText(unknown ? tr("%n selected wire(s) not routed and not counted.", nullptr, unknown)
+    m_lengthDetail->setText(unknown ? tr("%n selected wire(s) without a length and not counted.", nullptr, unknown)
                                     : QString());
 }
 
@@ -533,14 +539,16 @@ void FreeEndEditor::commit()
 
 namespace {
 
-QString coveringFitText(const calc::SpliceCoveringPick &pick, const Splice &splice)
+QString coveringFitText(const calc::SpliceCoveringPick &pick, const Splice &splice, Units units)
 {
     using Tr = SplicePanel;
     // What it has to go over: the wires, or the splice itself where that is thicker.
     const bool body = splice.bodyDiameterMm.value_or(0.0) > pick.bundleMm;
+    if (!body && pick.wireCount == 0)
+        return Tr::tr("Wire the splice, or enter its diameter, to see which heat shrink fits.");
     const QString over =
-        body ? Tr::tr("the splice (%1)").arg(formatLength(*splice.bodyDiameterMm, Units::Millimeters))
-             : Tr::tr("the wires (%1)").arg(formatLength(pick.bundleMm, Units::Millimeters));
+        body ? Tr::tr("the splice (%1)").arg(formatLength(*splice.bodyDiameterMm, units))
+             : Tr::tr("the wires (%1)").arg(formatLength(pick.bundleMm, units));
     if (pick.sleeving) {
         const QString name = (pick.sleeving->family + u' ' + pick.sleeving->sizeLabel).trimmed();
         switch (pick.fit) {
@@ -566,7 +574,7 @@ QString coveringText(const Harness &harness, const Library &library, const Splic
     if (splice.covering.kind != SpliceCoveringKind::HeatShrink)
         return {};
     const calc::SpliceCoveringPick pick = calc::spliceCoveringPart(harness, library, splice);
-    QString text = coveringFitText(pick, splice);
+    QString text = coveringFitText(pick, splice, harness.info.units);
     if (pick.tooShort)
         text += u' ' + QCoreApplication::translate("tbh::app::SplicePanel", "It is shorter than the splice (%1).")
                            .arg(formatLength(*splice.bodyLengthMm, harness.info.units));
@@ -585,12 +593,11 @@ SplicePanel::SplicePanel(Document *document, QWidget *parent)
 {
     auto *form = new QFormLayout(this);
     form->addRow(tr("&Label:"), m_label);
-    form->addRow(tr("&Part number:"), m_partNumber);
+    form->addRow(tr("Part nu&mber:"), m_partNumber);
     form->addRow(tr("S&ymbol:"), m_symbol);
     // The splice's own size: optional, only for checking the heat shrink over it.
     auto sizeRow = [&](const QString &label, const QString &name, const QString &toolTip, QLabel *&units) {
         auto *field = new QLineEdit(this);
-        field->setValidator(new OptionalNumberValidator(0.001, 1e5, 3, this));
         field->setAccessibleName(name);
         field->setToolTip(toolTip);
         field->setPlaceholderText(tr("not set"));
@@ -619,7 +626,14 @@ SplicePanel::SplicePanel(Document *document, QWidget *parent)
             if (!current || !field->isModified())
                 return; // not typed in: the shown text is rounded
             Splice updated = *current;
-            updated.*member = parseLength(field->text(), m_document->model()->harness().info.units);
+            if (field->text().trimmed().isEmpty()) {
+                updated.*member = std::nullopt;
+            } else if (const auto mm = readTypedLength(field, m_document->model()->harness().info.units, 1e-6)) {
+                updated.*member = mm;
+            } else {
+                refresh();
+                return;
+            }
             if (updated != *current)
                 m_document->undoStack()->push(new UpdateEntityCommand<Splice>(m_document->model(), updated, what));
         });

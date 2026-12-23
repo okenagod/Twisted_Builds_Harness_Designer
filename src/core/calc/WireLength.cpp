@@ -272,7 +272,12 @@ WireLength wireLength(const Harness &harness, const LayoutGraph &graph, const Wi
     const Route route = graph.route(wire);
     result.status = route.status;
     result.segmentIds = route.segmentIds;
-    if (route.status == RouteStatus::Ok) {
+    // Adding up only the entered lengths would give a wire that is cut too short.
+    if (route.status == RouteStatus::Ok
+        && std::any_of(route.segmentIds.begin(), route.segmentIds.end(),
+                       [&](const QString &id) { return graph.segmentLengthMm(id) <= 0; }))
+        result.status = RouteStatus::SegmentWithoutLength;
+    if (result.status == RouteStatus::Ok) {
         const Settings &s = harness.settings;
         auto allowance = [&](const WireEnd &end) {
             const auto it = s.stripAllowanceMm.find(endType(harness, end));
@@ -335,8 +340,11 @@ std::optional<double> cableRunLengthMm(const LayoutGraph &graph, const Harness &
         const bool shared = std::all_of(routes.begin() + 1, routes.end(), [&](const Route &r) {
             return std::find(r.segmentIds.begin(), r.segmentIds.end(), segment) != r.segmentIds.end();
         });
-        if (shared)
-            length += graph.segmentLengthMm(segment);
+        if (!shared)
+            continue;
+        if (graph.segmentLengthMm(segment) <= 0)
+            return std::nullopt; // no length entered: the run would come out short
+        length += graph.segmentLengthMm(segment);
     }
     return length;
 }
@@ -458,6 +466,8 @@ QString routeStatusReason(const Harness &harness, const Wire &wire, RouteStatus 
         return Tr::tr("no layout path connects its ends");
     case RouteStatus::InvalidOverride:
         return Tr::tr("its manual route is not a connected path between its ends");
+    case RouteStatus::SegmentWithoutLength:
+        return Tr::tr("a layout segment on its route has no length");
     }
     return {};
 }
@@ -530,7 +540,7 @@ void addSuppliedLengthProblems(const Harness &harness, const LayoutGraph &graph,
         asRouted.lengthOverrideMm.reset();
         const WireLength routed = wireLength(harness, graph, asRouted);
         if (routed.status != RouteStatus::Ok)
-            continue; // reported as not routed
+            continue; // reported as not routed, or its segment as without length
         const double needed = routed.baseMm + routed.endAllowanceAMm + routed.endAllowanceBMm;
         const double supplied = *w.lengthOverrideMm;
         const QString name = describeWire(harness, w);
@@ -606,6 +616,23 @@ std::vector<Problem> findProblems(const Harness &harness, const Library &library
                                 Tr::tr("Circuit ID %1 is used by more than one wire.").arg(id));
         }
     }
+    auto addDuplicateLabels = [&](const auto &items, const char *message) {
+        QSet<QString> used;
+        QSet<QString> reported;
+        for (const auto &item : items) {
+            const QString label = item.label.trimmed();
+            const QString key = label.toCaseFolded();
+            if (label.isEmpty())
+                continue;
+            if (used.contains(key) && !reported.contains(key)) {
+                add(Problem::Kind::DuplicateLabel, item.id, Tr::tr(message).arg(label));
+                reported.insert(key);
+            }
+            used.insert(key);
+        }
+    };
+    addDuplicateLabels(harness.connectors, QT_TRANSLATE_NOOP("tbh::calc", "More than one connector is labeled %1."));
+    addDuplicateLabels(harness.splices, QT_TRANSLATE_NOOP("tbh::calc", "More than one splice is labeled %1."));
     for (const LayoutSegment &s : harness.layoutSegments) {
         if (s.lengthMm <= 0) {
             const QString name = s.label.isEmpty() ? Tr::tr("(unlabeled)") : s.label;

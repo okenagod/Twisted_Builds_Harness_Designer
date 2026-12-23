@@ -9,6 +9,7 @@
 #include "commands/UndoBatch.h"
 #include "model/Queries.h"
 #include "ui/Format.h"
+#include "ui/LengthFeedback.h"
 #include "ui/properties/PanelWidgets.h"
 
 #include <QCheckBox>
@@ -45,7 +46,7 @@ SegmentPanel::SegmentPanel(Document *document, QWidget *parent)
     , m_fit(new QLabel(this))
     , m_recommendation(new QLabel(this))
     , m_useRecommended(new QPushButton(tr("Use"), this))
-    , m_addOnSleeving(new QCheckBox(tr("&Added in this build (count in BOM)"), this))
+    , m_addOnSleeving(new QCheckBox(tr("A&dded in this build (count in BOM)"), this))
     , m_layers(new QListWidget(this))
     , m_layerForm(new QWidget(this))
     , m_layerSleeving(new QComboBox(m_layerForm))
@@ -706,7 +707,7 @@ void SegmentPanel::commitLayer()
             value.reset();
             return;
         }
-        if (const auto mm = parseLength(text, units); mm && *mm >= 0)
+        if (const auto mm = readTypedLength(edit, units))
             value = *mm;
     };
     layer.sleevingId = m_layerSleeving->currentData().toString();
@@ -737,7 +738,7 @@ void SegmentPanel::commit()
     const QString text = m_length->text();
     const QString shown = current->lengthMm > 0 ? formatLength(current->lengthMm, units, false) : QString();
     if (text != shown) {
-        const auto mm = text.trimmed().isEmpty() ? std::optional(0.0) : parseLength(text, units);
+        const auto mm = text.trimmed().isEmpty() ? std::optional(0.0) : readTypedLength(m_length, units);
         if (!mm) {
             refresh();
             return;
@@ -868,7 +869,7 @@ AccessoryPanel::AccessoryPanel(Document *document, QWidget *parent)
     distanceRow->addWidget(m_distanceUnits);
     auto *form = new QFormLayout;
     form->addRow(tr("&Kind:"), m_kind);
-    form->addRow(tr("&Part number:"), m_partNumber);
+    form->addRow(tr("Part nu&mber:"), m_partNumber);
     form->addRow(m_labelFields);
     auto *distanceLabel = new QLabel(tr("&Distance:"), this);
     distanceLabel->setBuddy(m_distance);
@@ -958,13 +959,19 @@ void AccessoryPanel::commit()
         updated.coverLengthMm = 0;
     } else if (m_coverLength->text().trimmed().isEmpty()) {
         updated.coverLengthMm = 0;
-    } else if (const auto length = parseLength(m_coverLength->text(), units); length && *length >= 0) {
+    } else if (const auto length = readTypedLength(m_coverLength, units)) {
         updated.coverLengthMm = *length;
     }
     const LayoutSegment *segment = model->find<LayoutSegment>(updated.segmentId);
-    if (const auto distance = parseLength(m_distance->text(), units);
-        distance && segment && segment->lengthMm > 0)
-        updated.offsetMm = std::clamp(*distance, 0.0, segment->lengthMm);
+    // Not when unchanged: the shown text is rounded.
+    if (segment && segment->lengthMm > 0 && m_distance->text() != formatLength(current->offsetMm, units, false)) {
+        if (const auto distance = readTypedLength(m_distance, units)) {
+            updated.offsetMm = std::min(*distance, segment->lengthMm);
+            if (*distance > segment->lengthMm)
+                showLengthHint(m_distance, tr("The segment is only %1 long: placed at its end.")
+                                               .arg(formatLength(segment->lengthMm, units)));
+        }
+    }
     updated.notes = m_notes->toPlainText();
     if (updated != *current)
         m_document->undoStack()->push(new UpdateEntityCommand<LayoutAccessory>(

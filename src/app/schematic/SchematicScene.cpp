@@ -817,15 +817,32 @@ std::optional<qreal> SchematicScene::freeRunX(const QString &wireId, qreal spaci
         const qreal x = v.p1().x(), y = h.p1().y();
         return x > x1 + 1e-6 && x < x2 - 1e-6 && y > y1 + 1e-6 && y < y2 - 1e-6;
     };
+    // A horizontal leg drawn along another wire's (worse than a crossing: they read as one
+    // line). Not where both leave the same pin or lead, which no lane can change.
+    auto overlaps = [&](const QLineF &a, const QLineF &b, const QPointF &endA, const QPointF &endB) {
+        const auto [a1, a2] = span(a, false);
+        const auto [b1, b2] = span(b, false);
+        return std::abs(a.p1().y() - b.p1().y()) < 1e-6 && std::min(a2, b2) - std::max(a1, b1) > 1e-6
+               && QLineF(endA, endB).length() > 1e-6;
+    };
+    constexpr int kOverlapCost = 100;
     auto crossings = [&](qreal x) {
         const auto legs = *item->legsWithRunAt(x);
         int count = 0;
-        for (const auto &o : others)
+        for (const auto &o : others) {
             count += int(crosses(legs[0], o[1])) + int(crosses(legs[2], o[1])) + int(crosses(o[0], legs[1]))
                      + int(crosses(o[2], legs[1]));
+            for (int mine : {0, 2})
+                for (int theirs : {0, 2})
+                    if (overlaps(legs[mine], o[theirs], mine ? legs[2].p2() : legs[0].p1(),
+                                 theirs ? o[2].p2() : o[0].p1()))
+                        count += kOverlapCost;
+        }
         return count;
     };
-    if (!blocked(start))
+    const bool startBlocked = blocked(start);
+    const int startCrossings = startBlocked ? 0 : crossings(start);
+    if (!startBlocked && startCrossings < kOverlapCost)
         return std::nullopt;
     // Of the clear lanes between its ends: the fewest crossings, then the nearest (right
     // first on a tie).
@@ -844,6 +861,8 @@ std::optional<qreal> SchematicScene::freeRunX(const QString &wireId, qreal spaci
         if (best && bestCrossings == 0)
             break;
     }
+    if (best && !startBlocked && bestCrossings >= startCrossings)
+        return std::nullopt; // no lane is better than where it is
     return best; // none: no room between its ends, as drawn
 }
 

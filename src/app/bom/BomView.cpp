@@ -373,7 +373,7 @@ void BomView::refresh()
         m_wires->setItem(r, 3, cell(QString::number(w.pieces), true));
         m_wires->setItem(r, 4, cell(formatLength(w.lengthMm, units), true));
         m_wires->setItem(r, 5, cell(formatLength(w.lengthWithWasteMm, units), true));
-        auto *note = cell(w.piecesWithoutLength ? tr("%n piece(s) not routed: length not included", nullptr,
+        auto *note = cell(w.piecesWithoutLength ? tr("%n piece(s) without a length: not included", nullptr,
                                                      w.piecesWithoutLength)
                                                 : QString());
         if (w.piecesWithoutLength)
@@ -450,10 +450,15 @@ void BomView::refresh()
             length->setData(kSortRole, *c.cutMm);
         }
         m_cutList->setItem(r, CutLength, length);
-        const QString note = !c.cutMm ? tr("Not routed") : (c.overridden ? tr("Manual length") : QString());
+        const QString note = c.cutMm ? (c.overridden ? tr("Manual length") : QString())
+                             : c.segmentWithoutLength ? tr("A branch has no length")
+                                                      : tr("Not routed");
         m_cutList->setItem(r, CutNote, cell(note));
         if (!c.cutMm)
-            flag(circuit, tr("Not routed: place both ends in the layout and connect them."));
+            flag(circuit, c.segmentWithoutLength
+                              ? tr("No cut length: a branch on its route has no length in the layout. The Problems "
+                                   "panel lists it.")
+                              : tr("Not routed: place both ends in the layout and connect them."));
     }
     m_cutList->setSortingEnabled(true);
 
@@ -469,7 +474,7 @@ void BomView::refresh()
         m_cables->setItem(r, 3, cell(formatLength(c.lengthMm, units), true));
         m_cables->setItem(r, 4, cell(formatLength(c.lengthWithWasteMm, units), true));
         m_cables->setItem(r, 5, cell(c.references.join(QStringLiteral(", "))));
-        auto *note = cell(c.piecesWithoutLength ? tr("%n piece(s) not routed: length not included", nullptr,
+        auto *note = cell(c.piecesWithoutLength ? tr("%n piece(s) without a length: not included", nullptr,
                                                      c.piecesWithoutLength)
                                                 : QString());
         if (c.piecesWithoutLength)
@@ -533,7 +538,7 @@ void BomView::refresh()
     m_filling = false;
     applyCutMarks();
 
-    for (QTableWidget *table : {m_wires, m_cutList, m_cables, m_sleeving, m_parts})
+    for (QTableWidget *table : {m_wires, m_supplied, m_spliceCoverings, m_cutList, m_cables, m_sleeving, m_parts})
         fitColumns(table);
 
     const int flagged = m_bom.flaggedCount();

@@ -16,11 +16,12 @@
 
 namespace tbh::bom {
 
-QString cutLineNote(const CutLine &line, const QString &notRouted, const QString &manual)
+QString cutLineNote(const CutLine &line, const QString &notRouted, const QString &noSegmentLength,
+                    const QString &manual)
 {
     QStringList parts;
     if (!line.cutMm)
-        parts << notRouted;
+        parts << (line.segmentWithoutLength ? noSegmentLength : notRouted);
     else if (line.overridden)
         parts << manual;
     parts << line.pinNotes;
@@ -146,6 +147,7 @@ Bom buildBom(const Harness &harness, const Library &library)
         cut.overridden = length.overridden;
         if (length.isKnown())
             cut.cutMm = length.cutMm;
+        cut.segmentWithoutLength = length.status == calc::RouteStatus::SegmentWithoutLength;
         cut.cables = cableLabels.value(w.id);
         cut.shield = shields.contains(w.id);
         for (const WireEnd *end : {&w.endA, &w.endB})

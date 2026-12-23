@@ -41,6 +41,46 @@ QString freeLabel(const QString &label, QSet<QString> &used)
 
 } // namespace
 
+QString nextFreeLabel(const QString &label, QSet<QString> &used)
+{
+    if (label.isEmpty() || !used.contains(label)) {
+        used.insert(label);
+        return label;
+    }
+    qsizetype digits = label.size();
+    while (digits > 0 && label[digits - 1].isDigit())
+        --digits;
+    bool ok = false;
+    qlonglong number = label.mid(digits).toLongLong(&ok);
+    if (!ok)
+        return freeLabel(label, used); // "ECU" (or a number too long to count on)
+    QString result;
+    do {
+        result = label.left(digits) + QString::number(++number);
+    } while (used.contains(result));
+    used.insert(result);
+    return result;
+}
+
+void labelCopies(Harness &fragment, const Harness &target)
+{
+    QSet<QString> connectors, splices, freeEnds;
+    for (const Connector &c : target.connectors)
+        connectors.insert(c.label);
+    for (const Splice &s : target.splices)
+        splices.insert(s.label);
+    for (const FreeEnd &f : target.freeEnds)
+        freeEnds.insert(f.label);
+    for (Connector &c : fragment.connectors)
+        c.label = nextFreeLabel(c.label, connectors);
+    for (Splice &s : fragment.splices)
+        s.label = nextFreeLabel(s.label, splices);
+    for (FreeEnd &f : fragment.freeEnds) {
+        if (f.symbol == SchematicSymbol::None && !f.label.isEmpty() && f.label.back().isDigit())
+            f.label = nextFreeLabel(f.label, freeEnds);
+    }
+}
+
 void prepareAssembly(Harness &assembly, const Harness &target)
 {
     assignNewIds(assembly);

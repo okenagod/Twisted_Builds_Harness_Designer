@@ -17,7 +17,7 @@ struct WireLine
     QString wireTypeId;
     QString wireTypeName;      // from the library; empty if none/unknown
     int pieces = 0;            // cut pieces in the group
-    int piecesWithoutLength = 0; // unrouted and not overridden: not in lengthMm
+    int piecesWithoutLength = 0; // no cut length (see CutLine::cutMm): not in lengthMm
     double lengthMm = 0;       // sum of cut lengths
     double lengthWithWasteMm = 0; // lengthMm * (1 + wasteFactorWirePercent / 100)
 };
@@ -34,7 +34,8 @@ struct CutLine
     QString stripeColor;
     Gauge gauge;
     QString wireTypeName;
-    std::optional<double> cutMm; // nullopt: not routed and no override
+    std::optional<double> cutMm; // nullopt: not routed (or a segment without length) and no override
+    bool segmentWithoutLength = false; // routed, but a layout segment on the way has no length
     bool overridden = false;
     QStringList cables; // labels of the cables it is in
     bool shield = false; // it is a cable's shield
@@ -66,9 +67,11 @@ struct SuppliedLine
     std::optional<double> trimNeededMm;  // what the route needs (for the length check)
 };
 
-// The cut list's Note text: "not routed" / "manual length" (`notRouted`, `manual`) and the
-// pin notes, joined with "; ".
-QString cutLineNote(const CutLine &line, const QString &notRouted, const QString &manual);
+// The cut list's Note text: why it has no cut length (`notRouted`, or `noSegmentLength` where
+// a layout segment on its route has none) or `manual` for a typed one, and the pin notes,
+// joined with "; ".
+QString cutLineNote(const CutLine &line, const QString &notRouted, const QString &noSegmentLength,
+                    const QString &manual);
 
 // A bought cable, or the braid / foil of a built shielded cable, by part number. Each cable
 // is one piece as long as the run its conductors share (calc::cableRunLengthMm), rounded up
@@ -80,7 +83,7 @@ struct CableLine
     QString partNumber; // empty = "(no part number)"
     QStringList references; // cable labels
     int pieces = 0;
-    int piecesWithoutLength = 0; // a conductor is not routed: not in lengthMm
+    int piecesWithoutLength = 0; // no run length (calc::cableRunLengthMm): not in lengthMm
     double lengthMm = 0;
     double lengthWithWasteMm = 0; // lengthMm * (1 + wasteFactorWirePercent / 100)
 };

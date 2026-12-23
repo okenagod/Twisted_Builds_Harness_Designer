@@ -1651,6 +1651,37 @@ private slots:
             QVERIFY(exportBuildPackage(model, out + u"/pin-notes.pdf"_s, PdfExportOptions{}, nullptr) > 0);
     }
 
+    // A part used in many places lists all of them on the printed BOM, on more lines, instead of
+    // ending in "...".
+    void bomSheetWrapsLongUsedAt()
+    {
+        HarnessModel model;
+        Harness h = bomSample();
+        QStringList places;
+        for (int i = 1; i <= 15; ++i) {
+            Connector c = connector(u"x%1"_s.arg(i), 1);
+            c.label = u"SENSOR%1"_s.arg(i);
+            c.pins[0].terminalPartNumber = u"TERM-MANY"_s;
+            Wire w = wire(u"xw%1"_s.arg(i), PinRef{c.id, c.pins[0].id}, SpliceRef{u"sp"_s});
+            h.connectors.push_back(c);
+            h.wires.push_back(w);
+            places << c.label;
+        }
+        model.reset(h);
+        PdfExportOptions options;
+        options.bom = true;
+        RecordingPrinter printer;
+        const int count = paintSheets(model, printer, PrintContent::BuildPackage, options, nullptr);
+        QString bom;
+        for (int i = 0; i < count; ++i)
+            if (const QString page = printer.pageText(size_t(i)); page.contains(u"Bill of Materials"_s))
+                bom += page + u'\n';
+        QVERIFY(bom.contains(u"TERM-MANY"_s));
+        QVERIFY2(!bom.contains(u'\u2026'), qPrintable(bom));
+        for (const QString &place : std::as_const(places))
+            QVERIFY2(bom.contains(place + u" :"_s), qPrintable(place));
+    }
+
     // #12 step 2: Bill of materials sheets after the pinouts, only when ticked; the other
     // sheets do not change.
     void bomSheetsWhenTicked()

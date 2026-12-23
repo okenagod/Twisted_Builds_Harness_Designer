@@ -6,10 +6,10 @@
     <message numerus="yes">
         <location filename="../src/app/bom/BomView.cpp" line="353"/>
         <location filename="../src/app/bom/BomView.cpp" line="412"/>
-        <source>%n piece(s) not routed: length not included</source>
+        <source>%n piece(s) without a length: not included</source>
         <translation>
-            <numerusform>%n piece not routed: length not included</numerusform>
-            <numerusform>%n pieces not routed: length not included</numerusform>
+            <numerusform>%n piece without a length: not included</numerusform>
+            <numerusform>%n pieces without a length: not included</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -230,10 +230,10 @@
     <name>tbh::app::WirePanel</name>
     <message numerus="yes">
         <location filename="../src/app/ui/properties/WirePanel.cpp" line="210"/>
-        <source>%n selected wire(s) not routed and not counted.</source>
+        <source>%n selected wire(s) without a length and not counted.</source>
         <translation>
-            <numerusform>%n selected wire is not routed and not counted.</numerusform>
-            <numerusform>%n selected wires are not routed and not counted.</numerusform>
+            <numerusform>%n selected wire has no length and is not counted.</numerusform>
+            <numerusform>%n selected wires have no length and are not counted.</numerusform>
         </translation>
     </message>
     <message numerus="yes">

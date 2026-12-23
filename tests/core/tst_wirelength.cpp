@@ -116,6 +116,33 @@ private slots:
         QCOMPARE(g.route(forced).status, RouteStatus::InvalidOverride);
     }
 
+    // A branch without a length: no cut length, not the short sum of the others. The route
+    // itself stands (highlighting and bundles use it).
+    void segmentWithoutLength()
+    {
+        Harness h = sample();
+        h.layoutSegments[1].lengthMm = 0; // seg2, on w1 and w4: only seg1's 300 is known
+        const LayoutGraph g(h);
+        const WireLength l = wireLength(h, g, wireById(h, u"w1"_s));
+        QCOMPARE(l.status, RouteStatus::SegmentWithoutLength);
+        QVERIFY(!l.isKnown());
+        QCOMPARE(l.segmentIds, (std::vector<QString>{u"seg1"_s, u"seg2"_s}));
+        QVERIFY(!routeStatusReason(h, wireById(h, u"w1"_s), l.status).isEmpty());
+        QCOMPARE(g.route(wireById(h, u"w1"_s)).status, RouteStatus::Ok);
+        // w2 does not use it: (300 + 120 + 10 + 5) * 1.05 = 456.75, up to 460.
+        QCOMPARE(wireLength(h, g, wireById(h, u"w2"_s)).cutMm, 460.0);
+        // A typed length still counts.
+        const WireLength typed = wireLength(h, g, wireById(h, u"w4"_s));
+        QVERIFY(typed.isKnown());
+        QCOMPARE(typed.cutMm, 1000.0);
+        // Cables: w1 + w4 share seg2 (unknown); w1 + w2 share only seg1 (300).
+        QVERIFY(!cableRunLengthMm(g, h, cable(u"a"_s, {}, {u"w1"_s, u"w4"_s})));
+        QCOMPARE(cableRunLengthMm(g, h, cable(u"b"_s, {}, {u"w1"_s, u"w2"_s})), std::optional(300.0));
+        // One problem for it, on the segment; its wires are not called unrouted.
+        for (const Problem &p : findProblems(h, h.library))
+            QVERIFY(p.kind != Problem::Kind::UnroutedWire || p.itemId == u"w5"_s);
+    }
+
     void sameNodeBothEnds()
     {
         Harness h = sample();
@@ -573,6 +600,28 @@ private slots:
         QCOMPARE(found.size(), size_t(1));
         QCOMPARE(found[0].itemId, h.wires[1].id); // reported on its second wire
         QVERIFY(found[0].message.contains(u"c001"_s));
+    }
+
+    void duplicateLabels()
+    {
+        Harness h = sample(); // connectors ECU, SENSOR, LAMP; splice S1
+        auto found = [&] {
+            QStringList ids;
+            for (const Problem &p : findProblems(h, h.library))
+                if (p.kind == Problem::Kind::DuplicateLabel)
+                    ids << p.itemId;
+            return ids;
+        };
+        QCOMPARE(found(), QStringList());
+        h.connectors[1].label = u"ecu "_s; // same name, other case and a space
+        h.connectors[2].label = u"ECU"_s;  // third use: still one problem for the name
+        QCOMPARE(found(), QStringList{h.connectors[1].id});
+        h.splices.push_back(Splice{u"sp2"_s, u"S1"_s, {}, {}});
+        QCOMPARE(found(), (QStringList{h.connectors[1].id, u"sp2"_s}));
+        h.connectors[1].label.clear(); // no name is no clash
+        h.connectors[2].label = u"S1"_s; // a connector and a splice may share one
+        h.splices[1].label = u"S2"_s;
+        QCOMPARE(found(), QStringList());
     }
 };
 

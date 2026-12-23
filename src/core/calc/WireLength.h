@@ -18,6 +18,8 @@ enum class RouteStatus {
     EndBNotInLayout,
     NoPath,          // both ends placed, but not connected
     InvalidOverride, // routeSegmentIds is not a connected path between the ends
+    SegmentWithoutLength, // routed, but a segment on the way has no length yet: only from
+                          // wireLength(), never from LayoutGraph::route()
 };
 
 struct Route
@@ -104,7 +106,8 @@ WireLength wireLength(const Harness &harness, const LayoutGraph &graph, const Wi
 bool isTwistedByBuilder(const Harness &harness, const QString &wireId);
 
 // Length of the run a cable's conductors share in the layout: the summed lengths of the
-// segments every conductor is routed through. Empty if a conductor is not routed.
+// segments every conductor is routed through. Empty if a conductor is not routed
+// or a shared segment has no length.
 std::optional<double> cableRunLengthMm(const LayoutGraph &graph, const Harness &harness, const Cable &cable);
 
 // Why a wire is not routed, e.g. "SENSOR : 2 is not placed in the layout". Empty for Ok.
@@ -194,7 +197,10 @@ struct Problem
         // splice (calc::spliceCoveringPart()). A warning.
         SpliceCoveringFit, // itemId: the splice
         // #16: a placed pre-made part with some of its connectors or leads deleted. A warning.
-        IncompletePremade // itemId: a connector or wire that is left
+        IncompletePremade, // itemId: a connector or wire that is left
+        // Two connectors, or two splices, with the same label: "Wired to" and the build sheets
+        // name them by label. A warning, on the later ones.
+        DuplicateLabel // itemId: the connector or splice
     };
     Kind kind;
     QString itemId; // wire, segment, connector, free end or cable id

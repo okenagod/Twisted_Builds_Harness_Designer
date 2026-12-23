@@ -40,7 +40,6 @@ LayoutView::LayoutView(Document *document, SelectionModel *selection, QWidget *p
     connect(document->model(), &HarnessModel::harnessReset, this, [this] {
         closeEditor();
         cancelSegment();
-        m_placeCount = 0;
         fitWhenShown();
     });
 }
@@ -109,14 +108,29 @@ void LayoutView::setHoveredLead(LayoutNodeItem *node)
 
 QPointF LayoutView::nextPlacePosition()
 {
-    const QPointF center = mapToScene(viewport()->rect().center());
-    // Cascade diagonally in runs of 8, starting each run further right, so many items placed
-    // at once stay visible.
-    const int step = m_placeCount % 8;
-    const int run = (m_placeCount / 8) % 6;
-    const QPointF offset(30 * step + 120 * run, 30 * step);
-    ++m_placeCount;
-    return snapToCanvasGrid(center + offset);
+    // The first free spot from the view's center on: diagonally in runs of 8, each run starting
+    // further right, so many items placed at once stay visible. In view if one is free there.
+    const QRectF visible = mapToScene(viewport()->rect()).boundingRect();
+    const std::vector<LayoutNode> &nodes = m_document->model()->harness().layoutNodes;
+    auto isFree = [&](const QPointF &p) {
+        return std::none_of(nodes.begin(), nodes.end(), [&](const LayoutNode &n) {
+            const QPointF d = n.position - p;
+            return std::abs(d.x()) < 25 && std::abs(d.y()) < 25;
+        });
+    };
+    std::optional<QPointF> outside;
+    for (int n = 0; n < 200; ++n) {
+        const int step = n % 8;
+        const int run = (n / 8 + 1) / 2 * (n / 8 % 2 ? 1 : -1); // 0, 1, -1, 2, -2...
+        const QPointF p = snapToCanvasGrid(visible.center() + QPointF(30 * step + 120 * run, 30 * step));
+        if (!isFree(p))
+            continue;
+        if (visible.contains(p))
+            return p;
+        if (!outside)
+            outside = p;
+    }
+    return outside.value_or(snapToCanvasGrid(visible.center()));
 }
 
 void LayoutView::addBranchPoint()
@@ -351,7 +365,7 @@ void LayoutView::editSegmentLength(const QString &segmentId)
                      return;
                  const auto mm = parseLength(value, units);
                  if (!mm) {
-                     emit statusMessage(tr("\"%1\" is not a length in %2.").arg(value, unitsSymbol(units)));
+                     emit statusMessage(notALengthText(value, units));
                      return;
                  }
                  // A length typed on a splice's stub off a loom puts the splice in the loom.
@@ -867,7 +881,7 @@ void LayoutView::editPositionAlongRun(const QString &nodeId)
                      return;
                  const auto mm = parseLength(value, units);
                  if (!mm) {
-                     emit statusMessage(tr("\"%1\" is not a length in %2.").arg(value, unitsSymbol(units)));
+                     emit statusMessage(notALengthText(value, units));
                      return;
                  }
                  if (auto command = setDistanceAlongRun(m_document->model(), nodeId, segmentId, *mm))

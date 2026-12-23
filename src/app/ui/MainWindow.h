@@ -28,6 +28,7 @@ namespace tbh::app {
 class Autosave;
 class BomView;
 class ProblemsPanel;
+class PropertiesPanel;
 class CanvasView;
 class Document;
 class Highlighter;
@@ -95,6 +96,7 @@ private:
     void addRecentFile(const QString &path);
     void rebuildRecentMenu();
     void refreshProjectTree();
+    void showSelectionInProject(); // selects the selected connector in the project tree
     void updateTitle();
     void showAbout();
     void showSelectionStatus();
@@ -174,6 +176,8 @@ private:
     QMenu *m_recentMenu = nullptr;
     QMenu *m_viewMenu = nullptr;
     QTreeWidget *m_projectTree = nullptr;
+    PropertiesPanel *m_properties = nullptr;
+    QString m_wireStatus; // the status bar text for the selected wire, see showSelectionStatus()
     QMenu *m_windowMenu = nullptr;
     std::array<QAction *, 3> m_pageActions{};
     std::array<std::unique_ptr<PageWindow>, 3> m_pageWindows;

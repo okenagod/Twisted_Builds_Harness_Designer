@@ -6,6 +6,7 @@
 #include "commands/EntityCommands.h"
 #include "model/Queries.h"
 #include "ui/Format.h"
+#include "ui/LengthFeedback.h"
 #include "ui/properties/PanelWidgets.h"
 
 #include <QCheckBox>
@@ -82,9 +83,9 @@ CablePanel::CablePanel(Document *document, QWidget *parent)
     auto *form = new QFormLayout;
     form->addRow(tr("&Label:"), m_label);
     form->addRow(QString(), m_twisted);
-    form->addRow(buddyLabel(tr("One twist &every:"), m_layLength), withUnits(m_layLength, m_layUnits));
+    form->addRow(buddyLabel(tr("One twist ever&y:"), m_layLength), withUnits(m_layLength, m_layUnits));
     form->addRow(tr("&Source:"), m_source);
-    form->addRow(tr("Cable &part number:"), m_partNumber);
+    form->addRow(tr("Cable part nu&mber:"), m_partNumber);
     form->addRow(buddyLabel(tr("&Jacket diameter:"), m_jacket), withUnits(m_jacket, m_jacketUnits));
     form->addRow(tr("Wires:"), m_wires);
 
@@ -92,7 +93,7 @@ CablePanel::CablePanel(Document *document, QWidget *parent)
     auto *shieldForm = new QFormLayout(shieldBox);
     shieldForm->addRow(tr("Shield wire:"), m_shield);
     shieldForm->addRow(QString(), shieldButtons);
-    shieldForm->addRow(tr("P&art number:"), m_shieldPartNumber);
+    shieldForm->addRow(tr("Pa&rt number:"), m_shieldPartNumber);
 
     auto *notesForm = new QFormLayout;
     notesForm->addRow(tr("&Notes:"), m_notes);
@@ -181,8 +182,8 @@ void CablePanel::commit()
             return std::nullopt;
         if (stored && edit->text() == formatLength(*stored, units, false))
             return stored;
-        const auto mm = parseLength(edit->text(), units);
-        return mm && *mm > 0 ? mm : stored;
+        const auto mm = readTypedLength(edit, units, 1e-6);
+        return mm ? mm : stored;
     };
     Cable updated = *current;
     updated.label = m_label->text().trimmed();

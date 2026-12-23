@@ -259,6 +259,7 @@ void SchematicView::mousePressEvent(QMouseEvent *event)
         // (what a drag moves) is under the mouse, not just the topmost. Raised above the
         // others for the press so the view selects it too.
         WireItem *grabbed = wireToDragAt(event->pos());
+        m_drawnWire.clear();
         grabbed->setZValue(WireItem::kSelectedZ + 0.1);
         item = grabbed;
     }
@@ -572,6 +573,7 @@ void SchematicView::finishWire(const QPointF &scenePos)
     Selection selection;
     selection.wires.insert(id);
     m_selection->setSelection(selection);
+    m_drawnWire = id;
 }
 
 Wire SchematicView::newWire(const WireEnd &start) const
@@ -721,6 +723,10 @@ std::optional<bool> SchematicView::selectedWireEndAt(const QPoint &viewPos) cons
     for (bool endB : {false, true}) {
         if (!m_scene->isEndOnCurrentSheet(*wire, endB))
             continue; // that end is on another sheet
+        // A wire just drawn is still selected, but a drag from a splice or free end it is on
+        // is the next wire: those leads take several. Clicking the wire brings its handles.
+        if (wire->id == m_drawnWire && !std::holds_alternative<PinRef>(endB ? wire->endB : wire->endA))
+            continue;
         const QPointF anchor = mapFromScene(m_scene->endAnchor(*wire, endB).point);
         const qreal distance = QLineF(anchor, QPointF(viewPos)).length();
         if (distance <= best) {
@@ -1156,30 +1162,52 @@ QPointF SchematicView::viewCenterSnapped() const
     return SchematicScene::snapped(mapToScene(viewport()->rect().center()));
 }
 
-QPointF SchematicView::unoccupiedPosition(QPointF position) const
+// About the room new items take around their position, for finding a clear place.
+static const QRectF kPointArea(-61, -31, 122, 62); // a splice or free end with its leads and label
+
+static QRectF connectorArea(const Connector &connector)
 {
-    // Step diagonally past any connector or splice already sitting exactly here, so a new item
-    // added repeatedly at the view center is visibly offset instead of stacked out of sight.
-    const Harness &h = m_document->model()->harness();
-    QSet<QString> ids;
-    for (const Connector &c : h.connectors)
-        ids.insert(c.id);
-    for (const Splice &s : h.splices)
-        ids.insert(s.id);
-    for (const FreeEnd &f : h.freeEnds)
-        ids.insert(f.id);
-    const QString sheet = m_scene->currentSheet();
-    auto occupied = [&](const QPointF &p) {
-        for (const QString &key : std::as_const(ids)) {
-            if (const auto pos = h.schematic.positionOn(key, sheet); pos && (*pos - p).manhattanLength() < 1)
-                return true;
-        }
-        return false;
+    const QRectF body(0, 0, ConnectorItem::kWidth,
+                      ConnectorItem::kHeaderHeight + ConnectorItem::kRowHeight * qreal(connector.pins.size()));
+    return body.adjusted(-ConnectorItem::kStubLength - 4, -4, ConnectorItem::kStubLength + 4, 4); // and its leads
+}
+
+QPointF SchematicView::clearOffset(const QRectF &area) const
+{
+    std::vector<QRectF> taken;
+    for (const QGraphicsItem *item : m_scene->items()) {
+        const int type = item->type();
+        if (item->isVisible() && (type == ConnectorItemType || type == SpliceItemType || type == FreeEndItemType))
+            taken.push_back(item->sceneBoundingRect());
+    }
+    auto isClear = [&](const QRectF &r) {
+        return std::none_of(taken.begin(), taken.end(), [&](const QRectF &t) { return t.intersects(r); });
     };
-    const QPointF step(2 * kCanvasGrid, 2 * kCanvasGrid);
-    while (occupied(position))
-        position += step;
-    return position;
+    if (isClear(area))
+        return {};
+    // The nearest clear place, in view if there is one.
+    const QRectF visible = mapToScene(viewport()->rect()).boundingRect();
+    constexpr int kSteps = 30;
+    constexpr qreal kStep = 2 * kCanvasGrid;
+    std::optional<QPointF> best;
+    std::pair<bool, qreal> bestRank; // outside the view, distance
+    for (int row = -kSteps; row <= kSteps; ++row) {
+        for (int column = -kSteps; column <= kSteps; ++column) {
+            const QPointF offset(column * kStep, row * kStep);
+            const QRectF moved = area.translated(offset);
+            const std::pair<bool, qreal> rank{!visible.contains(moved), std::hypot(offset.x(), offset.y())};
+            if ((!best || rank <= bestRank) && isClear(moved)) { // a tie goes down and right
+                best = offset;
+                bestRank = rank;
+            }
+        }
+    }
+    return best.value_or(QPointF(kStep, kStep));
+}
+
+QPointF SchematicView::unoccupiedPosition(const QPointF &position, const QRectF &itemRect) const
+{
+    return position + clearOffset(itemRect.translated(position));
 }
 
 void SchematicView::addConnector()
@@ -1190,7 +1218,8 @@ void SchematicView::addConnector()
     connector.pins = resizedPins({}, 1);
     SchematicPlacement placement;
     placement.position =
-        unoccupiedPosition(SchematicScene::snapped(viewCenterSnapped() - QPointF(ConnectorItem::kWidth / 2, 40)));
+        unoccupiedPosition(SchematicScene::snapped(viewCenterSnapped() - QPointF(ConnectorItem::kWidth / 2, 40)),
+                           connectorArea(connector));
     placement.sheetId = m_scene->currentSheet();
     const QString id = connector.id;
     m_document->undoStack()->push(new AddEntityCommand<Connector>(
@@ -1207,7 +1236,7 @@ void SchematicView::addSplice()
     splice.label = uniqueLabel(QStringLiteral("S"), true);
     splice.covering = preferences::newSpliceCovering(); // splice covering: the shop's default
     SchematicPlacement placement;
-    placement.position = unoccupiedPosition(viewCenterSnapped());
+    placement.position = unoccupiedPosition(viewCenterSnapped(), kPointArea);
     placement.sheetId = m_scene->currentSheet();
     const QString id = splice.id;
     m_document->undoStack()->push(new AddEntityCommand<Splice>(
@@ -1239,7 +1268,7 @@ void SchematicView::addFreeEnd(FreeEndKind kind, SchematicSymbol symbol, const Q
     end.symbol = symbol;
     end.label = label;
     SchematicPlacement placement;
-    placement.position = unoccupiedPosition(viewCenterSnapped());
+    placement.position = unoccupiedPosition(viewCenterSnapped(), kPointArea);
     placement.sheetId = m_scene->currentSheet();
     const QString id = end.id;
     m_document->undoStack()->push(
@@ -1345,21 +1374,37 @@ void SchematicView::deleteSelection()
             ++it;
         }
     }
-    QUndoStack *stack = m_document->undoStack();
-    stack->beginMacro(tr("Delete"));
-    if (auto command = removeFromSheet(m_document->model(), shared, sharedWires, m_scene->currentSheet())) {
-        stack->push(command.release());
-        emit statusMessage(tr("Removed from this sheet only: still shown on other sheets."));
+    // A cable stays as long as one of its wires does on another sheet.
+    for (const Cable &c : h.cables) {
+        if (std::any_of(c.wireIds.begin(), c.wireIds.end(), [&](const QString &id) { return sharedWires.contains(id); }))
+            s.cables.remove(c.id);
     }
-    if (!s.connectors.isEmpty() || !s.splices.isEmpty() || !s.freeEnds.isEmpty() || !s.wires.isEmpty()
-        || !s.notes.isEmpty() || !s.cables.isEmpty())
-        deleteItems(this, m_document, s);
-    stack->endMacro();
+    HarnessModel *model = m_document->model();
+    const bool deletes = !s.connectors.isEmpty() || !s.splices.isEmpty() || !s.freeEnds.isEmpty()
+                         || !s.wires.isEmpty() || !s.notes.isEmpty() || !s.cables.isEmpty();
+    // Asked before anything is changed: Cancel leaves the drawing and the undo history alone.
+    if (deletes && !confirmItemRemoval(this, m_document, s))
+        return;
+    UndoBatch batch(m_document->undoStack(), tr("Delete"));
+    if (batch.push(removeFromSheet(model, shared, sharedWires, m_scene->currentSheet())))
+        emit statusMessage(tr("Removed from this sheet only: still shown on other sheets."));
+    if (deletes)
+        batch.push(removeItems(model, s.connectors, s.splices, s.freeEnds, s.wires, s.notes, s.cables));
 }
 
 void SchematicView::selectAll()
 {
+    // The scene holds every sheet's cables; only those with a wire drawn on this one count.
+    const Harness &h = m_document->model()->harness();
+    auto drawnHere = [&](const Cable &cable) {
+        return std::any_of(cable.wireIds.begin(), cable.wireIds.end(), [&](const QString &id) {
+            const Wire *wire = m_document->model()->find<Wire>(id);
+            return wire && wireSheets(h, *wire).drawnOn(m_scene->currentSheet());
+        });
+    };
     for (QGraphicsItem *item : m_scene->items()) {
+        if (item->type() == CableItemType && !drawnHere(static_cast<CableItem *>(item)->cable()))
+            continue;
         if (item->flags() & QGraphicsItem::ItemIsSelectable)
             item->setSelected(true);
     }
@@ -1420,7 +1465,25 @@ std::optional<Harness> SchematicView::selectionAssembly(const QString &name, con
 void SchematicView::insertAssembly(Harness assembly)
 {
     QSet<QString> newIds;
-    const QPointF center = mapToScene(viewport()->rect().center());
+    // Beside what is there: a second copy exactly on the first would hide it.
+    QRectF area;
+    QPolygonF positions;
+    auto include = [&](const QString &id, const QRectF &itemArea) {
+        const auto it = assembly.schematic.placements.find(id);
+        if (it == assembly.schematic.placements.end())
+            return;
+        area |= itemArea.translated(it->second.position);
+        positions << it->second.position;
+    };
+    for (const Connector &c : assembly.connectors)
+        include(c.id, connectorArea(c));
+    for (const Splice &sp : assembly.splices)
+        include(sp.id, kPointArea);
+    for (const FreeEnd &f : assembly.freeEnds)
+        include(f.id, kPointArea);
+    // tbh::app::insertAssembly() centers the items' positions (a connector's is its corner).
+    const QPointF moved = SchematicScene::snapped(viewCenterSnapped() - area.center());
+    const QPointF center = positions.boundingRect().center() + moved + clearOffset(area.translated(moved));
     m_document->undoStack()->push(
         tbh::app::insertAssembly(m_document->model(), std::move(assembly), center, &newIds, m_scene->currentSheet())
             .release());
@@ -1685,7 +1748,8 @@ void SchematicView::showSelectionOnSheet(const QString &sheetId)
 
 void SchematicView::showExistingItem(const QString &id)
 {
-    const QPointF position = unoccupiedPosition(viewCenterSnapped());
+    const Connector *connector = m_document->model()->find<Connector>(id);
+    const QPointF position = unoccupiedPosition(viewCenterSnapped(), connector ? connectorArea(*connector) : kPointArea);
     auto command = showOnSheet(m_document->model(), {{id, position}}, {}, m_scene->currentSheet());
     if (!command)
         return;
@@ -1951,6 +2015,12 @@ void SchematicView::askAndCutWire(const QString &wireId, const QPointF &scenePos
         return;
     const Harness &h = model->harness();
     const calc::WireLength route = calc::wireLength(h, calc::LayoutGraph(h), *wire);
+    if (route.status == calc::RouteStatus::SegmentWithoutLength) {
+        cutWireAt(wireId, scenePos, std::nullopt);
+        emit statusMessage(tr("Wire cut. A branch on its route has no length in the layout, so the cut is not "
+                              "placed there: drag one cut end onto the other in the layout."));
+        return;
+    }
     if (route.status != calc::RouteStatus::Ok || route.baseMm <= 0) {
         cutWireAt(wireId, scenePos, std::nullopt);
         emit statusMessage(tr("Wire cut. It is not routed in the layout: when it is, drag one cut end onto the "
@@ -1990,7 +2060,7 @@ void SchematicView::askAndCutWire(const QString &wireId, const QPointF &scenePos
         QMessageBox::warning(&dialog, tr("Cut Wire"),
                              mm ? tr("The cut must be between the two ends of the wire's route, not on a "
                                      "connector, splice or other end along it.")
-                                : tr("\"%1\" is not a length in %2.").arg(distance->text(), unitsSymbol(units)));
+                                : notALengthText(distance->text(), units));
     }
 }
 
