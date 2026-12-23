@@ -883,6 +883,10 @@ private slots:
         for (const QJsonValue &s : json(plain, u"splices.json"_s).array())
             QVERIFY(!s.toObject().contains(u"covering"_s));
 
+        for (const QJsonValue &s : json(plain, u"splices.json"_s).array())
+            QVERIFY(!s.toObject().contains(u"bodyDiameterMm"_s) && !s.toObject().contains(u"bodyLengthMm"_s));
+        h.splices[0].bodyDiameterMm = 4.5; // the splice's own size, written only when set
+        h.splices[0].bodyLengthMm = 20.0;
         h.splices[0].covering = SpliceCovering{SpliceCoveringKind::HeatShrink, {}, {}, 25.4, ShrinkPick::AdhesiveLined};
         io::ZipEntries entries = io::serializeHarness(h);
         QCOMPARE(json(entries, u"splices.json"_s).array()[0].toObject()[u"covering"].toObject(),
@@ -890,6 +894,8 @@ private slots:
         auto loaded = io::deserializeHarness(entries, nullptr);
         QVERIFY(loaded);
         QCOMPARE(loaded->splices[0].covering, h.splices[0].covering);
+        QCOMPARE(loaded->splices[0].bodyDiameterMm, 4.5);
+        QCOMPARE(loaded->splices[0].bodyLengthMm, 20.0);
         QVERIFY(!loaded->splices[0].extra.contains(u"covering"_s));
         QCOMPARE(io::serializeHarness(*loaded), entries);
 
@@ -903,6 +909,8 @@ private slots:
 
         Harness cleared = *loaded;
         cleared.splices[0].covering = {};
+        cleared.splices[0].bodyDiameterMm.reset();
+        cleared.splices[0].bodyLengthMm.reset();
         QCOMPARE(io::serializeHarness(cleared), plain);
 
         // An unknown kind is an error, by name.

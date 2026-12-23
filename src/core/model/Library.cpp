@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "model/Library.h"
 
+#include "calc/Bundle.h"
+
 #include "model/PinLabels.h"
 
 #include <algorithm>
@@ -370,6 +372,12 @@ Library usedLibraryEntries(const Harness &harness, const Library &library)
     }
     for (const LayoutAccessory &a : harness.accessories)
         sleevings.insert(a.coverSleevingId);
+    for (const Splice &s : harness.splices) {
+        // The covering's part; for Auto the heat shrink it picks from this library, so the
+        // drawing still has one where the reader's library does not.
+        if (const Sleeving *part = calc::spliceCoveringPart(harness, library, s).sleeving)
+            sleevings.insert(part->id);
+    }
     QSet<QString> connectors;
     QSet<QString> terminals, seals, plugs, boots;
     for (const Connector &c : harness.connectors) {

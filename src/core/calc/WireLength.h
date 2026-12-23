@@ -189,7 +189,10 @@ struct Problem
         SuppliedTooShort, // itemId: the wire
         // #16 (D12-7): a fixed-length supplied wire (both ends crimped) with much more length
         // than its route needs (ProblemOptions). A warning.
-        SuppliedSlack // itemId: the wire
+        SuppliedSlack, // itemId: the wire
+        // Heat shrink over a splice that does not fit it or its wires, or is shorter than the
+        // splice (calc::spliceCoveringPart()). A warning.
+        SpliceCoveringFit // itemId: the splice
     };
     Kind kind;
     QString itemId; // wire, segment, connector, free end or cable id
@@ -217,7 +220,8 @@ struct ProblemOptions
 // more than one wire (one problem per id, on its second wire), and connector parts that do
 // not suit their wires or housing (partProblems()), twisted cables whose routed conductors
 // do not all take the same route (the twist would split), and bought cables without a
-// jacket diameter; #16 the length check of supplied (pre-made) wires.
+// jacket diameter; #16 the length check of supplied (pre-made) wires; heat shrink that does
+// not fit its splice.
 std::vector<Problem> findProblems(const Harness &harness, const Library &library, const ProblemOptions &options = {});
 
 } // namespace tbh::calc

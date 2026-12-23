@@ -666,6 +666,9 @@ void MainWindow::createDocks()
                     || kind == calc::Problem::Kind::SuppliedTooShort || kind == calc::Problem::Kind::SuppliedSlack) {
                     selection.wires.insert(id);
                     showEditor(m_schematic);
+                } else if (kind == calc::Problem::Kind::SpliceCoveringFit) {
+                    selection.splices.insert(id);
+                    showEditor(m_schematic);
                 } else if (kind == calc::Problem::Kind::ConnectorNotInLayout) {
                     selection.connectors.insert(id);
                     showEditor(m_layout);

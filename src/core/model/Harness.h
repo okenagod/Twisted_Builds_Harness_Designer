@@ -276,6 +276,10 @@ struct Splice {
     std::vector<ConnectionPoint> points; // empty = one point per wire, in wire order
     QJsonObject extra;
     SpliceCovering covering; // none in files without it
+    // The splice itself (butt splice, solder sleeve...), as typed; nullopt = not known. Heat
+    // shrink over it must be at least this large (calc::spliceCoveringPart()).
+    std::optional<double> bodyDiameterMm;
+    std::optional<double> bodyLengthMm;
 
     bool operator==(const Splice &) const = default;
 };

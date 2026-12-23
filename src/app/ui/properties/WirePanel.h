@@ -124,6 +124,10 @@ private:
     QLineEdit *m_label;
     QLineEdit *m_partNumber;
     QComboBox *m_symbol;
+    QLineEdit *m_bodyDiameter; // the splice's own size, optional
+    QLineEdit *m_bodyLength;
+    QLabel *m_bodyDiameterUnits;
+    QLabel *m_bodyLengthUnits;
     SpliceCoveringEditor *m_covering; // splice covering (Phase 12)
     ConnectionPointsBox *m_connections;
 };

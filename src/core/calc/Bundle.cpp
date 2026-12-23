@@ -120,12 +120,26 @@ SpliceCoveringPick spliceCoveringPart(const Harness &harness, const Library &lib
                 wireIds.push_back(w.id);
                 break;
             }
-    pick.bundleMm = bundleDiameter(harness, library, wireIds).diameterMm;
+    const BundleDiameter bundle = bundleDiameter(harness, library, wireIds);
+    pick.bundleMm = bundle.diameterMm;
+    pick.wireCount = bundle.wireCount;
+    constexpr double kTolerance = 0.05; // mm: sizes equal as printed (1 in typed, 25.4 kept)
+    pick.tooShort = splice.bodyLengthMm && covering.lengthMm + kTolerance < *splice.bodyLengthMm;
     const double margin = harness.settings.sleevingDiameterMarginPercent;
+    const double body = splice.bodyDiameterMm.value_or(0.0);
+    auto check = [&](const Sleeving &s) {
+        if (s.innerDiameterMm + kTolerance < body)
+            return SleevingFit::TooSmall;
+        const SleevingFit fit = checkSleeving(s, pick.bundleMm, margin);
+        // Too loose on the wires, but it still grips a splice that is thicker than they are.
+        if (fit == SleevingFit::ShrinkTooLoose && s.recoveredDiameterMm.value_or(0.0) <= body)
+            return SleevingFit::Fits;
+        return fit;
+    };
     if (!covering.sleevingId.isEmpty()) {
         pick.sleeving = library.sleeving(covering.sleevingId);
         if (pick.sleeving)
-            pick.fit = checkSleeving(*pick.sleeving, pick.bundleMm, margin);
+            pick.fit = check(*pick.sleeving);
         return pick;
     }
     // Auto: the smallest allowed heat shrink that fits; if none, say why (any goes over but
@@ -136,7 +150,7 @@ SpliceCoveringPick spliceCoveringPart(const Harness &harness, const Library &lib
         if (s.kind != SleevingKind::HeatShrink || (covering.autoPick == ShrinkPick::AdhesiveLined && !s.adhesiveLined)
             || (covering.autoPick == ShrinkPick::Standard && s.adhesiveLined))
             continue;
-        const SleevingFit fit = checkSleeving(s, pick.bundleMm, margin);
+        const SleevingFit fit = check(s);
         if (fit == SleevingFit::ShrinkTooLoose && !pick.sleeving)
             pick.fit = SleevingFit::ShrinkTooLoose;
         if (fit == SleevingFit::Fits && (!pick.sleeving || s.innerDiameterMm < pick.sleeving->innerDiameterMm)) {

@@ -50,6 +50,22 @@ Harness sampleWithTypes()
     return h;
 }
 
+// sampleWithTypes() with w3 GXL 18 too and an Auto heat shrink covering on its splice:
+// D = sqrt((4 + 4) / 0.5) = 4.0, margin 10 %.
+Harness coveredSplice()
+{
+    Harness h = sampleWithTypes();
+    for (Wire &w : h.wires)
+        if (w.id == u"w3"_s) {
+            w.wireTypeId = u"gxl"_s;
+            w.gauge = Gauge{18, GaugeSystem::Awg};
+        }
+    h.settings.packingFactor = 0.5;
+    h.settings.sleevingDiameterMarginPercent = 10;
+    h.splices[0].covering.kind = SpliceCoveringKind::HeatShrink;
+    return h;
+}
+
 } // namespace
 
 class TestBundle : public QObject
@@ -233,6 +249,86 @@ private slots:
         QCOMPARE(pick.fit, SleevingFit::Fits);
         s.covering = SpliceCovering{SpliceCoveringKind::Other, {}, u"Liquid tape"_s, 25.4, ShrinkPick::Either};
         QCOMPARE(spliceCoveringPart(h, lib, s).sleeving, nullptr);
+    }
+
+    // The covering goes along in the file: a chosen part of any kind, and the heat shrink Auto
+    // picked, so the drawing opens the same where the library has neither. Same numbers as
+    // spliceCoveringPick(): D 4.0, Auto picks hs-5.
+    void spliceCoveringIsEmbedded()
+    {
+        const Library lib = library();
+        Harness h = coveredSplice();
+        auto ids = [&] {
+            QStringList list;
+            for (const Sleeving &s : usedLibraryEntries(h, lib).sleevings)
+                list << s.id;
+            return list;
+        };
+        QCOMPARE(ids(), QStringList{u"hs-5"_s}); // Auto
+        h.splices[0].covering.sleevingId = u"hs-6"_s;
+        QCOMPARE(ids(), QStringList{u"hs-6"_s});
+        h.splices[0].covering.kind = SpliceCoveringKind::Tape;
+        h.splices[0].covering.sleevingId = u"pet-6"_s;
+        QCOMPARE(ids(), QStringList{u"pet-6"_s});
+        h.splices[0].covering = {};
+        QCOMPARE(ids(), QStringList());
+    }
+
+    // Dale: heat shrink is at least as large as the splice, across and along; a warning if
+    // less. The splice's own size is typed (optional). D 4.0 (wires), margin 10 %.
+    void spliceCoveringAgainstTheSpliceSize()
+    {
+        const Library lib = library();
+        Harness h = coveredSplice();
+        Splice &s = h.splices[0];
+        auto messages = [&] {
+            QStringList list;
+            for (const Problem &p : findProblems(h, lib))
+                if (p.kind == Problem::Kind::SpliceCoveringFit) {
+                    if (p.itemId != u"sp"_s || p.error)
+                        list << u"wrong item or an error"_s;
+                    list << p.message;
+                }
+            return list;
+        };
+        QCOMPARE(messages(), QStringList()); // no size typed: hs-5 (4.8) fits the wires
+        s.bodyDiameterMm = 4.8; // the same size as hs-5: allowed, the margin is for the wires
+        QCOMPARE(spliceCoveringPart(h, lib, s).sleeving->id, u"hs-5"_s);
+        s.bodyDiameterMm = 4.9; // over hs-5: Auto takes hs-6 (6.4 / 3.2)
+        QCOMPARE(spliceCoveringPart(h, lib, s).sleeving->id, u"hs-6"_s);
+        QCOMPARE(messages(), QStringList());
+        s.covering.sleevingId = u"hs-5"_s; // chosen, too small for the splice
+        QCOMPARE(spliceCoveringPart(h, lib, s).fit, SleevingFit::TooSmall);
+        QCOMPARE(messages().size(), 1);
+        QVERIFY2(messages()[0].contains(u"S1"_s) && messages()[0].contains(u"too small"_s), qPrintable(messages()[0]));
+        s.covering.sleevingId.clear();
+        s.bodyDiameterMm = 50; // nothing goes over it
+        QCOMPARE(messages().size(), 1);
+        QVERIFY2(messages()[0].contains(u"no heat shrink"_s), qPrintable(messages()[0]));
+        // A thick splice on thin wires: gripping the splice is enough. D 2.0 (packing 2.0):
+        // hs-5 recovers to 2.4 > 2.0, but <= the splice's 3.0.
+        s.bodyDiameterMm = 3.0;
+        h.settings.packingFactor = 2.0;
+        QCOMPARE(spliceCoveringPart(h, lib, s).sleeving->id, u"hs-5"_s);
+        h.settings.packingFactor = 0.5;
+
+        // Length: 25.4 on a 25.4 splice is enough; a longer splice is a warning of its own.
+        s.bodyLengthMm = 25.4;
+        QCOMPARE(messages(), QStringList());
+        s.bodyLengthMm = 30;
+        QVERIFY(spliceCoveringPart(h, lib, s).tooShort);
+        QCOMPARE(messages().size(), 1);
+        QVERIFY2(messages()[0].contains(u"shorter than the splice"_s), qPrintable(messages()[0]));
+        s.covering.kind = SpliceCoveringKind::Tape; // tape is wrapped: not checked
+        QCOMPARE(messages(), QStringList());
+        // A splice nothing is wired to yet, or without a covering, says nothing.
+        s.covering.kind = SpliceCoveringKind::None;
+        QCOMPARE(messages(), QStringList());
+        s.covering.kind = SpliceCoveringKind::HeatShrink;
+        s.bodyDiameterMm.reset();
+        s.bodyLengthMm.reset();
+        h.wires.clear();
+        QCOMPARE(messages(), QStringList());
     }
 
     void sleevingTooSmallIsAProblem()

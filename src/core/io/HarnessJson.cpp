@@ -516,6 +516,8 @@ Splice readSplice(ObjectReader r)
     s.partNumber = r.string("partNumber");
     s.symbol = r.enumValue("symbol", kSchematicSymbols, SchematicSymbol::None);
     s.points = readConnectionPoints(r);
+    s.bodyDiameterMm = r.optionalNumber("bodyDiameterMm");
+    s.bodyLengthMm = r.optionalNumber("bodyLengthMm");
     // Splice covering: absent = none.
     if (const QJsonObject o = r.object("covering"); !o.isEmpty()) {
         ObjectReader c(o, r.context() + QStringLiteral(".covering"));
@@ -991,6 +993,13 @@ QJsonObject writeSplice(const Splice &s)
     o[u"partNumber"] = s.partNumber;
     writeSymbol(o, s.symbol);
     writeConnectionPoints(o, s.points);
+    for (const auto &[key, value] : {std::pair{u"bodyDiameterMm"_s, s.bodyDiameterMm},
+                                     std::pair{u"bodyLengthMm"_s, s.bodyLengthMm}}) {
+        if (value)
+            o[key] = *value;
+        else
+            o.remove(key);
+    }
     if (s.covering.kind == SpliceCoveringKind::None) {
         o.remove(u"covering");
     } else {

@@ -610,6 +610,28 @@ std::vector<Problem> findProblems(const Harness &harness, const Library &library
                                   : Tr::tr("%1 on segment %2 is too small for its bundle.").arg(what, name));
         }
     }
+    for (const Splice &s : harness.splices) {
+        if (s.covering.kind != SpliceCoveringKind::HeatShrink)
+            continue;
+        const SpliceCoveringPick pick = spliceCoveringPart(harness, library, s);
+        const QString name = s.label.isEmpty() ? Tr::tr("(unlabeled)") : s.label;
+        const QString part = pick.sleeving ? (pick.sleeving->family + u' ' + pick.sleeving->sizeLabel).trimmed() : QString();
+        // Nothing wired there yet: there is no size to compare with, unless one is typed.
+        const bool sized = pick.wireCount > 0 || s.bodyDiameterMm;
+        if (sized && pick.automatic && !pick.sleeving)
+            add(Problem::Kind::SpliceCoveringFit, s.id,
+                Tr::tr("Splice %1: no heat shrink in the parts library fits it.").arg(name));
+        else if (sized && pick.sleeving && pick.fit == SleevingFit::TooSmall)
+            add(Problem::Kind::SpliceCoveringFit, s.id,
+                Tr::tr("Heat shrink %1 is too small to go over splice %2.").arg(part, name));
+        else if (sized && pick.sleeving && pick.fit == SleevingFit::ShrinkTooLoose)
+            add(Problem::Kind::SpliceCoveringFit, s.id,
+                Tr::tr("Heat shrink %1 is too loose on splice %2 when shrunk.").arg(part, name));
+        if (pick.tooShort)
+            add(Problem::Kind::SpliceCoveringFit, s.id,
+                Tr::tr("The heat shrink on splice %1 (%2) is shorter than the splice (%3).")
+                    .arg(name, length(s.covering.lengthMm), length(*s.bodyLengthMm)));
+    }
     return problems;
 }
 

@@ -164,8 +164,34 @@ private slots:
             panel.grab().save(out + u"/splice-covering-panel.png"_s);
         }
 
+        // The splice's own size (optional, inches): 0.25 in = 6.35 mm across is over hs-3
+        // (3.2), so Auto moves to hs-6 (6.4; its 3.2 grips the 6.35 splice); 1.25 in long is
+        // over the 1 in covering. Typed, one undo step each; cleared again they are gone.
+        QLineEdit *across = edit(u"Splice diameter"_s), *along = edit(u"Splice length"_s);
+        QVERIFY(across && along);
+        auto type = [](QLineEdit *field, const QString &value) {
+            field->selectAll();
+            QTest::keyClick(field, Qt::Key_Delete);
+            QTest::keyClicks(field, value);
+            QTest::keyClick(field, Qt::Key_Return);
+        };
+        type(across, u"0.25"_s);
+        QCOMPARE(doc.model()->find<Splice>(u"s1"_s)->bodyDiameterMm, 6.35);
+        QCOMPARE(undo->count(), 2);
+        QVERIFY2(autoLabel->text().contains(u"1/4 in"_s), qPrintable(autoLabel->text()));
+        type(along, u"1.25"_s);
+        QCOMPARE(doc.model()->find<Splice>(u"s1"_s)->bodyLengthMm, 31.75);
+        QVERIFY2(autoLabel->text().contains(u"shorter than the splice"_s), qPrintable(autoLabel->text()));
+        type(across, {});
+        type(along, {});
+        QVERIFY(!doc.model()->find<Splice>(u"s1"_s)->bodyDiameterMm);
+        QVERIFY(!doc.model()->find<Splice>(u"s1"_s)->bodyLengthMm);
+        QCOMPARE(undo->count(), 5);
+        for (int i = 0; i < 4; ++i)
+            undo->undo();
+
         // Length typed in inches (the harness's units): 2 in = 50.8 mm.
-        length->setText(u"2"_s);
+        length->setText(u"2"_s); // (drops the undone steps)
         emit length->editingFinished();
         QCOMPARE(covering().lengthMm, 50.8);
         QCOMPARE(undo->count(), 2);

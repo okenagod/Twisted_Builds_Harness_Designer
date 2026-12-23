@@ -83,6 +83,15 @@
   and the layout draws a band over each covered splice (solid for heat shrink, hatched for
   tape). The parts library marks heat shrink *Adhesive-lined*; the shipped 3:1 sizes are,
   and 1/8 and 3/16 in 3:1 sizes were added (approximate, like the other shipped sizes).
+  - Type a splice's own diameter and length (optional) and the *Problems* panel warns when its
+    heat shrink is smaller across or shorter than the splice, or when nothing in the library
+    fits. *Auto* takes the splice's diameter into account.
+  - The covering's library part is saved in the drawing, so it opens the same on a computer
+    whose library does not have it.
+
+### Fixed
+- **Emptying a wire's *Length override* works.** Clearing the field left the old length in
+  place; it now goes back to the calculated length.
 
 ### Parts library
 - **Metric wire no longer flagged on AWG-rated contacts.** 1.5 mm² in a size 16 Deutsch

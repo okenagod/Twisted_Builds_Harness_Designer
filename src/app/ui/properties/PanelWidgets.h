@@ -7,6 +7,7 @@
 #include "model/Queries.h" // gaugeText()
 
 #include <QComboBox>
+#include <QDoubleValidator>
 #include <QPlainTextEdit>
 
 #include <functional>
@@ -24,6 +25,15 @@ public:
 
 protected:
     void focusOutEvent(QFocusEvent *event) override;
+};
+
+// A number that may be left out. QDoubleValidator alone calls an empty field unfinished, so
+// QLineEdit never reports the edit when the user clears it.
+class OptionalNumberValidator : public QDoubleValidator
+{
+public:
+    OptionalNumberValidator(double bottom, double top, int decimals, QObject *parent = nullptr);
+    State validate(QString &text, int &position) const override;
 };
 
 // Editable wire-color picker: standard codes with swatches, or any #rrggbb.

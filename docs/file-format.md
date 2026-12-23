@@ -289,7 +289,10 @@ its own ends.
   grips them when shrunk). `text` (written only when set): what to use, as typed, when no
   library part is chosen. `lengthMm`: one piece per splice. `autoPick` (heat shrink Auto
   only, written only when not `either`): `adhesiveLined` | `standard`, which heat shrink Auto
-  may pick. Older versions keep the key unchanged on save.
+  may pick. Older versions keep the key unchanged on save. The library part it uses (for Auto,
+  the one picked when saving) is embedded in `library.json`.
+- `bodyDiameterMm`, `bodyLengthMm` (v0.1.3, optional, written only when set; no schema bump):
+  the size of the splice itself. Heat shrink smaller than either is a warning.
 
 ## `freeEnds.json`
 

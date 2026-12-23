@@ -186,6 +186,41 @@ private slots:
         }
     }
 
+    // Typing into and emptying the optional length fields with the keyboard: emptying one
+    // clears the value (an empty field used to be refused, so the old length stayed).
+    void optionalLengthsClearFromTheKeyboard()
+    {
+        Document doc;
+        Harness h = testing::bomSample();
+        h.info.units = Units::Millimeters;
+        h.wires[0].premade = PremadeTag{u"PT-1"_s, u"i1"_s}; // w1: a supplied lead, for Trim to
+        doc.model()->reset(h);
+        WirePanel panel(&doc);
+        panel.show();
+        auto field = [&](const QString &name) {
+            for (QLineEdit *edit : panel.findChildren<QLineEdit *>())
+                if (edit->accessibleName() == name)
+                    return edit;
+            return static_cast<QLineEdit *>(nullptr);
+        };
+        auto type = [](QLineEdit *edit, const QString &text) {
+            edit->selectAll();
+            QTest::keyClick(edit, Qt::Key_Delete);
+            QTest::keyClicks(edit, text);
+            QTest::keyClick(edit, Qt::Key_Return);
+        };
+        for (auto [name, wire, member] : {std::tuple{u"Length override"_s, u"w2"_s, &Wire::lengthOverrideMm},
+                                          std::tuple{u"Trim to"_s, u"w1"_s, &Wire::trimToMm}}) {
+            panel.setWires({wire});
+            QLineEdit *edit = field(name);
+            QVERIFY(edit);
+            type(edit, u"950"_s);
+            QCOMPARE(doc.model()->find<Wire>(wire)->*member, std::optional<double>(950.0));
+            type(edit, {});
+            QCOMPARE(doc.model()->find<Wire>(wire)->*member, std::nullopt);
+        }
+    }
+
     // #16 D12-3 (a): what a placed pre-made part fixes is read-only in Properties (housing
     // part number, maker, description, gender, pin count and labels, the contacts and seals in
     // the pin table; a lead's color, stripe, gauge, type and supplied length); labels, circuit

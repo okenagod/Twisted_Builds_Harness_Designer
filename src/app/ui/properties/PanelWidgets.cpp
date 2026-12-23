@@ -10,6 +10,17 @@
 
 namespace tbh::app {
 
+OptionalNumberValidator::OptionalNumberValidator(double bottom, double top, int decimals, QObject *parent)
+    : QDoubleValidator(bottom, top, decimals, parent)
+{
+    setNotation(StandardNotation);
+}
+
+QValidator::State OptionalNumberValidator::validate(QString &text, int &position) const
+{
+    return text.trimmed().isEmpty() ? Acceptable : QDoubleValidator::validate(text, position);
+}
+
 using namespace Qt::StringLiterals;
 
 CommitTextEdit::CommitTextEdit(QWidget *parent)

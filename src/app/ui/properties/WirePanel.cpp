@@ -16,7 +16,6 @@
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
-#include <QDoubleValidator>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -76,8 +75,7 @@ WirePanel::WirePanel(Document *document, QWidget *parent)
     QFont detailFont = m_lengthDetail->font();
     detailFont.setPointSizeF(detailFont.pointSizeF() * 0.9);
     m_lengthDetail->setFont(detailFont);
-    auto *validator = new QDoubleValidator(0, 1e7, 3, this);
-    validator->setNotation(QDoubleValidator::StandardNotation);
+    auto *validator = new OptionalNumberValidator(0, 1e7, 3, this);
     m_lengthOverride->setValidator(validator);
     m_lengthOverride->setPlaceholderText(tr("none"));
 
@@ -531,12 +529,8 @@ void FreeEndEditor::commit()
 
 namespace {
 
-// The line under a splice's covering: what Auto picked, or how a chosen heat shrink fits.
-QString coveringFitText(const Harness &harness, const Library &library, const Splice &splice)
+QString coveringFitText(const calc::SpliceCoveringPick &pick)
 {
-    if (splice.covering.kind != SpliceCoveringKind::HeatShrink)
-        return {};
-    const calc::SpliceCoveringPick pick = calc::spliceCoveringPart(harness, library, splice);
     const QString bundle = formatLength(pick.bundleMm, Units::Millimeters);
     if (pick.sleeving) {
         const QString name = (pick.sleeving->family + u' ' + pick.sleeving->sizeLabel).trimmed();
@@ -564,6 +558,20 @@ QString coveringFitText(const Harness &harness, const Library &library, const Sp
                      .arg(bundle);
 }
 
+// The line under a splice's covering: what Auto picked, or how a chosen heat shrink fits,
+// and whether it is long enough for the splice.
+QString coveringText(const Harness &harness, const Library &library, const Splice &splice)
+{
+    if (splice.covering.kind != SpliceCoveringKind::HeatShrink)
+        return {};
+    const calc::SpliceCoveringPick pick = calc::spliceCoveringPart(harness, library, splice);
+    QString text = coveringFitText(pick);
+    if (pick.tooShort)
+        text += u' ' + QCoreApplication::translate("tbh::app::SplicePanel", "It is shorter than the splice (%1).")
+                           .arg(formatLength(*splice.bodyLengthMm, harness.info.units));
+    return text;
+}
+
 } // namespace
 
 SplicePanel::SplicePanel(Document *document, QWidget *parent)
@@ -578,6 +586,43 @@ SplicePanel::SplicePanel(Document *document, QWidget *parent)
     form->addRow(tr("&Label:"), m_label);
     form->addRow(tr("&Part number:"), m_partNumber);
     form->addRow(tr("S&ymbol:"), m_symbol);
+    // The splice's own size: optional, only for checking the heat shrink over it.
+    auto sizeRow = [&](const QString &label, const QString &name, const QString &toolTip, QLabel *&units) {
+        auto *field = new QLineEdit(this);
+        field->setValidator(new OptionalNumberValidator(0.001, 1e5, 3, this));
+        field->setAccessibleName(name);
+        field->setToolTip(toolTip);
+        field->setPlaceholderText(tr("not set"));
+        units = new QLabel(this);
+        auto *layout = new QHBoxLayout;
+        layout->addWidget(field, 1);
+        layout->addWidget(units);
+        auto *title = new QLabel(label, this);
+        title->setBuddy(field);
+        form->addRow(title, layout);
+        return field;
+    };
+    m_bodyDiameter = sizeRow(tr("Splice &diameter:"), tr("Splice diameter"),
+                             tr("The outside diameter of the splice itself, e.g. a butt splice (optional). Heat "
+                                "shrink over it must be at least this large."),
+                             m_bodyDiameterUnits);
+    m_bodyLength = sizeRow(tr("Splice le&ngth:"), tr("Splice length"),
+                           tr("The length of the splice itself (optional). Heat shrink over it must be at least "
+                              "this long."),
+                           m_bodyLengthUnits);
+    for (auto [field, member, what] :
+         {std::tuple{m_bodyDiameter, &Splice::bodyDiameterMm, tr("Set splice diameter")},
+          std::tuple{m_bodyLength, &Splice::bodyLengthMm, tr("Set splice length")}}) {
+        connect(field, &QLineEdit::editingFinished, this, [this, field, member, what] {
+            const Splice *current = m_document->model()->find<Splice>(m_id);
+            if (!current || !field->isModified())
+                return; // not typed in: the shown text is rounded
+            Splice updated = *current;
+            updated.*member = parseLength(field->text(), m_document->model()->harness().info.units);
+            if (updated != *current)
+                m_document->undoStack()->push(new UpdateEntityCommand<Splice>(m_document->model(), updated, what));
+        });
+    }
     m_covering = new SpliceCoveringEditor(QString(), this, form); // rows line up with the ones above
     form->addRow(m_connections);
     connect(m_covering, &SpliceCoveringEditor::edited, this, [this](const QString &what) {
@@ -642,10 +687,18 @@ void SplicePanel::refresh()
     m_symbol->setCurrentIndex(m_symbol->findData(int(s->symbol)));
     const Harness &h = m_document->model()->harness();
     const Library &library = m_document->model()->library();
-    m_covering->setUnits(h.info.units);
+    const Units units = h.info.units;
+    for (auto [field, unitsLabel, value] : {std::tuple{m_bodyDiameter, m_bodyDiameterUnits, s->bodyDiameterMm},
+                                            std::tuple{m_bodyLength, m_bodyLengthUnits, s->bodyLengthMm}}) {
+        // 3 decimals in inches: 0.187 in and 0.19 in are different heat shrink sizes.
+        field->setText(value ? QLocale().toString(mmToUnits(*value, units), 'f', units == Units::Inches ? 3 : 1)
+                             : QString());
+        unitsLabel->setText(unitsSymbol(units));
+    }
+    m_covering->setUnits(units);
     m_covering->setLibrary(&library);
     m_covering->setCovering(s->covering);
-    m_covering->setFitText(coveringFitText(h, library, *s));
+    m_covering->setFitText(coveringText(h, library, *s));
 }
 
 void SplicePanel::commit()
