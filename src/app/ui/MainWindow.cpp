@@ -1150,7 +1150,7 @@ void MainWindow::editLibrary()
     if (dialog.exec() != QDialog::Accepted)
         return;
     QString error;
-    if (!libraryStore::saveWritableLibrary(m_libraries.writableFolder, dialog.library(), &error)) {
+    if (!libraryStore::saveLibraryEdits(m_libraries, dialog.library(), &error)) {
         QMessageBox::warning(this, tr("Parts Library"), error);
         // Not saved: keep the edits for this session on top of what was read.
         m_libraries.writable = dialog.library();

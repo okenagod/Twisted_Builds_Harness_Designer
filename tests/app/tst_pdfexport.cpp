@@ -1104,6 +1104,15 @@ private slots:
         QCOMPARE(dialog.currentPreset(), u"Full build package"_s);
         QCOMPARE(preset->currentText(), u"Full build package"_s);
         QVERIFY(!rename->isEnabled() && !remove->isEnabled()); // built-in
+        // Every choice in a preset changes the name shown, the title block one too.
+        for (QCheckBox *box : dialog.findChildren<QCheckBox *>()) {
+            if (!box->isEnabled())
+                continue;
+            box->click();
+            QVERIFY2(preset->currentText() == u"Custom"_s, qPrintable(box->text()));
+            box->click();
+            QCOMPARE(preset->currentText(), u"Full build package"_s);
+        }
         const auto builtIn = ExportOptionsDialog::presets();
         QCOMPARE(builtIn.size(), size_t(3));
 
@@ -1284,6 +1293,19 @@ private slots:
                      qPrintable(after.join(u" | "_s)));
             for (const QString &t : cut)
                 QVERIFY2(!t.endsWith(u"\u2026"_s), qPrintable(t));
+            // Share-safe: no lengths here either, nor the part number's column.
+            PdfExportOptions safe;
+            safe.hideLengths = safe.hidePartNumbers = true;
+            RecordingPrinter safePrinter;
+            const int safeCount = paintSheets(model, safePrinter, content, safe, nullptr);
+            QStringList safeText;
+            for (int i = 0; i < safeCount; ++i)
+                safeText << safePrinter.pageText(size_t(i)).split(u'\n');
+            QVERIFY(safeText.contains(u"Supplied (pre-made)"_s));
+            for (const QString &t : std::as_const(safeText))
+                QVERIFY2(!t.startsWith(u"47.24"_s) && !t.startsWith(u"31.89"_s) && t != u"Trim to"_s && t != u"Supplied"_s
+                             && t != u"PT-1"_s && t != u"Pre-made part"_s,
+                         qPrintable(t));
             // Dale: an on/off box in the export options. Off: no Supplied table, the wires to
             // cut as before.
             PdfExportOptions off;

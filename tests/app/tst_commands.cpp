@@ -169,14 +169,15 @@ private slots:
         QVERIFY2(trim->placeholderText().contains(u"810"_s), qPrintable(trim->placeholderText()));
         QVERIFY(trim->text().isEmpty());
         const int undoBase = doc.undoStack()->count();
-        trim->setText(u"950"_s);
-        emit trim->editingFinished();
+        QTest::keyClicks(trim, u"950"_s);
+        QTest::keyClick(trim, Qt::Key_Return);
         QCOMPARE(doc.undoStack()->count(), undoBase + 1);
         auto trimOf = [&](const QString &id) { return doc.model()->find<Wire>(id)->trimToMm; };
         QCOMPARE(trimOf(u"w1"_s), std::optional<double>(950.0));
         QCOMPARE(trim->text(), QLocale().toString(950.0, 'f', 2));
-        trim->clear();
-        emit trim->editingFinished();
+        trim->selectAll();
+        QTest::keyClick(trim, Qt::Key_Delete);
+        QTest::keyClick(trim, Qt::Key_Return);
         QCOMPARE(trimOf(u"w1"_s), std::nullopt);
         doc.undoStack()->undo();
         QCOMPARE(trimOf(u"w1"_s), std::optional<double>(950.0));
@@ -219,6 +220,67 @@ private slots:
             type(edit, {});
             QCOMPARE(doc.model()->find<Wire>(wire)->*member, std::nullopt);
         }
+    }
+
+    // Enter (or Tab) in a length field nobody typed in changes nothing: several wires with
+    // different lengths show an empty "(multiple)" field, which must not clear them all, and
+    // the shown text is rounded (31.89 in for 810 mm), which must not be stored.
+    void untouchedLengthsStay()
+    {
+        Document doc;
+        Harness h = testing::bomSample();
+        h.info.units = Units::Inches;
+        h.wires[0].premade = PremadeTag{u"PT-1"_s, u"i1"_s};
+        h.wires[1].premade = PremadeTag{u"PT-1"_s, u"i1"_s};
+        h.wires[0].trimToMm = h.wires[0].lengthOverrideMm = 810.0;
+        h.wires[1].trimToMm = h.wires[1].lengthOverrideMm = 900.0;
+        doc.model()->reset(h);
+        WirePanel panel(&doc);
+        panel.show();
+        const QString w1 = h.wires[0].id, w2 = h.wires[1].id;
+        for (const QSet<QString> &wires : {QSet<QString>{w1}, QSet<QString>{w1, w2}}) {
+            // From one wire's text to "(multiple)", as when clicking through a harness.
+            panel.setWires({w1});
+            panel.setWires(wires);
+            for (QLineEdit *edit : panel.findChildren<QLineEdit *>())
+                if (edit->accessibleName() == u"Trim to"_s || edit->accessibleName() == u"Length override"_s)
+                    QTest::keyClick(edit, Qt::Key_Return);
+            QCOMPARE(doc.undoStack()->count(), 0);
+            QCOMPARE(doc.model()->find<Wire>(w2)->trimToMm, std::optional<double>(900.0));
+        }
+    }
+
+    // The line under a splice's covering follows wires added to the splice, and says "splice"
+    // when it is the splice's own size that is too large (S1 has two wires; hs is 9.5 mm).
+    void coveringTextFollowsTheSplice()
+    {
+        Document doc;
+        Harness h = testing::bomSample();
+        h.library = testing::bomLibrary();
+        h.settings.packingFactor = 0.3;
+        const QString id = h.splices[0].id;
+        h.splices[0].covering = SpliceCovering{SpliceCoveringKind::HeatShrink, u"hs"_s, {}, 25.4, ShrinkPick::Either};
+        doc.model()->reset(h);
+        SplicePanel panel(&doc);
+        panel.setSplice(id);
+        auto text = [&] {
+            for (QLabel *label : panel.findChildren<QLabel *>())
+                if (label->accessibleName() == u"Covering fit"_s)
+                    return label->text();
+            return QString();
+        };
+        const QString two = text();
+        QVERIFY2(two.contains(u"fits the wires"_s), qPrintable(two));
+        Wire extra = h.wires[1];
+        extra.id = u"extra"_s;
+        doc.model()->insert<Wire>(extra);
+        QVERIFY2(text() != two, qPrintable(text()));
+        doc.model()->remove<Wire>(u"extra"_s);
+        QCOMPARE(text(), two);
+        Splice thick = *doc.model()->find<Splice>(id);
+        thick.bodyDiameterMm = 12.0;
+        doc.model()->update(thick);
+        QVERIFY2(text().contains(u"too small to go over the splice (12"_s), qPrintable(text()));
     }
 
     // Cutting a supplied (pre-made) lead: both pieces still come with the part, each contact
@@ -993,7 +1055,8 @@ private slots:
             QCOMPARE(wireTypes(*io::deserializeLibrary(f.readAll(), nullptr)), QStringList{u"gxl=GXL mine"_s});
         }
 
-        // A writable folder without a library yet starts empty (no warning) and is created on save.
+        // A writable folder without a library yet starts empty (no warning); its file is made on save.
+        QVERIFY(QDir().mkpath(fresh));
         libraryStore::setLibraryFolders({team, fresh});
         libraryStore::setWritableLibraryFolder(fresh);
         loaded = libraryStore::loadLibraries();

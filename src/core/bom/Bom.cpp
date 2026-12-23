@@ -341,7 +341,7 @@ Bom buildBom(const Harness &harness, const Library &library)
     // own, named as typed; Auto finding nothing gets a flagged line, so it is not missed.
     for (const Splice &splice : harness.splices) {
         const SpliceCovering &covering = splice.covering;
-        if (covering.kind == SpliceCoveringKind::None)
+        if (covering.kind == SpliceCoveringKind::None || calc::isFactorySplice(harness, splice.id))
             continue;
         const calc::SpliceCoveringPick pick = calc::spliceCoveringPart(harness, library, splice);
         SpliceCoveringLine cut;

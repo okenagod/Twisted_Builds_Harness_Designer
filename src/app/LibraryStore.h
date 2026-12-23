@@ -37,6 +37,8 @@ struct LoadedLibraries
     Library merged;
     // The library edits are saved to (as read, for the Parts Library dialog).
     Library writable;
+    // The same as it is in its file; stays so when edits could not be saved (saveLibraryEdits()).
+    Library writableRead;
     QString writableFolder; // "" = personal
     // Each library as read, in merge order: (folder, "" = personal; library).
     std::vector<std::pair<QString, Library>> sources;
@@ -44,13 +46,18 @@ struct LoadedLibraries
     QStringList warnings;
 };
 // Reads the personal library (loadUserLibrary(), with its seed offers) and every folder's
-// library.json. A writable folder whose library.json does not exist yet starts empty. Folders
-// are only read here, never written.
+// library.json. A writable folder whose library.json does not exist yet starts empty; one that
+// is not there at all (a drive that is not connected) is skipped with a warning, and edits go
+// to the personal library. Folders are only read here, never written.
 LoadedLibraries loadLibraries();
 // Saves `library` as the library of `folder` ("" = personal): pass
 // LoadedLibraries::writableFolder, which falls back to the personal library when the chosen
 // folder's file could not be read (so it is never overwritten).
 bool saveWritableLibrary(const QString &folder, const Library &library, QString *error);
+// Saves `edited`, made from `loaded.writable`, to that library. If the file changed since it
+// was read (a teammate, another window), the edits are applied to what it holds now
+// (applyLibraryEdits()). Refuses when a shared folder or its file is gone or can't be read.
+bool saveLibraryEdits(const LoadedLibraries &loaded, const Library &edited, QString *error);
 
 // ---- Assemblies (#13) ------------------------------------------------------------------
 // Each assembly is a .tbh file (a fragment, model/Assembly.h) in an "assemblies" folder

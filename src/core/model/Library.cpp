@@ -182,6 +182,51 @@ Library mergeLibraries(const Library &user, const Library &embedded)
     return merged;
 }
 
+namespace {
+
+template<typename T, typename Key>
+std::vector<T> applyEdits(const std::vector<T> &base, const std::vector<T> &mine, const std::vector<T> &theirs, Key key)
+{
+    auto find = [&](const std::vector<T> &list, const T &entry) -> const T * {
+        for (const T &t : list)
+            if (key(t) == key(entry))
+                return &t;
+        return nullptr;
+    };
+    std::vector<T> result;
+    for (const T &t : theirs) {
+        const T *was = find(base, t);
+        const T *now = find(mine, t);
+        if (was && !now)
+            continue; // deleted here
+        result.push_back(now && (!was || !(*now == *was)) ? *now : t);
+    }
+    for (const T &t : mine) {
+        if (find(theirs, t))
+            continue;
+        const T *was = find(base, t);
+        if (!was || !(*was == t)) // added here, or changed here and deleted there: kept
+            result.push_back(t);
+    }
+    return result;
+}
+
+} // namespace
+
+Library applyLibraryEdits(const Library &base, const Library &mine, const Library &theirs)
+{
+    const auto id = [](const auto &entry) { return entry.id; };
+    const auto partNumber = [](const auto &part) { return part.partNumber; };
+    Library result;
+    result.wireTypes = applyEdits(base.wireTypes, mine.wireTypes, theirs.wireTypes, id);
+    result.sleevings = applyEdits(base.sleevings, mine.sleevings, theirs.sleevings, id);
+    result.connectorParts = applyEdits(base.connectorParts, mine.connectorParts, theirs.connectorParts, partNumber);
+    result.pinParts = applyEdits(base.pinParts, mine.pinParts, theirs.pinParts,
+                                 [](const PinPart &p) { return std::pair(p.kind, p.partNumber); });
+    result.bootParts = applyEdits(base.bootParts, mine.bootParts, theirs.bootParts, partNumber);
+    return result;
+}
+
 std::vector<PartChoice> pinPartChoices(const Library &library, const QString &housingPartNumber,
                                        PinPartKind kind, const QString &cavitySize)
 {

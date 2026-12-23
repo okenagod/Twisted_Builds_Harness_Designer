@@ -12,6 +12,11 @@ namespace tbh {
 // own (verified) data wins; files from other machines still resolve their parts.
 Library mergeLibraries(const Library &user, const Library &embedded);
 
+// `theirs` with the edits made from `base` to `mine` applied: entries added or changed in
+// `mine` are added or replaced, those deleted from it are removed (where both changed the same
+// entry, `mine` wins). For saving a shared library someone else saved since it was read.
+Library applyLibraryEdits(const Library &base, const Library &mine, const Library &theirs);
+
 // Entries of `library` referenced by the harness (wire types of its wires, sleeving of its
 // segments, connector parts by the part numbers on its connectors, pins and free ends), for
 // embedding on save.

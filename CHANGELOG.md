@@ -87,6 +87,7 @@
   - Type a splice's own diameter and length (optional) and the *Problems* panel warns when its
     heat shrink is smaller across or shorter than the splice, or when nothing in the library
     fits. *Auto* takes the splice's diameter into account.
+  - Coverings on factory splices (all their wires marked factory) are not counted.
   - The covering's library part is saved in the drawing, so it opens the same on a computer
     whose library does not have it.
 
@@ -115,7 +116,9 @@
   library, and clicking a column heading sorts by it (also on *Terminals, Seals & Plugs*).
   *File > Reload Parts Libraries* reads them again after
   a teammate's change. Harness files keep a copy of the parts they use, so they still open
-  without the shared folder.
+  without the shared folder. If a teammate saved the shared library while you had it open, your
+  edits are added to theirs (where you both changed the same part, yours is kept). If the
+  folder is not there (a drive that is not connected), the program says so and leaves it alone.
 - *Edit > Preferences* is now in tabs (General, Printing, Splices, Pre-made Parts, Parts Libraries) so it fits small
   laptop screens.
 
@@ -161,6 +164,8 @@
 ### Fixed
 - **Emptying a wire's *Length override* works.** Clearing the field left the old length in
   place; it now goes back to the calculated length.
+- **Enter in a *Length override* nobody typed in changes nothing.** With several wires selected
+  whose lengths differ, pressing Enter in the empty "(multiple)" field cleared all of them.
 
 ### Compatibility
 - No schema change: files saved by 0.1.3 open in 0.1.2, which keeps the new information

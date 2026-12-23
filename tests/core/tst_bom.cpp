@@ -2,6 +2,7 @@
 #include "SampleHarness.h"
 #include "bom/Bom.h"
 #include "bom/BomCsv.h"
+#include "calc/WireLength.h"
 
 #include <QTest>
 
@@ -202,6 +203,33 @@ private slots:
         QVERIFY(csv.contains(u"Splice coverings"_s));
         QVERIFY(csv.contains(u"S3"_s) && csv.contains(u"Vinyl tape"_s));
         QVERIFY(!bomToCsv(buildBom(bomSample(), bomLibrary()), Units::Millimeters).contains(u"Splice coverings"_s));
+    }
+
+    // A splice with only factory wires is already in the vehicle: its covering is not cut or
+    // bought, nor checked. With one wire to build landing on it, it is (S1: w2 and w3).
+    void factorySpliceCoverings()
+    {
+        Harness h = bomSample();
+        h.settings.packingFactor = 0.3; // hs grips, as in spliceCoverings()
+        h.splices[0].covering = SpliceCovering{SpliceCoveringKind::HeatShrink, u"hs"_s, {}, 25.4, ShrinkPick::Either};
+        h.splices[0].bodyLengthMm = 30.0; // longer than the 25.4 mm covering: a warning when built
+        auto coveringProblems = [&] {
+            int count = 0;
+            for (const calc::Problem &p : calc::findProblems(h, bomLibrary()))
+                count += p.kind == calc::Problem::Kind::SpliceCoveringFit;
+            return count;
+        };
+        for (Wire &w : h.wires)
+            w.factory = w.id == u"w2"_s;
+        QCOMPARE(buildBom(h, bomLibrary()).spliceCoverings.size(), size_t(1));
+        QCOMPARE(coveringProblems(), 1);
+        for (Wire &w : h.wires)
+            w.factory = w.id == u"w2"_s || w.id == u"w3"_s;
+        const Bom bom = buildBom(h, bomLibrary());
+        QCOMPARE(bom.spliceCoverings.size(), size_t(0));
+        for (const SleevingLine &s : bom.sleeving)
+            QCOMPARE(s.splices, QStringList());
+        QCOMPARE(coveringProblems(), 0);
     }
 
     // One sleeve runs on through a splice or a bend (a point with only those two segments):

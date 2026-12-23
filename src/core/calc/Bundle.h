@@ -68,6 +68,10 @@ struct SpliceCoveringPick
     SleevingFit fit = SleevingFit::Fits;
     bool tooShort = false; // heat shrink shorter than the splice (Splice::bodyLengthMm)
 };
+// Whether the splice is already in the vehicle: wires land on it, all of them factory wires.
+// Its covering is neither bought nor checked.
+bool isFactorySplice(const Harness &harness, const QString &spliceId);
+
 SpliceCoveringPick spliceCoveringPart(const Harness &harness, const Library &library, const Splice &splice);
 
 // Smallest entry of `family` whose inner diameter is >= D * (1 + margin).

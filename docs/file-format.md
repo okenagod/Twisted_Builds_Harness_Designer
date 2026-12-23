@@ -455,7 +455,9 @@ libraries (v0.1.3): each folder listed in Preferences > Parts libraries holds on
 The app reads every listed folder and writes only the one chosen under "Save my edits to";
 the folder list and that choice are app settings, not stored in `.tbh` files. A folder
 can be a git checkout: the app never runs git, so pull and commit outside it, then use
-File > Reload Parts Libraries.
+File > Reload Parts Libraries. A save re-reads the file first: if it changed since it was
+read, only the entries edited here are written over what it holds now. If the folder is
+missing, nothing is written and no folder is created.
 
 **Assemblies (v0.1.3, #13).** An assembly is an ordinary `.tbh` file in this format, kept in
 an `assemblies` folder beside a parts library (`<app data>/assemblies/` for the personal

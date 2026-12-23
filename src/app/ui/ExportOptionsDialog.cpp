@@ -252,7 +252,7 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
 
 QList<QCheckBox *> ExportOptionsDialog::choiceBoxes() const
 {
-    return {m_layout, m_schematic, m_cutList, m_suppliedWires, m_pinouts, m_bom, m_notes, m_flagNotes,
+    return {m_layout, m_schematic, m_cutList, m_suppliedWires, m_pinouts, m_bom, m_notes, m_titleDescription, m_flagNotes,
             m_hidePartNumbers, m_hideHarnessPartNumber, m_hideManufacturers, m_hideLengths, m_notice};
 }
 

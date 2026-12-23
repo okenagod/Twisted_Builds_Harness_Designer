@@ -1144,12 +1144,16 @@ void dropColumns(std::vector<TableBlock> &blocks, const PdfExportOptions &option
     const QString length = Tr::tr("length");
     const QString pieces = Tr::tr("Pieces");
     const QString twist = Tr::tr("One twist every");
+    // The Supplied (pre-made) table's (suppliedBlocks()).
+    const QString premade = Tr::tr("Pre-made part");
+    const QString supplied = Tr::tr("Supplied");
+    const QString trim = Tr::tr("Trim to");
     for (TableBlock &block : blocks) {
         for (qsizetype c = qsizetype(block.columns.size()) - 1; c >= 0; --c) {
             const QString &header = block.columns[size_t(c)].header;
             const bool isLength = (header.contains(length, Qt::CaseInsensitive) && !header.startsWith(pieces))
-                                  || header == twist;
-            if ((options.hidePartNumbers && header == partNumber) || (options.hideLengths && isLength)) {
+                                  || header == twist || header == supplied || header == trim;
+            if ((options.hidePartNumbers && (header == partNumber || header == premade)) || (options.hideLengths && isLength)) {
                 block.columns.erase(block.columns.begin() + c);
                 for (std::vector<Cell> &row : block.rows) {
                     if (c < qsizetype(row.size()))

@@ -272,6 +272,15 @@ LoadedLibraries loadLibraries()
         } else {
             QFile file(libraryFilePath(folder));
             QString error;
+            if (folder == loaded.writableFolder && !QFileInfo(folder).isDir()) {
+                // Not an empty library: saving one later would write over the shared file.
+                loaded.warnings << Tr::tr("The parts library folder %1 was not found (is the drive connected?). "
+                                          "Until it is back and File > Reload Parts Libraries is used, your edits "
+                                          "are saved to your own library.")
+                                       .arg(QDir::toNativeSeparators(folder));
+                loaded.writableFolder = QString();
+                continue;
+            }
             if (!file.exists()) {
                 if (folder != loaded.writableFolder) { // a new writable folder starts empty
                     loaded.warnings << Tr::tr("Parts library folder %1 has no library.json; it was skipped.")
@@ -301,6 +310,7 @@ LoadedLibraries loadLibraries()
                 loaded.writable = library;
         }
     }
+    loaded.writableRead = loaded.writable;
     for (const auto &[folder, library] : loaded.sources)
         loaded.merged = mergeLibraries(loaded.merged, library);
     return loaded;
@@ -309,6 +319,41 @@ LoadedLibraries loadLibraries()
 bool saveWritableLibrary(const QString &folder, const Library &library, QString *error)
 {
     return folder.isEmpty() ? saveUserLibrary(library, error) : saveLibraryTo(libraryFilePath(folder), library, error);
+}
+
+bool saveLibraryEdits(const LoadedLibraries &loaded, const Library &edited, QString *error)
+{
+    const QString &folder = loaded.writableFolder;
+    const bool shared = !folder.isEmpty();
+    auto refuse = [&](const QString &why) {
+        if (error)
+            *error = Tr::tr("Your parts library edits were not saved to %1: %2. They are kept until the program "
+                            "closes; open Edit > Parts Library and press OK to try again.")
+                         .arg(QDir::toNativeSeparators(folder), why);
+        return false;
+    };
+    if (shared && !QFileInfo(folder).isDir())
+        return refuse(Tr::tr("the folder was not found (is the drive connected?)"));
+    QFile file(libraryFilePath(folder));
+    std::optional<Library> onDisk;
+    if (!file.exists()) {
+        if (shared && !loaded.writableRead.isEmpty())
+            return refuse(Tr::tr("its library.json is no longer there"));
+    } else {
+        QString readError;
+        if (!file.open(QIODevice::ReadOnly))
+            readError = file.errorString();
+        else
+            onDisk = io::deserializeLibrary(file.readAll(), &readError);
+        file.close();
+        if (!onDisk && shared)
+            return refuse(Tr::tr("its library.json could not be read (%1)").arg(readError));
+    }
+    return saveWritableLibrary(folder,
+                               onDisk && !(*onDisk == loaded.writableRead)
+                                   ? applyLibraryEdits(loaded.writableRead, edited, *onDisk)
+                                   : edited,
+                               error);
 }
 
 namespace {

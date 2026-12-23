@@ -665,7 +665,7 @@ std::vector<Problem> findProblems(const Harness &harness, const Library &library
         }
     }
     for (const Splice &s : harness.splices) {
-        if (s.covering.kind != SpliceCoveringKind::HeatShrink)
+        if (s.covering.kind != SpliceCoveringKind::HeatShrink || isFactorySplice(harness, s.id))
             continue;
         const SpliceCoveringPick pick = spliceCoveringPart(harness, library, s);
         const QString name = s.label.isEmpty() ? Tr::tr("(unlabeled)") : s.label;

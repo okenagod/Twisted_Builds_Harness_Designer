@@ -263,6 +263,80 @@ private slots:
         QCOMPARE(readAll(vendor + u"/library.json"_s), vendorBefore);
     }
 
+    // A teammate saves the shared library after this program read it: OK in the Parts Library
+    // keeps their parts and adds this edit (here: GXL renamed), instead of writing over them.
+    void teammatesChangesAreKept()
+    {
+        QTemporaryDir dir;
+        const QString team = dir.filePath(u"team"_s);
+        writeLibrary(team, wireLibrary({u"gxl=GXL"_s, u"txl=TXL"_s, u"old=Old"_s}));
+        libraryStore::setLibraryFolders({team});
+        libraryStore::setWritableLibraryFolder(team);
+        Theme theme;
+        MainWindow window(&theme);
+        // Theirs: TXL renamed, Old deleted, SXL added.
+        writeLibrary(team, wireLibrary({u"gxl=GXL"_s, u"txl=TXL theirs"_s, u"sxl=SXL"_s}));
+        QTimer::singleShot(0, [] {
+            auto *dialog = qobject_cast<LibraryDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            QLineEdit *name = nullptr;
+            for (QLineEdit *edit : dialog->findChildren<QLineEdit *>())
+                if (edit->text() == u"GXL"_s)
+                    name = edit;
+            if (name) {
+                name->selectAll();
+                QTest::keyClicks(name, u"GXL mine"_s);
+            }
+            dialog->accept();
+        });
+        actionNamed(&window, u"Parts &Library..."_s)->trigger();
+        QCOMPARE(wireTypes(*io::deserializeLibrary(readAll(team + u"/library.json"_s), nullptr)),
+                 (QStringList{u"gxl=GXL mine"_s, u"txl=TXL theirs"_s, u"sxl=SXL"_s}));
+    }
+
+    // The shared folder is offline (drive not connected): said so, and the edits go to the
+    // personal library; no folder is made in its place, and the shared file is as it was when
+    // the drive is back.
+    void offlineWritableFolder()
+    {
+        QTemporaryDir dir;
+        const QString team = dir.filePath(u"team"_s), away = dir.filePath(u"away"_s);
+        QVERIFY(libraryStore::saveUserLibrary(wireLibrary({u"gxl=GXL mine"_s}), nullptr));
+        writeLibrary(team, wireLibrary({u"txl=TXL team"_s}));
+        const QByteArray teamBefore = readAll(team + u"/library.json"_s);
+        libraryStore::setLibraryFolders({team});
+        libraryStore::setWritableLibraryFolder(team);
+        QVERIFY(QDir().rename(team, away));
+        const auto offline = libraryStore::loadLibraries();
+        QCOMPARE(offline.writableFolder, QString());
+        QCOMPARE(wireTypes(offline.writable), QStringList{u"gxl=GXL mine"_s});
+        QCOMPARE(offline.warnings.size(), 1);
+        QVERIFY(offline.warnings[0].contains(QDir::toNativeSeparators(team)));
+
+        // It goes away while the program runs: not saved, said so, the edit kept for the session.
+        QVERIFY(QDir().rename(away, team));
+        Theme theme;
+        MainWindow window(&theme);
+        QVERIFY(QDir().rename(team, away));
+        QString said;
+        QTimer::singleShot(0, [&said] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            QTimer::singleShot(0, [&said] {
+                if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                    said = box->text();
+                    box->accept();
+                }
+            });
+            dialog->accept();
+        });
+        actionNamed(&window, u"Parts &Library..."_s)->trigger();
+        QVERIFY(!QDir(team).exists());
+        QVERIFY2(said.contains(QDir::toNativeSeparators(team)), qPrintable(said));
+        QVERIFY(QDir().rename(away, team));
+        QCOMPARE(readAll(team + u"/library.json"_s), teamBefore);
+    }
+
     // Preferences in tabs (General, Printing, Splices, Pre-made Parts, Parts Libraries) so it fits a 768 px laptop
     // screen with the taskbar: under 600 px tall; every control is on a tab and still saves
     // (each check box flipped comes back flipped, keys unchanged).

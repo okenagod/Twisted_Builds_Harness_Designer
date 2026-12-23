@@ -103,6 +103,20 @@ SleevingRecommendation recommendSleeving(const Library &library, const QString &
     return result;
 }
 
+bool isFactorySplice(const Harness &harness, const QString &spliceId)
+{
+    const WireEnd end = SpliceRef{spliceId};
+    bool factory = false;
+    for (const Wire &w : harness.wires) {
+        if (w.endA != end && w.endB != end)
+            continue;
+        if (!w.factory)
+            return false;
+        factory = true;
+    }
+    return factory;
+}
+
 SpliceCoveringPick spliceCoveringPart(const Harness &harness, const Library &library, const Splice &splice)
 {
     SpliceCoveringPick pick;

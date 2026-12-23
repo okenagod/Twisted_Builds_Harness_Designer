@@ -201,6 +201,8 @@ WirePanel::WirePanel(Document *document, QWidget *parent)
         rememberStyle();
     });
     connect(m_lengthOverride, &QLineEdit::editingFinished, this, [this] {
+        if (!m_lengthOverride->isModified())
+            return; // not typed in: the shown text is rounded, or empty for "(multiple)"
         const QString text = m_lengthOverride->text().trimmed();
         std::optional<double> mm;
         if (!text.isEmpty())
@@ -208,6 +210,8 @@ WirePanel::WirePanel(Document *document, QWidget *parent)
         apply([&](Wire &w) { w.lengthOverrideMm = mm; }, tr("Set length override"));
     });
     connect(m_trimTo, &QLineEdit::editingFinished, this, [this] {
+        if (!m_trimTo->isModified())
+            return; // not typed in: the shown text is rounded, or empty for "(multiple)"
         const QString text = m_trimTo->text().trimmed();
         std::optional<double> mm;
         if (!text.isEmpty())
@@ -377,7 +381,7 @@ void WirePanel::refresh()
             m_trimTo->setText(first.trimToMm ? QLocale().toString(mmToUnits(*first.trimToMm, units), 'f', 2) : QString());
             m_trimTo->setPlaceholderText(needed);
         } else {
-            m_trimTo->clear();
+            m_trimTo->setText(QString()); // not clear(): that counts as typing
             m_trimTo->setPlaceholderText(tr("(multiple)"));
         }
     }
@@ -387,7 +391,7 @@ void WirePanel::refresh()
                                       : QString());
         m_lengthOverride->setPlaceholderText(tr("none"));
     } else {
-        m_lengthOverride->clear();
+        m_lengthOverride->setText(QString()); // not clear(): that counts as typing
         m_lengthOverride->setPlaceholderText(tr("(multiple)"));
     }
 
@@ -529,33 +533,30 @@ void FreeEndEditor::commit()
 
 namespace {
 
-QString coveringFitText(const calc::SpliceCoveringPick &pick)
+QString coveringFitText(const calc::SpliceCoveringPick &pick, const Splice &splice)
 {
-    const QString bundle = formatLength(pick.bundleMm, Units::Millimeters);
+    using Tr = SplicePanel;
+    // What it has to go over: the wires, or the splice itself where that is thicker.
+    const bool body = splice.bodyDiameterMm.value_or(0.0) > pick.bundleMm;
+    const QString over =
+        body ? Tr::tr("the splice (%1)").arg(formatLength(*splice.bodyDiameterMm, Units::Millimeters))
+             : Tr::tr("the wires (%1)").arg(formatLength(pick.bundleMm, Units::Millimeters));
     if (pick.sleeving) {
         const QString name = (pick.sleeving->family + u' ' + pick.sleeving->sizeLabel).trimmed();
         switch (pick.fit) {
         case calc::SleevingFit::Fits:
-            return pick.automatic ? QCoreApplication::translate("tbh::app::SplicePanel", "Auto: %1 (wires %2).").arg(name, bundle)
-                                  : QCoreApplication::translate("tbh::app::SplicePanel", "%1 fits the wires (%2).").arg(name, bundle);
+            return pick.automatic ? Tr::tr("Auto: %1 fits %2.").arg(name, over) : Tr::tr("%1 fits %2.").arg(name, over);
         case calc::SleevingFit::TooSmall:
-            return QCoreApplication::translate("tbh::app::SplicePanel", "%1 is too small to go over the wires (%2).")
-                .arg(name, bundle);
+            return Tr::tr("%1 is too small to go over %2.").arg(name, over);
         case calc::SleevingFit::ShrinkTooLoose:
-            return QCoreApplication::translate("tbh::app::SplicePanel", "%1 is too loose when shrunk on the wires (%2).")
-                .arg(name, bundle);
+            return Tr::tr("%1 is too loose when shrunk on %2.").arg(name, over);
         }
     }
     if (!pick.automatic)
-        return QCoreApplication::translate("tbh::app::SplicePanel", "The chosen heat shrink is not in the parts library.");
+        return Tr::tr("The chosen heat shrink is not in the parts library.");
     return pick.fit == calc::SleevingFit::ShrinkTooLoose
-               ? QCoreApplication::translate("tbh::app::SplicePanel",
-                                             "Auto: every heat shrink in the library is too loose when shrunk on the "
-                                             "wires (%1).")
-                     .arg(bundle)
-               : QCoreApplication::translate("tbh::app::SplicePanel",
-                                             "Auto: no heat shrink in the library goes over the wires (%1).")
-                     .arg(bundle);
+               ? Tr::tr("Auto: every heat shrink in the library is too loose when shrunk on %1.").arg(over)
+               : Tr::tr("Auto: no heat shrink in the library goes over %1.").arg(over);
 }
 
 // The line under a splice's covering: what Auto picked, or how a chosen heat shrink fits,
@@ -565,7 +566,7 @@ QString coveringText(const Harness &harness, const Library &library, const Splic
     if (splice.covering.kind != SpliceCoveringKind::HeatShrink)
         return {};
     const calc::SpliceCoveringPick pick = calc::spliceCoveringPart(harness, library, splice);
-    QString text = coveringFitText(pick);
+    QString text = coveringFitText(pick, splice);
     if (pick.tooShort)
         text += u' ' + QCoreApplication::translate("tbh::app::SplicePanel", "It is shorter than the splice (%1).")
                            .arg(formatLength(*splice.bodyLengthMm, harness.info.units));
@@ -635,10 +636,11 @@ SplicePanel::SplicePanel(Document *document, QWidget *parent)
             m_document->undoStack()->push(new UpdateEntityCommand<Splice>(m_document->model(), updated, what));
     });
     // How the covering fits follows the wires at the splice and the library.
-    connect(document->model(), &HarnessModel::entityChanged, this, [this](EntityKind kind, const QString &) {
-        if (kind == EntityKind::Wire)
-            refresh();
-    });
+    for (auto signal : {&HarnessModel::entityAdded, &HarnessModel::entityChanged, &HarnessModel::entityRemoved})
+        connect(document->model(), signal, this, [this](EntityKind kind, const QString &) {
+            if (kind == EntityKind::Wire)
+                refresh();
+        });
     connect(document->model(), &HarnessModel::libraryChanged, this, &SplicePanel::refresh);
     connect(document->model(), &HarnessModel::settingsChanged, this, &SplicePanel::refresh);
     connect(document->model(), &HarnessModel::infoChanged, this, &SplicePanel::refresh); // units

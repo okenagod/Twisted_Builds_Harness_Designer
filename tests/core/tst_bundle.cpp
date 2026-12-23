@@ -615,6 +615,31 @@ private slots:
         QCOMPARE(used.sleevings[0].id, u"pet-9"_s);
     }
 
+    // Saving over a library someone else changed. Base a b c d; mine: a renamed, b deleted, e
+    // added, d renamed; theirs: c renamed, d deleted, f added, a renamed too.
+    void libraryEditsOnAChangedLibrary()
+    {
+        auto lib = [](const QStringList &idEqualsName) {
+            Library l;
+            for (const QString &s : idEqualsName)
+                l.wireTypes.push_back(WireType{s.section(u'=', 0, 0), s.section(u'=', 1), {}, false, {}});
+            return l;
+        };
+        const Library base = lib({u"a=A"_s, u"b=B"_s, u"c=C"_s, u"d=D"_s});
+        const Library mine = lib({u"a=A1"_s, u"c=C"_s, u"d=D1"_s, u"e=E"_s});
+        const Library theirs = lib({u"a=A2"_s, u"b=B"_s, u"c=C2"_s, u"f=F"_s});
+        QVERIFY(applyLibraryEdits(base, mine, theirs)
+                == lib({u"a=A1"_s, u"c=C2"_s, u"f=F"_s, u"d=D1"_s, u"e=E"_s}));
+        QVERIFY(applyLibraryEdits(base, base, theirs) == theirs); // OK without a change
+        QVERIFY(applyLibraryEdits(base, mine, base).wireTypes.size() == mine.wireTypes.size());
+        // A terminal and a seal may share a part number: told apart by kind.
+        Library pins, both;
+        pins.pinParts = {PinPart{PinPartKind::Terminal, u"P1"_s}};
+        both.pinParts = {PinPart{PinPartKind::Terminal, u"P1"_s}, PinPart{PinPartKind::Seal, u"P1"_s}};
+        QVERIFY(applyLibraryEdits(pins, both, pins) == both);
+        QVERIFY(applyLibraryEdits(both, pins, both) == pins);
+    }
+
     void libraryJsonRoundTrip()
     {
         Library lib = library();
