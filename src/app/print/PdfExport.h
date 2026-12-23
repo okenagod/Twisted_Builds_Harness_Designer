@@ -74,6 +74,8 @@ struct PdfExportOptions
     // Phase 11 (#12): the layout sheet drawn as View > Layout Wires > Single Line (one solid
     // line per segment, "N wires" in its caption). Follows the view (viewSettings()).
     bool singleLineWires = false;
+    // Circuits listed under splices and eyelets on the schematic (View > Show Splice Circuits).
+    bool connectionLists = false;
     // At least one sheet chosen for the build package.
     bool anySheet() const { return layout || schematic || cutList || pinouts || bom; }
 };

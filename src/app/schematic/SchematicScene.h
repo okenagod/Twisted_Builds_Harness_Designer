@@ -52,6 +52,10 @@ public:
         m_editControls = on;
         update();
     }
+    // The connection points of splices, and of free ends that hold several, listed under them
+    // (off by default).
+    void setConnectionListsShown(bool on);
+    bool connectionListsShown() const { return m_connectionLists; }
     static QPointF snapped(const QPointF &point);
 
     ConnectorItem *connectorItem(const QString &id) const { return m_connectors.value(id); }
@@ -159,6 +163,9 @@ private:
     void rerouteAround(const QString &connectorId);
     static QStringList endKeys(const Wire &wire);
 
+    // Rewrites the connection lists on the next event loop pass, when shown.
+    void scheduleConnectionLists();
+    void refreshConnectionLists();
     void applyPartWarnings();
     void applyPartWarnings(ConnectorItem *item);
     void applyPartWarnings(FreeEndItem *item);
@@ -169,6 +176,8 @@ private:
     bool m_snap = true;
     bool m_editControls = true;
     bool m_allPins = false;
+    bool m_connectionLists = false;
+    bool m_listsPending = false;
     bool m_building = false;
     bool m_syncingSelection = false;
     QString m_search;

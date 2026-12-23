@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // #11: numbered connection points on splices and free ends (Properties "Connections").
 #include "Document.h"
+#include "PrintRecorder.h"
+#include "print/PdfExport.h"
+#include "commands/EntityCommands.h"
 #include "SelectionModel.h"
 #include "model/Queries.h"
 #include "schematic/SchematicScene.h"
@@ -12,6 +15,8 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QPainter>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -405,6 +410,49 @@ private slots:
         QVERIFY2(tip.startsWith(u"S1\n1: C001 IGN \u2192 ECU : 1 (Engine)\n2: "_s), qPrintable(tip));
         QVERIFY2(tip.contains(u"GROUND \u2192 Eyelet GND"_s), qPrintable(tip));
         QVERIFY2(tip.contains(u"\u2192 ECU : 2 (Engine)"_s), qPrintable(tip));
+
+        // View > Show Splice Circuits: the same lines under S1, off by default, following edits;
+        // under a free end only when it holds several wires (the eyelet has one).
+        auto listed = [&scene](QGraphicsItem *item) {
+            for (QGraphicsItem *child : item->childItems())
+                if (child->type() == ConnectionListItemType)
+                    return static_cast<ConnectionListItem *>(child)->lines();
+            return QStringList();
+        };
+        const auto lines = [&] { return connectionPointLines(doc.model()->harness(), SpliceRef{u"s1"_s}); };
+        QCOMPARE(listed(scene.spliceItem(u"s1"_s)), QStringList());
+        scene.setConnectionListsShown(true);
+        QCOMPARE(listed(scene.spliceItem(u"s1"_s)), lines());
+        QCOMPARE(listed(scene.spliceItem(u"s1"_s)).size(), 3);
+        QCOMPARE(listed(scene.freeEndItem(u"g1"_s)), QStringList());
+        Wire renamed = toGround;
+        renamed.name = u"CHASSIS"_s;
+        doc.model()->update(renamed);
+        QTRY_VERIFY(listed(scene.spliceItem(u"s1"_s)).join(u'\n').contains(u"CHASSIS"_s));
+        doc.model()->update(toGround);
+        QTRY_COMPARE(listed(scene.spliceItem(u"s1"_s)), lines());
+        if (const QString out = qEnvironmentVariable("TBH_SCREENSHOT_DIR"); !out.isEmpty()) {
+            const QRectF area = scene.spliceItem(u"s1"_s)->sceneBoundingRect().adjusted(-120, -20, 120, 60);
+            QImage image((area.size() * 2).toSize(), QImage::Format_RGB32);
+            QPainter painter(&image);
+            painter.setRenderHint(QPainter::Antialiasing);
+            scene.render(&painter, {}, area);
+            painter.end();
+            image.save(out + u"/splice-circuits.png"_s);
+        }
+        // Printed when on: S1's first line is on the schematic sheet.
+        for (bool on : {false, true}) {
+            PdfExportOptions o;
+            o.connectionLists = on;
+            tbh::testing::RecordingPrinter printer;
+            paintSheets(*doc.model(), printer, PrintContent::BuildPackage, o, nullptr);
+            QString all;
+            for (size_t p = 0; p < printer.pages().size(); ++p)
+                all += printer.pageText(p);
+            QVERIFY2(all.contains(u"1: C001 IGN "_s) == on, qPrintable(all)); // the arrow is recorded apart
+        }
+        scene.setConnectionListsShown(false);
+        QCOMPARE(listed(scene.spliceItem(u"s1"_s)), QStringList());
 
         // A name that matches nothing changes nothing and says so.
         QSignalSpy notFound(points, &ConnectionPointsModel::connectionsNotFound);

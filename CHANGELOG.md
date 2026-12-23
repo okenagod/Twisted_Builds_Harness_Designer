@@ -72,7 +72,8 @@
 - **Connection points** ([#11](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/11)):
   a splice, flying lead or eyelet has numbered points, like connector pins. Properties lists
   each point with its circuit, where its wire goes and, when that is on another sheet, the
-  sheet's name. The schematic tooltip shows the circuits landed there.
+  sheet's name. The schematic tooltip shows the circuits landed there; *View > Show Splice
+  Circuits* lists them under each splice and eyelet, on screen and printed (off by default).
 - **Splice covering.** Each splice has a *Covering* in Properties: none, heat shrink, tape
   or other, with a part from the parts library (or text as typed) and a length. Heat shrink
   set to *Auto* takes the smallest heat shrink that goes over the wires at the splice and
@@ -88,10 +89,6 @@
     fits. *Auto* takes the splice's diameter into account.
   - The covering's library part is saved in the drawing, so it opens the same on a computer
     whose library does not have it.
-
-### Fixed
-- **Emptying a wire's *Length override* works.** Clearing the field left the old length in
-  place; it now goes back to the calculated length.
 
 ### Parts library
 - **Metric wire no longer flagged on AWG-rated contacts.** 1.5 mm² in a size 16 Deutsch
@@ -119,7 +116,7 @@
   *File > Reload Parts Libraries* reads them again after
   a teammate's change. Harness files keep a copy of the parts they use, so they still open
   without the shared folder.
-- *Edit > Preferences* is now in tabs (General, Printing, Parts Libraries) so it fits small
+- *Edit > Preferences* is now in tabs (General, Printing, Splices, Pre-made Parts, Parts Libraries) so it fits small
   laptop screens.
 
 ### Assemblies
@@ -160,6 +157,10 @@
   macOS app are unchanged, and the AppImage turns portable with a `portable-data` folder beside
   it. On a read-only stick you get one warning and the computer's usual places are used.
   *Help > About* shows the mode and the data folder.
+
+### Fixed
+- **Emptying a wire's *Length override* works.** Clearing the field left the old length in
+  place; it now goes back to the calculated length.
 
 ### Compatibility
 - No schema change: files saved by 0.1.3 open in 0.1.2, which keeps the new information

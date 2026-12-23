@@ -7,6 +7,7 @@
 #include "ui/CanvasView.h"
 
 #include <QGraphicsSceneHelpEvent>
+#include <QTimer>
 #include <QToolTip>
 #include <QPainter>
 #include <QPalette>
@@ -31,6 +32,12 @@ SchematicScene::SchematicScene(HarnessModel *model, SelectionModel *selection, Q
     connect(model, &HarnessModel::entityRemoved, this, &SchematicScene::onRemoved);
     connect(model, &HarnessModel::placementChanged, this, &SchematicScene::onPlacementChanged);
     connect(model, &HarnessModel::sheetsChanged, this, &SchematicScene::onSheetsChanged);
+    connect(model, &HarnessModel::harnessReset, this, &SchematicScene::scheduleConnectionLists);
+    connect(model, &HarnessModel::entityAdded, this, &SchematicScene::scheduleConnectionLists);
+    connect(model, &HarnessModel::entityChanged, this, &SchematicScene::scheduleConnectionLists);
+    connect(model, &HarnessModel::entityRemoved, this, &SchematicScene::scheduleConnectionLists);
+    connect(model, &HarnessModel::placementChanged, this, &SchematicScene::scheduleConnectionLists);
+    connect(model, &HarnessModel::sheetsChanged, this, &SchematicScene::scheduleConnectionLists);
     connect(this, &QGraphicsScene::selectionChanged, this, &SchematicScene::syncSelectionToModel);
     connect(selection, &SelectionModel::selectionChanged, this, &SchematicScene::syncSelectionFromModel);
     rebuild();
@@ -297,6 +304,50 @@ QString SchematicScene::partWarningAt(const QPointF &scenePos) const
             return static_cast<FreeEndItem *>(g)->partWarning();
     }
     return {};
+}
+
+void SchematicScene::setConnectionListsShown(bool on)
+{
+    if (on == m_connectionLists)
+        return;
+    m_connectionLists = on;
+    refreshConnectionLists();
+}
+
+void SchematicScene::scheduleConnectionLists()
+{
+    if (!m_connectionLists || m_listsPending)
+        return;
+    m_listsPending = true;
+    QTimer::singleShot(0, this, [this] {
+        m_listsPending = false;
+        refreshConnectionLists();
+    });
+}
+
+void SchematicScene::refreshConnectionLists()
+{
+    const Harness &h = model()->harness();
+    auto apply = [&](PlacedItem *item, const WireEnd &end, bool always) {
+        ConnectionListItem *list = nullptr;
+        for (QGraphicsItem *child : item->childItems()) {
+            if (child->type() == ConnectionListItemType)
+                list = static_cast<ConnectionListItem *>(child);
+        }
+        QStringList lines;
+        if (m_connectionLists)
+            lines = connectionPointLines(h, end);
+        if (!always && lines.size() < 2)
+            lines.clear(); // the wire drawn there says it all
+        if (!list && !lines.isEmpty())
+            list = new ConnectionListItem(item);
+        if (list)
+            list->setLines(lines);
+    };
+    for (SpliceItem *item : std::as_const(m_splices))
+        apply(item, SpliceRef{item->id()}, true);
+    for (FreeEndItem *item : std::as_const(m_freeEnds))
+        apply(item, FreeEndRef{item->id()}, false);
 }
 
 QString SchematicScene::connectionsToolTipAt(const QPointF &scenePos) const

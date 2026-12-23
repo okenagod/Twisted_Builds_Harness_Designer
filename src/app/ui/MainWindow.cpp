@@ -953,6 +953,15 @@ void MainWindow::createMenus()
         QSettings().setValue(QStringLiteral("view/bundleDiameters"), on);
         m_layout->view()->layoutScene()->setShowBundleDiameters(on);
     });
+    QAction *circuits = m_viewMenu->addAction(tr("Show Splice &Circuits"));
+    circuits->setCheckable(true);
+    circuits->setToolTip(tr("List the circuits under each splice and eyelet on the schematic, on screen and printed"));
+    circuits->setChecked(QSettings().value(QStringLiteral("view/spliceCircuits"), false).toBool());
+    view->schematicScene()->setConnectionListsShown(circuits->isChecked());
+    connect(circuits, &QAction::toggled, this, [view](bool on) {
+        QSettings().setValue(QStringLiteral("view/spliceCircuits"), on);
+        view->schematicScene()->setConnectionListsShown(on);
+    });
     // Phase 11 (#12): how the layout draws a bundle; the printed layout follows.
     QMenu *layoutWires = m_viewMenu->addMenu(tr("&Layout Wires"));
     auto *wiresGroup = new QActionGroup(layoutWires);
@@ -1573,6 +1582,7 @@ void MainWindow::applyViewSettings(PdfExportOptions &options)
 {
     const QSettings settings;
     options.showBundleDiameters = settings.value(QStringLiteral("view/bundleDiameters"), true).toBool();
+    options.connectionLists = settings.value(QStringLiteral("view/spliceCircuits"), false).toBool();
     options.singleLineWires = settings.value(QStringLiteral("view/layoutWires")).toString() == u"single";
 }
 

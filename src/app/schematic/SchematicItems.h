@@ -11,6 +11,7 @@
 #include <QHash>
 #include <QPainterPath>
 #include <QSet>
+#include <QStringList>
 
 #include <array>
 #include <optional>
@@ -23,6 +24,7 @@ enum ItemType {
     FreeEndItemType,
     WireItemType,
     CableItemType,
+    ConnectionListItemType,
 };
 
 // Anchor where a wire meets an item: scene point plus the direction the wire leaves in
@@ -190,6 +192,27 @@ private:
 
     Splice m_splice;
     bool m_highlighted = false;
+};
+
+// The connection points of a splice or free end written under its symbol (View > Show Splice
+// Circuits). A child of that item, so it moves, hides and dims with it; the mouse passes
+// through it.
+class ConnectionListItem : public QGraphicsItem
+{
+public:
+    explicit ConnectionListItem(PlacedItem *parent);
+
+    int type() const override { return ConnectionListItemType; }
+    QStringList lines() const { return m_lines; }
+    void setLines(const QStringList &lines); // none: nothing drawn
+
+    QRectF boundingRect() const override { return m_rect; }
+    QPainterPath shape() const override { return {}; }
+    void paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget) override;
+
+private:
+    QStringList m_lines;
+    QRectF m_rect;
 };
 
 // A free end (flying lead, eyelet, ring terminal, bare end): a small symbol of its kind

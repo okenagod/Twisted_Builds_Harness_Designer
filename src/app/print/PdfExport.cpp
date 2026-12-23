@@ -1177,6 +1177,7 @@ int paintSheets(const HarnessModel &source, QPagedPaintDevice &device, PrintCont
         scene->setPalette(lightThemePalette());
     schematic.setEditControlsShown(false); // no collapse arrows or pin-count buttons on paper
     schematic.setAllPinsShown(true);       // every pin, also of connectors collapsed on screen
+    schematic.setConnectionListsShown(options.connectionLists);
     layout.setShowBundleDiameters(options.showBundleDiameters);
     layout.setSingleLineWires(options.singleLineWires);
     layout.setFlagNoteTextShown(false); // their text goes to the Notes box

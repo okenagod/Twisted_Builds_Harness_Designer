@@ -740,6 +740,62 @@ void SpliceItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWid
     painter->drawText(QRectF(-60, -28, 120, 18), Qt::AlignCenter, m_splice.label);
 }
 
+// ---- ConnectionListItem -------------------------------------------------------
+
+namespace {
+QFont connectionListFont()
+{
+    QFont font;
+    font.setPixelSize(10);
+    return font;
+}
+constexpr qreal kConnectionLineHeight = 13;
+} // namespace
+
+ConnectionListItem::ConnectionListItem(PlacedItem *parent)
+    : QGraphicsItem(parent)
+{
+    setAcceptedMouseButtons(Qt::NoButton);
+}
+
+void ConnectionListItem::setLines(const QStringList &lines)
+{
+    // Below the symbol (its size changes with the item, so placed again even for equal text).
+    const qreal top = parentItem()->boundingRect().bottom();
+    qreal width = 0;
+    const QFontMetricsF metrics(connectionListFont());
+    for (const QString &line : lines)
+        width = std::max(width, metrics.horizontalAdvance(line));
+    const QRectF rect = lines.isEmpty() ? QRectF()
+                                        : QRectF(-width / 2 - 4, top, width + 8,
+                                                 kConnectionLineHeight * qreal(lines.size()) + 4);
+    if (lines == m_lines && rect == m_rect)
+        return;
+    prepareGeometryChange();
+    m_lines = lines;
+    m_rect = rect;
+    update();
+}
+
+void ConnectionListItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidget *)
+{
+    if (m_lines.isEmpty())
+        return;
+    const QPalette pal = paletteOf(this);
+    // Over the sheet's color, so a wire passing below does not strike the text out.
+    QColor back = pal.color(QPalette::Base);
+    back.setAlpha(225);
+    painter->fillRect(m_rect, back);
+    painter->setFont(connectionListFont());
+    painter->setPen(pal.color(QPalette::Text));
+    qreal y = m_rect.top() + 2;
+    for (const QString &line : m_lines) {
+        painter->drawText(QRectF(m_rect.left() + 4, y, m_rect.width(), kConnectionLineHeight),
+                          Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, line);
+        y += kConnectionLineHeight;
+    }
+}
+
 // ---- FreeEndItem --------------------------------------------------------------
 
 FreeEndItem::FreeEndItem(const FreeEnd &end)
