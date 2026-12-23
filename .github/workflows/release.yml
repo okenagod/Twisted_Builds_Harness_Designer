@@ -96,7 +96,9 @@ jobs:
 
   macos:
     name: macOS dmg
-    runs-on: macos-15
+    # Intel machine: the Apple Silicon ones (macos-15) are often all taken, and the job is
+    # dropped after 15 minutes. The build is universal either way.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: jurplel/install-qt-action@v4
