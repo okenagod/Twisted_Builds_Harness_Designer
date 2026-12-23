@@ -126,7 +126,10 @@ public:
     // `active` false clears it.
     void setRelatedPins(bool active, const QSet<QString> &pinIds);
     void setSearchText(const QString &text);
-    std::vector<int> searchMatches() const;
+    // Whether the connector's name contains the search text, and the pin rows that do (all
+    // rows, also those not listed on this sheet).
+    bool nameMatches() const;
+    std::vector<int> matchingRows() const;
     // Library part misfits by pin id (PartWarnings): a red mark on the pin's row, and one in
     // the header while any pin has one.
     void setPartWarnings(const QHash<QString, QString> &messagesByPin);

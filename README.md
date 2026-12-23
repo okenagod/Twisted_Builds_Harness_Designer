@@ -121,7 +121,8 @@ them. That is expected; the steps below get past it.
 | Cut a wire to splice in | Right-click the wire > **Cut Wire Here** (asks where along the route); right-click a cut end > **Replace Cut with Splice** |
 | Large connectors | Collapse with the header arrow, or set **Visible rows** to make the box scroll |
 | Rename | **F2** or double-click a title |
-| Find a pin or circuit | **Ctrl+F**, type, **Enter** for the next match |
+| Find a connector, pin or circuit | **Ctrl+F**, type, **Enter** for the next match (other sheets included) |
+| Go to a connector | Double-click it under **Connectors** in the **Project** panel |
 | Pan / zoom | Middle-drag (or right-drag / **Space**+drag, set in Preferences) / mouse wheel or pinch (**Ctrl+wheel** over a scrolling connector; Preferences can make the wheel pan and **Ctrl+wheel** zoom), **Ctrl+0** or a middle double-click fits |
 | Copy, paste, duplicate, delete | **Ctrl+C**, **Ctrl+V**, **Ctrl+D**, **Delete** |
 | Align / distribute | **Arrange** menu |

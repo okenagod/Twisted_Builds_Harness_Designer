@@ -31,10 +31,13 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QDir>
 #include <QDockWidget>
 #include <QToolBar>
+#include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QTest>
 
 using namespace tbh;
@@ -340,6 +343,156 @@ private slots:
         view.resize(700, 500);
         QTest::qWait(20);
         QCOMPARE(view.transform(), zoomed);
+    }
+
+    // #17: find() matches connector names, pin labels and circuit text on every sheet, from
+    // the sheet on screen onward, and leaves the match centered (not refitted) after a switch.
+    void findsConnectorNamesOnEverySheet()
+    {
+        Document document;
+        SelectionModel selection(document.model());
+        SchematicView view(&document, &selection);
+        view.resize(800, 600);
+        view.show();
+        Harness h;
+        h.connectors = {makeConnector(u"ECU"_s, 3), makeConnector(u"Dash plug"_s, 2), makeConnector(u"Lamp"_s, 2)};
+        for (Connector &c : h.connectors) {
+            for (Pin &p : c.pins)
+                p.circuitText.clear();
+        }
+        const QString ecu = h.connectors[0].id, dash = h.connectors[1].id, lamp = h.connectors[2].id;
+        h.connectors[0].pins[1].circuitText = u"dash feed"_s;
+        h.connectors[2].pins[1].circuitText = u"DASH LAMP"_s;
+        h.schematic.sheets = {SchematicSheet{kDefaultSheetId, u"Engine"_s, {}},
+                              SchematicSheet{u"far"_s, u"Far"_s, {}}};
+        h.schematic.placements[ecu].position = QPointF(0, 0);
+        h.schematic.placements[dash].position = QPointF(3000, 3000);
+        h.schematic.placements[dash].sheetId = u"far"_s;
+        h.schematic.placements[lamp].position = QPointF(0, 0);
+        h.schematic.placements[lamp].sheetId = u"far"_s;
+        document.model()->reset(h);
+        QTest::qWait(20);
+        QSignalSpy status(&view, &SchematicView::statusMessage);
+        const auto message = [&] { return status.takeLast().at(0).toString(); };
+        const auto selected = [&] { return selection.selection().connectors; };
+        const auto sheet = [&] { return view.schematicScene()->currentSheet(); };
+
+        // By sheet, then connector, a name before its pins: ECU pin 2 on Engine; on Far the
+        // "Dash plug" name, then Lamp pin 2.
+        QCOMPARE(view.find(u"dash"_s), 3);
+        QCOMPARE(message(), u"Match 1 of 3: ECU : 2 (Engine)"_s);
+        QCOMPARE(sheet(), QString(kDefaultSheetId));
+        QCOMPARE(view.find(u"dash"_s), 3);
+        QCOMPARE(message(), u"Match 2 of 3: Dash plug (Far)"_s);
+        QCOMPARE(sheet(), u"far"_s);
+        QCOMPARE(selected(), QSet<QString>{dash});
+        QTest::qWait(20); // the fit after a sheet switch would come now
+        const ConnectorItem *item = view.schematicScene()->connectorItem(dash);
+        const QPoint at = view.mapFromScene(item->mapRectToScene(item->bodyRect()).center());
+        QVERIFY((at - view.viewport()->rect().center()).manhattanLength() < 6);
+        if (!imageDir().isEmpty())
+            view.grab().save(imageDir() + u"/find-name.png"_s);
+        view.find(u"dash"_s);
+        QCOMPARE(message(), u"Match 3 of 3: Lamp : 2 (Far)"_s);
+        view.find(u"dash"_s); // around to the first
+        QCOMPARE(message(), u"Match 1 of 3: ECU : 2 (Engine)"_s);
+        QCOMPARE(sheet(), QString(kDefaultSheetId));
+
+        // Another sheet opened by hand: go on from there, not from the last match.
+        view.schematicScene()->setCurrentSheet(u"far"_s);
+        view.find(u"dash"_s);
+        QCOMPARE(message(), u"Match 2 of 3: Dash plug (Far)"_s);
+        // A new search starts on the sheet on screen; nothing after it: from the first sheet.
+        QCOMPARE(view.find(u"ecu"_s), 1);
+        QCOMPARE(message(), u"Match 1 of 1: ECU (Engine)"_s);
+        QCOMPARE(sheet(), QString(kDefaultSheetId));
+
+        QCOMPARE(view.find(u"nothing"_s), 0);
+        QCOMPARE(message(), u"No connectors or pins match \"nothing\"."_s);
+        QCOMPARE(view.find({}), 0);
+        QVERIFY(!view.schematicScene()->connectorItem(ecu)->nameMatches());
+        QVERIFY(!document.undoStack()->canUndo()); // finding is not an edit
+    }
+
+    // #17: a pin left out of a sheet (Pins on This Sheet) is not a match there; the name is a
+    // match on each sheet showing the connector.
+    void findSkipsPinsNotOnTheSheet()
+    {
+        Fixture f;
+        Harness h;
+        h.connectors = {makeConnector(u"ECU"_s, 3)};
+        const Connector &c = h.connectors[0];
+        h.schematic.sheets = {SchematicSheet{kDefaultSheetId, {}, {}}, SchematicSheet{u"two"_s, {}, {}}};
+        SchematicPlacement &p = h.schematic.placements[c.id];
+        p.alsoOn[u"two"_s] = QPointF(0, 0);
+        p.shownPins[QString(kDefaultSheetId)] = {c.pins[0].id};
+        p.shownPins[u"two"_s] = {c.pins[1].id, c.pins[2].id};
+        f.reset(h);
+        QCOMPARE(f.view.find(u"circuit 3"_s), 1); // "ECU circuit 3", on sheet two only
+        QCOMPARE(f.scene()->currentSheet(), u"two"_s);
+        QCOMPARE(f.view.find(u"ecu"_s), 5); // 2 names + 1 pin + 2 pins
+    }
+
+    // #18: double-clicking a connector in the Project panel opens the schematic on it: its
+    // sheet, selected, centered, with the keyboard focus; also from another tab.
+    void projectPanelGoesToConnector()
+    {
+        QDir(Autosave::recoveryDirectory()).removeRecursively();
+        QTemporaryDir dir;
+        const QString file = dir.filePath(u"goto.tbh"_s);
+        Harness h = placedSample();
+        h.schematic.sheets = {SchematicSheet{kDefaultSheetId, u"Engine"_s, {}},
+                              SchematicSheet{u"far"_s, u"Far"_s, {}}};
+        h.schematic.placements[u"lamp"_s].position = QPointF(3000, 3000);
+        h.schematic.placements[u"lamp"_s].sheetId = u"far"_s;
+        QVERIFY(io::writeTbhFile(file, h, nullptr));
+        Theme theme;
+        MainWindow window(&theme);
+        window.resize(1500, 900);
+        auto *tabs = window.findChild<QTabWidget *>();
+        tabs->setCurrentIndex(2); // BOM: the schematic has not been shown yet
+        window.show();
+        QVERIFY(window.openFile(file));
+        tabs->setCurrentIndex(2);
+        QTest::qWait(20);
+        auto *view = window.findChild<SchematicView *>();
+        auto *selection = window.findChild<SelectionModel *>();
+        auto *tree = window.findChild<QTreeWidget *>();
+        QVERIFY(!view->isVisible());
+
+        const auto doubleClick = [&](const QString &id) {
+            for (QTreeWidgetItemIterator it(tree); *it; ++it) {
+                if ((*it)->data(0, Qt::UserRole).toString() != id)
+                    continue;
+                tree->scrollToItem(*it);
+                const QPoint pos = tree->visualItemRect(*it).center();
+                QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, pos);
+                QTest::mouseDClick(tree->viewport(), Qt::LeftButton, {}, pos);
+            }
+            QTest::qWait(30);
+        };
+        const auto offCenter = [&](const QString &id) {
+            const ConnectorItem *item = view->schematicScene()->connectorItem(id);
+            const QPoint at = view->mapFromScene(item->mapRectToScene(item->bodyRect()).center());
+            return (at - view->viewport()->rect().center()).manhattanLength();
+        };
+        doubleClick(u"lamp"_s);
+        QVERIFY(view->isVisible());
+        QCOMPARE(view->schematicScene()->currentSheet(), u"far"_s);
+        QCOMPARE(selection->selection().connectors, QSet<QString>{u"lamp"_s});
+        QVERIFY2(offCenter(u"lamp"_s) < 6, qPrintable(QString::number(offCenter(u"lamp"_s))));
+        QCOMPARE(window.focusWidget(), view);
+
+        doubleClick(u"ecu"_s);
+        QCOMPARE(view->schematicScene()->currentSheet(), QString(kDefaultSheetId));
+        QCOMPARE(selection->selection().connectors, QSet<QString>{u"ecu"_s});
+        QVERIFY2(offCenter(u"ecu"_s) < 6, qPrintable(QString::number(offCenter(u"ecu"_s))));
+
+        // The other rows (wires, splices...) do nothing.
+        tree->itemActivated(tree->topLevelItem(0)->child(1), 0);
+        QCOMPARE(selection->selection().connectors, QSet<QString>{u"ecu"_s});
+        if (!imageDir().isEmpty())
+            window.grab().save(imageDir() + u"/project-goto.png"_s);
     }
 
     // Adding connectors/splices repeatedly without moving the view must not stack them:

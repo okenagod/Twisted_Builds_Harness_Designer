@@ -61,6 +61,13 @@
   dropped on a splice or flying lead they all end there; dropped on empty space each gets its
   own flying lead. If there are not enough pins below, the preview turns red and nothing is
   drawn. One undo removes the whole group.
+- **Find connectors by name** ([#17](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/17)).
+  *Ctrl+F* now finds connector names as well as pin labels and circuit text, and highlights the
+  name on the drawing. It looks through every sheet, starting with the one on screen, and opens
+  the sheet a match is on.
+- **Go to a connector from the Project panel** ([#18](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/18)).
+  Double-click a connector there to select it and center the schematic on it, on whichever sheet
+  it is.
 
 ### Layout
 - **Single-line view** ([#12](https://github.com/twisted-builds-llc/Twisted_Builds_Harness_Designer/issues/12)):

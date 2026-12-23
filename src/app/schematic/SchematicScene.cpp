@@ -1250,13 +1250,21 @@ void SchematicScene::setSearchText(const QString &text)
         item->setSearchText(text);
 }
 
-std::vector<std::pair<QString, int>> SchematicScene::searchMatches() const
+std::vector<SchematicScene::SearchMatch> SchematicScene::searchMatches() const
 {
-    std::vector<std::pair<QString, int>> matches;
-    for (const Connector &c : m_model->harness().connectors) {
-        if (auto *item = m_connectors.value(c.id)) {
-            for (int row : item->searchMatches())
-                matches.emplace_back(c.id, row);
+    std::vector<SearchMatch> matches;
+    const Harness &h = m_model->harness();
+    for (const SchematicSheet &sheet : h.schematic.sheets) {
+        for (const Connector &c : h.connectors) {
+            const auto *item = m_connectors.value(c.id);
+            if (!item || !h.schematic.isOnSheet(c.id, sheet.id))
+                continue;
+            if (item->nameMatches())
+                matches.push_back({c.id, -1, sheet.id});
+            for (int row : item->matchingRows()) {
+                if (h.schematic.isPinOnSheet(c.id, c.pins[size_t(row)].id, sheet.id))
+                    matches.push_back({c.id, row, sheet.id});
+            }
         }
     }
     return matches;

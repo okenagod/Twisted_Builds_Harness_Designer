@@ -78,8 +78,11 @@ public:
     void setShownPins(const QString &connectorId, const std::optional<QStringList> &pinIds);
     // Asks which pins the connector shows on the current sheet ("1-25, 61"; empty = all).
     void askShownPins(const QString &connectorId);
-    // Highlights matches and moves to the next one. Returns the number of matches.
+    // Highlights matching connector names, pin labels and circuit text and moves to the next
+    // match, on this sheet first, then the others. Returns the number of matches.
     int find(const QString &text);
+    // Selects the connector and centers on it, on this sheet if it is here, else on its own.
+    void showConnector(const QString &connectorId);
     // Moves the selected connectors, splices, free ends and notes to another sheet.
     void moveSelectionToSheet(const QString &sheetId);
     // Fills `menu` with one action per sheet (moves the selection there) and "New Sheet".

@@ -44,6 +44,9 @@ public:
     // and again whenever the view is resized, until the user zooms, pans or clicks in it.
     // For a newly opened harness or sheet.
     void fitWhenShown();
+    // Centers on `sceneRect` (on its top part when it is taller than the view), keeping the
+    // zoom, instead of any fit still to come (e.g. after a sheet switch).
+    void centerOnRect(const QRectF &sceneRect);
     // Export / Print Current Sheet: added at the end of the view's right-click menus.
     void setSheetActions(const QList<QAction *> &actions) { m_sheetActions = actions; }
     const QList<QAction *> &sheetActions() const { return m_sheetActions; }

@@ -1570,25 +1570,58 @@ int SchematicView::find(const QString &text)
         return 0;
     const auto matches = m_scene->searchMatches();
     if (matches.empty()) {
-        emit statusMessage(tr("No pins match \"%1\".").arg(text));
+        emit statusMessage(tr("No connectors or pins match \"%1\".").arg(text));
         return 0;
     }
-    m_searchIndex = (m_searchIndex + 1) % int(matches.size());
-    const auto &[connectorId, row] = matches[size_t(m_searchIndex)];
+    const Schematic &schematic = m_document->model()->harness().schematic;
+    const int count = int(matches.size());
+    if (m_searchIndex >= 0 && m_searchIndex < count
+        && matches[size_t(m_searchIndex)].sheetId == m_scene->currentSheet()) {
+        m_searchIndex = (m_searchIndex + 1) % count;
+    } else {
+        // A new search, or another sheet was opened since: from the sheet on screen onward.
+        const int sheet = schematic.sheetIndex(m_scene->currentSheet());
+        const auto first = std::find_if(matches.begin(), matches.end(), [&](const auto &m) {
+            return schematic.sheetIndex(m.sheetId) >= sheet;
+        });
+        m_searchIndex = first == matches.end() ? 0 : int(first - matches.begin());
+    }
+    const SchematicScene::SearchMatch match = matches[size_t(m_searchIndex)];
+    m_scene->setCurrentSheet(match.sheetId);
+    if (match.row < 0) {
+        showConnector(match.connectorId);
+    } else {
+        ConnectorItem *item = m_scene->connectorItem(match.connectorId);
+        if (item->isCollapsed())
+            toggleCollapsed(item);
+        item->ensureRowVisible(match.row);
+        m_scene->itemMoved(item);
+        centerOnRect(item->mapRectToScene(item->rowRect(match.row)));
+        Selection selection;
+        selection.connectors.insert(match.connectorId);
+        m_selection->setSelection(selection);
+    }
+    const Connector &connector = m_scene->connectorItem(match.connectorId)->connector();
+    QString found = match.row < 0
+                        ? connector.label
+                        : tr("%1 : %2").arg(connector.label, connector.pins[size_t(match.row)].label);
+    if (schematic.sheets.size() > 1)
+        found = tr("%1 (%2)").arg(found, sheetDisplayName(schematic, schematic.sheetIndex(match.sheetId)));
+    emit statusMessage(tr("Match %1 of %2: %3").arg(m_searchIndex + 1).arg(count).arg(found));
+    return count;
+}
+
+void SchematicView::showConnector(const QString &connectorId)
+{
     ConnectorItem *item = m_scene->connectorItem(connectorId);
-    if (item->isCollapsed())
-        toggleCollapsed(item);
-    item->ensureRowVisible(row);
-    m_scene->itemMoved(item);
-    centerOn(item->mapRectToScene(item->rowRect(row)).center());
+    if (!item)
+        return;
+    if (!m_scene->isOnCurrentSheet(connectorId))
+        m_scene->setCurrentSheet(m_scene->sheetOf(connectorId));
     Selection selection;
     selection.connectors.insert(connectorId);
     m_selection->setSelection(selection);
-    emit statusMessage(tr("Match %1 of %2: %3 : %4")
-                           .arg(m_searchIndex + 1)
-                           .arg(matches.size())
-                           .arg(item->connector().label, item->connector().pins[size_t(row)].label));
-    return int(matches.size());
+    centerOnRect(item->mapRectToScene(item->bodyRect()));
 }
 
 // ---- sheets ------------------------------------------------------------------------

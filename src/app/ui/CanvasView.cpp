@@ -206,6 +206,16 @@ void CanvasView::fitWhenShown()
         fitLater();
 }
 
+void CanvasView::centerOnRect(const QRectF &sceneRect)
+{
+    m_fitPending = false;
+    const qreal viewHeight = viewport()->height() / transform().m22();
+    QPointF center = sceneRect.center();
+    if (sceneRect.height() > viewHeight)
+        center.setY(sceneRect.top() + viewHeight * 0.4);
+    centerOn(center);
+}
+
 void CanvasView::fitLater()
 {
     // After pending layout, so the viewport has its final size.

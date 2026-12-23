@@ -427,11 +427,16 @@ bool ConnectorItem::rowMatches(int row) const
            || pin.circuitText.contains(m_search, Qt::CaseInsensitive);
 }
 
-std::vector<int> ConnectorItem::searchMatches() const
+bool ConnectorItem::nameMatches() const
+{
+    return !m_search.isEmpty() && m_connector.label.contains(m_search, Qt::CaseInsensitive);
+}
+
+std::vector<int> ConnectorItem::matchingRows() const
 {
     std::vector<int> rows;
     for (int i = 0; i < rowCount(); ++i) {
-        if (rowMatches(i) && isRowShown(i)) // pins not on this sheet are found on theirs
+        if (rowMatches(i))
             rows.push_back(i);
     }
     return rows;
@@ -469,6 +474,7 @@ void ConnectorItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *opt
     const QColor base = pal.color(QPalette::Base);
     const QColor border = mix(base, text, 0.45);
     const QColor header = mix(pal.color(QPalette::Button), pal.color(QPalette::Highlight), 0.12);
+    const QColor match = mix(base, QColor(255, 200, 0), 0.45); // found by a search
     const QRectF body = bodyRect();
     const qreal lod = option->levelOfDetailFromTransform(painter->worldTransform());
     // Printing (no edit controls): texts are fitted, never cut short (drawFittedText()).
@@ -483,7 +489,7 @@ void ConnectorItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *opt
     // Header.
     QPainterPath headerPath;
     headerPath.addRoundedRect(QRectF(0, 0, kWidth, kHeaderHeight), 4, 4);
-    painter->fillPath(headerPath, header);
+    painter->fillPath(headerPath, nameMatches() ? match : header);
     painter->setPen(QPen(border, 1));
     painter->drawLine(QPointF(0, kHeaderHeight), QPointF(kWidth, kHeaderHeight));
 
@@ -558,7 +564,6 @@ void ConnectorItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *opt
         const int from = std::max(0, int((exposed.top() - kHeaderHeight) / kRowHeight));
         const int to = std::min(visible - 1, int((exposed.bottom() - kHeaderHeight) / kRowHeight));
         const QColor alternate = pal.color(QPalette::AlternateBase);
-        const QColor match = mix(base, QColor(255, 200, 0), 0.45);
         const QColor hover = mix(base, pal.color(QPalette::Highlight), 0.3);
 
         if (lod < 0.2) {

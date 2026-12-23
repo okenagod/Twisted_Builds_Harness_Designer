@@ -90,10 +90,17 @@ public:
     // Reference point of a wire end used to pick anchor sides.
     QPointF endReference(const WireEnd &end) const;
 
-    // Highlights pin rows whose label or circuit text contains `text`.
+    // Highlights connector names, and pin rows whose label or circuit text, that contain `text`.
     void setSearchText(const QString &text);
-    // (connector id, row) of every match, in model order.
-    std::vector<std::pair<QString, int>> searchMatches() const;
+    // A connector whose name matches (`row` -1) or one of its pin rows, on a sheet showing it.
+    struct SearchMatch
+    {
+        QString connectorId;
+        int row = -1;
+        QString sheetId;
+    };
+    // Every match on every sheet: in sheet order, then model order, a name before its pins.
+    std::vector<SearchMatch> searchMatches() const;
 
     // Dims everything outside `set`; nullopt turns highlighting off.
     void setHighlight(const std::optional<calc::HighlightSet> &set);

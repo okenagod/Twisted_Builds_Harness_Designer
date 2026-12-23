@@ -615,6 +615,15 @@ void MainWindow::createDocks()
     m_projectTree = new QTreeWidget(this);
     m_projectTree->setHeaderHidden(true);
     m_projectTree->setAccessibleName(tr("Project contents"));
+    // Double-click, or Enter, on a connector.
+    connect(m_projectTree, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem *item) {
+        const QString connectorId = item->data(0, Qt::UserRole).toString();
+        if (connectorId.isEmpty())
+            return;
+        showEditor(m_schematic);
+        m_schematic->showConnector(connectorId);
+        m_schematic->setFocus();
+    });
     auto *projectDock = new QDockWidget(tr("Project"), this);
     projectDock->setObjectName(QStringLiteral("projectDock"));
     projectDock->setWidget(m_projectTree);
@@ -785,7 +794,7 @@ void MainWindow::createMenus()
     canvasAction(edit, tr("Select &All"), QKeySequence::SelectAll, [view] { view->selectAll(); },
                  [layout] { layout->selectAll(); });
     edit->addSeparator();
-    edit->addAction(tr("&Find Pin..."), QKeySequence::Find, this, [this] {
+    edit->addAction(tr("&Find Connector or Pin..."), QKeySequence::Find, this, [this] {
         showEditor(m_schematic);
         m_find->setFocus();
         m_find->selectAll();
@@ -1069,10 +1078,10 @@ void MainWindow::createMenus()
     schematicBar->addAction(fit);
     schematicBar->addSeparator();
     m_find = new QLineEdit(schematicBar);
-    m_find->setPlaceholderText(tr("Find pin or circuit (Enter = next)"));
+    m_find->setPlaceholderText(tr("Find connector, pin or circuit (Enter = next)"));
     m_find->setClearButtonEnabled(true);
-    m_find->setAccessibleName(tr("Find pin or circuit"));
-    m_find->setMaximumWidth(280);
+    m_find->setAccessibleName(tr("Find connector, pin or circuit"));
+    m_find->setMaximumWidth(320);
     schematicBar->addWidget(m_find);
     connect(m_find, &QLineEdit::returnPressed, view, [this] { m_schematic->find(m_find->text()); });
     connect(m_find, &QLineEdit::textChanged, view, [this](const QString &text) {
@@ -1547,8 +1556,11 @@ void MainWindow::refreshProjectTree()
     auto *root = new QTreeWidgetItem(m_projectTree, {h.info.name.isEmpty() ? tr("(unnamed)") : h.info.name});
 
     auto *connectors = new QTreeWidgetItem(root, {tr("Connectors (%1)").arg(h.connectors.size())});
-    for (const Connector &c : h.connectors)
-        new QTreeWidgetItem(connectors, {tr("%1 - %n pin(s)", nullptr, int(c.pins.size())).arg(c.label)});
+    for (const Connector &c : h.connectors) {
+        auto *item = new QTreeWidgetItem(connectors, {tr("%1 - %n pin(s)", nullptr, int(c.pins.size())).arg(c.label)});
+        item->setData(0, Qt::UserRole, c.id);
+        item->setToolTip(0, tr("Double-click to show it on the schematic"));
+    }
     new QTreeWidgetItem(root, {tr("Wires (%1)").arg(h.wires.size())});
     new QTreeWidgetItem(root, {tr("Splices (%1)").arg(h.splices.size())});
     new QTreeWidgetItem(root, {tr("Flying leads and eyelets (%1)").arg(h.freeEnds.size())});
