@@ -4,6 +4,8 @@
 #include "Document.h"
 #include "Preferences.h"
 #include "commands/HarnessCommands.h"
+#include "calc/WireLength.h"
+#include "commands/UndoBatch.h"
 #include "ui/Format.h"
 #include "ui/LengthFeedback.h"
 #include "ui/UnitsCombo.h"
@@ -19,7 +21,24 @@
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 
+#include <cmath>
+#include <memory>
+
 namespace tbh::app {
+
+// The rounding as shown: "1/16" where it is such a fraction of an inch (0.06 would be off).
+static QString roundingText(double mm, Units units)
+{
+    if (units == Units::Inches) {
+        const double inches = mmToUnits(mm, units);
+        for (int parts = 2; parts <= 64; parts *= 2) {
+            const double count = inches * parts;
+            if (count > 0.5 && count < parts && std::abs(count - std::round(count)) < 1e-9)
+                return QStringLiteral("%1/%2").arg(std::round(count)).arg(parts);
+        }
+    }
+    return formatLength(mm, units, false);
+}
 
 HarnessPanel::HarnessPanel(Document *document, QWidget *parent)
     : QWidget(parent)
@@ -83,7 +102,7 @@ HarnessPanel::HarnessPanel(Document *document, QWidget *parent)
                                  "size, so check it against a test piece."));
     lengthsForm->addRow(tr("Round cut length up to:"), lengthRow(m_rounding));
     m_rounding->setAccessibleName(tr("Round cut length up to"));
-    m_rounding->setToolTip(tr("Cut lengths are rounded up to a multiple of this. 0 = no rounding."));
+    m_rounding->setToolTip(tr("Cut lengths are rounded up to a multiple of this, e.g. 1/16 in. 0 = no rounding."));
 
     auto *allowances = new QGroupBox(tr("End allowances (strip, terminal, slack)"), this);
     auto *allowanceForm = new QFormLayout(allowances);
@@ -150,7 +169,7 @@ void HarnessPanel::refresh()
 
     m_serviceLoop->setValue(s.serviceLoopPercent);
     m_twistTakeUp->setValue(s.twistTakeUpPercent);
-    m_rounding->setText(formatLength(s.lengthRoundingIncrementMm, info.units, false));
+    m_rounding->setText(roundingText(s.lengthRoundingIncrementMm, info.units));
     m_wasteWire->setValue(s.wasteFactorWirePercent);
     m_wasteSleeving->setValue(s.wasteFactorSleevingPercent);
     m_packing->setValue(s.packingFactor);
@@ -174,8 +193,19 @@ void HarnessPanel::commitInfo()
     info.copyrightOwner = m_copyrightOwner->text().trimmed();
     info.units = comboUnits(m_units);
     info.description = m_description->toPlainText();
-    if (info != model->harness().info)
-        m_document->undoStack()->push(new SetHarnessInfoCommand(model, std::move(info)));
+    if (info == model->harness().info)
+        return;
+    // The standard rounding follows the units (1/16 in, 1 mm); one the user chose stays.
+    const Units before = model->harness().info.units;
+    const Units after = info.units;
+    UndoBatch batch(m_document->undoStack(), tr("Edit harness info"));
+    batch.push(std::make_unique<SetHarnessInfoCommand>(model, std::move(info)));
+    Settings settings = model->harness().settings;
+    if (calc::standardRoundingMm(before) != calc::standardRoundingMm(after)
+        && std::abs(settings.lengthRoundingIncrementMm - calc::standardRoundingMm(before)) < 1e-9) {
+        settings.lengthRoundingIncrementMm = calc::standardRoundingMm(after);
+        batch.push(std::make_unique<SetHarnessSettingsCommand>(model, std::move(settings)));
+    }
 }
 
 void HarnessPanel::commitSettings()
@@ -197,7 +227,9 @@ void HarnessPanel::commitSettings()
             return storedMm;
         return readTypedLength(edit, units);
     };
-    const auto rounding = readLength(m_rounding, current.lengthRoundingIncrementMm);
+    const auto rounding = m_rounding->text() == roundingText(current.lengthRoundingIncrementMm, units)
+                              ? std::optional(current.lengthRoundingIncrementMm)
+                              : readTypedLength(m_rounding, units);
     if (!rounding) {
         refresh();
         return;

@@ -95,7 +95,7 @@ or indexes, so files survive reordering.
 - `name`, `description`, `revision`, `author`, `units` (`in` | `mm` | `cm`; display only)
 - `settings`: `packingFactor` (default 0.70), `serviceLoopPercent` (default 0),
   `stripAllowance` per end type, `wasteFactorWire` (default 5%), `wasteFactorSleeving` (default 5%),
-  `lengthRoundingIncrement` (default 1 mm), `sleevingDiameterMargin` (default 10%)
+  `lengthRoundingIncrement` (default 1/16 in for inch drawings, else 1 mm), `sleevingDiameterMargin` (default 10%)
 
 ### 5.2 Connector
 - `label` (e.g. "ECU-A"), `partNumber`, `manufacturer`, `description`, `gender` (male/female/none),

@@ -24,6 +24,13 @@ private slots:
         QCOMPARE(roundUpToIncrement(100.0000000001, 1), 100.0); // float noise is not a step
         QCOMPARE(roundUpToIncrement(100.01, 1), 101.0);
         QCOMPARE(roundUpToIncrement(12.34, 0), 12.34); // no rounding
+        // Inches: 1/16 in = 25.4 / 16 = 1.5875 mm. 6 in = 152.4 = 96 sixteenths: stays (1 mm
+        // steps made it 153 = 6.02 in). 6.01 in = 152.654: up to 97 sixteenths = 153.9875.
+        QCOMPARE(standardRoundingMm(Units::Inches), 1.5875);
+        QCOMPARE(standardRoundingMm(Units::Millimeters), 1.0);
+        QCOMPARE(standardRoundingMm(Units::Centimeters), 1.0);
+        QCOMPARE(roundUpToIncrement(152.4, 1.5875), 152.4);
+        QCOMPARE(roundUpToIncrement(152.654, 1.5875), 153.9875);
     }
 
     void pinToPin()

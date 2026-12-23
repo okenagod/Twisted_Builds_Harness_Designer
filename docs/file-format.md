@@ -76,7 +76,7 @@ Loading fails with a message if:
   "partNumber": "",
   "revision": "",
   "settings": {
-    "lengthRoundingIncrementMm": 1,
+    "lengthRoundingIncrementMm": 1.5875,
     "packingFactor": 0.7,
     "serviceLoopPercent": 0,
     "sleevingDiameterMarginPercent": 10,
@@ -108,6 +108,9 @@ Loading fails with a message if:
   `includes` / `accessories` below.
 - `twistTakeUpPercent` (schema 4, default 5): extra length for the twist of a built twisted
   cable's conductors, as a percentage of each conductor's run (an approximate default).
+- `lengthRoundingIncrementMm`: cut lengths round up to a multiple of this; 0 = off. New drawings
+  get 1.5875 (1/16 in) in inches, else 1; absent = 1. Up to v0.1.2 every drawing got 1, so v0.1.3
+  takes exactly 1 in an inch drawing as 1.5875 when it opens the file. No schema change.
 - `stripAllowanceMm` keys: `pin`, `splice`, `flyingLead`, `eyelet`, `ringTerminal`, `bare`.
   A missing key means 0 mm.
 

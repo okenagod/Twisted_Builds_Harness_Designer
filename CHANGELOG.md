@@ -187,6 +187,10 @@
   the branches that have one. A typed length override still counts.
 - **Lengths take fractions:** `12 1/2`, `12-1/2` or `3/4`, as read off a tape measure. Text that
   is not a length is pointed out under the field.
+- **Inch drawings round cut lengths up to the next 1/16 in**, not the next 1 mm, so 6 in stays
+  6 in instead of 6.02 in. Saved inch drawings that still have the old 1 mm get 1/16 in when
+  opened, so their cut lengths can change slightly. Metric drawings and a rounding you typed
+  yourself stay. Set it in *Round cut length up to* (harness Properties).
 - *Select All* and *Delete* on one schematic sheet leave the twisted pairs of other sheets alone.
   *Delete* with nothing selected, or cancelled, no longer adds an undo step or clears redo.
 - Pasted copies get the next free name (`J1` becomes `J2`, `ECU` becomes `ECU-2`), and Problems

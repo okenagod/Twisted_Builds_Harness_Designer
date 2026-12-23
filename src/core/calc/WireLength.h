@@ -75,6 +75,8 @@ private:
 // Rounds up to a multiple of `increment` (no rounding if increment <= 0). Values within
 // 1e-9 increments of a multiple count as that multiple, so 100.0 stays 100.
 double roundUpToIncrement(double value, double increment);
+// What cut lengths of a new drawing in `units` round up to: 1/16 in for inches, else 1 mm.
+double standardRoundingMm(Units units);
 
 // Every step of 8.1, kept so the UI can explain the number:
 //   base   = sum of route segment lengths

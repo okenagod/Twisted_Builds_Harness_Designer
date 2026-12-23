@@ -2,6 +2,7 @@
 #include "Document.h"
 
 #include "Preferences.h"
+#include "calc/WireLength.h"
 #include "io/TbhFile.h"
 #include "model/Library.h"
 
@@ -30,6 +31,7 @@ void Document::newHarness()
     Harness harness;
     harness.info.name = tr("Untitled harness");
     harness.info.units = preferences::defaultUnits();
+    harness.settings.lengthRoundingIncrementMm = calc::standardRoundingMm(harness.info.units);
     harness.createdAt = QDateTime::currentDateTimeUtc();
     m_undoStack.clear();
     m_model.reset(std::move(harness));
@@ -41,6 +43,10 @@ bool Document::open(const QString &path, QString *error)
     auto harness = io::readTbhFile(path, error);
     if (!harness)
         return false;
+    // Every drawing used to get 1 mm, which listed 6 in as 6.02 in. On an inch drawing that value
+    // is the old default, so it becomes today's standard; any other rounding was chosen and stays.
+    if (harness->info.units == Units::Inches && harness->settings.lengthRoundingIncrementMm == 1.0)
+        harness->settings.lengthRoundingIncrementMm = calc::standardRoundingMm(Units::Inches);
     m_undoStack.clear();
     m_model.reset(std::move(*harness));
     setFilePath(path);

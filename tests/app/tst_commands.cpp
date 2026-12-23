@@ -14,6 +14,7 @@
 #include "ui/Format.h"
 #include "commands/HarnessCommands.h"
 #include "ui/properties/CablePanel.h"
+#include "io/TbhFile.h"
 #include "ui/properties/HarnessPanel.h"
 #include "ui/properties/ConnectorPanel.h"
 #include "ui/properties/PremadeIncludesEditor.h"
@@ -1300,6 +1301,69 @@ private slots:
         QVERIFY(doc.model()->harness().info.copyrightOwner.isEmpty());
         QVERIFY(owner->text().isEmpty()); // the panel follows the undo
         QSettings().remove(u"preferences/companyName"_s);
+    }
+
+    // New inch drawings round cut lengths up to 1/16 in, shown as such; switching the units
+    // takes the standard along in the same undo step, but not a rounding the user typed.
+    void roundingFollowsTheUnits()
+    {
+        QSettings().clear(); // inches by default
+        Document doc;
+        doc.newHarness();
+        HarnessPanel panel(&doc);
+        QLineEdit *field = nullptr;
+        for (QLineEdit *edit : panel.findChildren<QLineEdit *>())
+            if (edit->accessibleName() == u"Round cut length up to"_s)
+                field = edit;
+        QComboBox *units = nullptr;
+        for (QComboBox *combo : panel.findChildren<QComboBox *>())
+            if (combo->findData(int(Units::Millimeters)) >= 0)
+                units = combo;
+        QVERIFY(field && units);
+        auto stored = [&] { return doc.model()->harness().settings.lengthRoundingIncrementMm; };
+        auto choose = [&](Units u) {
+            units->setCurrentIndex(units->findData(int(u)));
+            emit units->activated(units->currentIndex());
+        };
+        QCOMPARE(stored(), 1.5875);
+        QCOMPARE(field->text(), u"1/16"_s);
+        emit field->editingFinished(); // untouched: nothing changes
+        QCOMPARE(doc.undoStack()->count(), 0);
+        choose(Units::Millimeters);
+        QCOMPARE(stored(), 1.0);
+        QCOMPARE(field->text(), u"1"_s);
+        doc.undoStack()->undo();
+        QCOMPARE(stored(), 1.5875);
+        QCOMPARE(doc.model()->harness().info.units, Units::Inches);
+        field->setText(u"1/8"_s);
+        emit field->editingFinished();
+        QCOMPARE(stored(), 3.175); // 25.4 / 8
+        QCOMPARE(field->text(), u"1/8"_s);
+        choose(Units::Millimeters);
+        QCOMPARE(stored(), 3.175);
+    }
+
+    // Saved drawings carry the old 1 mm default: opened in inches it becomes 1/16 in = 1.5875 mm.
+    // Metric drawings and a rounding of the user's own (1/8 in = 3.175 mm) stay.
+    void oldRoundingDefaultIsReplacedOnOpen()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(u"old.tbh"_s);
+        auto opened = [&](Units units, double rounding) {
+            Harness h;
+            h.info.units = units;
+            h.settings.lengthRoundingIncrementMm = rounding;
+            QString error;
+            Document doc;
+            if (!io::writeTbhFile(path, h, &error) || !doc.open(path, &error))
+                return -1.0;
+            return doc.isModified() ? -2.0 : doc.model()->harness().settings.lengthRoundingIncrementMm;
+        };
+        QCOMPARE(opened(Units::Inches, 1.0), 1.5875);
+        QCOMPARE(opened(Units::Inches, 3.175), 3.175);
+        QCOMPARE(opened(Units::Inches, 0.0), 0.0);
+        QCOMPARE(opened(Units::Millimeters, 1.0), 1.0);
+        QCOMPARE(opened(Units::Centimeters, 1.0), 1.0);
     }
 
     // User report: 1.5 mm2 in a size 16 Deutsch solid contact and 0.75 mm2 in a size 20 were

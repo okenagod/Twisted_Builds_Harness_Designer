@@ -2913,6 +2913,7 @@ private slots:
         Fixture f;
         Harness h = ecuHarness(300, 30, 10);
         h.schematic.placements[h.connectors[0].id].maxVisibleRows = 40;
+        h.settings.lengthRoundingIncrementMm = 1.5875; // 1/16 in; the old 1 mm default changes on open
         f.reset(h);
         QString error;
         QVERIFY2(f.document.saveAs(path, &error), qPrintable(error));

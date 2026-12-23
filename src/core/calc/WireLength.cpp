@@ -266,6 +266,11 @@ double roundUpToIncrement(double value, double increment)
     return std::ceil(value / increment - 1e-9) * increment;
 }
 
+double standardRoundingMm(Units units)
+{
+    return units == Units::Inches ? 25.4 / 16 : 1.0;
+}
+
 WireLength wireLength(const Harness &harness, const LayoutGraph &graph, const Wire &wire)
 {
     WireLength result;
