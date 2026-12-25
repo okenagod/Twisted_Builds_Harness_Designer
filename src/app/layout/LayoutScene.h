@@ -68,6 +68,9 @@ public:
     // The harness's photo (LayoutPhoto) under the layout with its reference lines. Off by
     // default (printed drawings); the view on screen turns it on.
     void setPhotoShown(bool on);
+    // How far the photo is faded, 0 (not at all) to 1 (not visible).
+    void setPhotoTransparency(double transparency);
+    double photoTransparency() const { return m_photoTransparency; }
     // Whether there is a photo and it is drawn.
     bool isPhotoVisible() const { return m_showPhoto && m_model->harness().photo.has_value(); }
     // Where the photo is drawn, also while it is dragged; empty when it is not.
@@ -123,6 +126,7 @@ private:
     bool m_showFactory = true;
     void loadPhoto();
     bool m_showPhoto = false;
+    double m_photoTransparency = 0.2; // the harness stands out
     QByteArray m_photoBytes; // what m_photo shows
     QPixmap m_photo;
     std::optional<PhotoReference> m_previewReference;

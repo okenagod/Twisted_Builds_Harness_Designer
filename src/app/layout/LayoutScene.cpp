@@ -567,7 +567,7 @@ void LayoutScene::drawBackground(QPainter *painter, const QRectF &rect)
         painter->drawText(target, Qt::AlignCenter, tr("The photo cannot be shown."));
     } else {
         painter->setRenderHint(QPainter::SmoothPixmapTransform);
-        painter->setOpacity(0.8); // a little faded, so the harness stands out
+        painter->setOpacity(1 - m_photoTransparency);
         painter->drawPixmap(target, m_photo, m_photo.rect());
     }
     painter->restore();
@@ -653,6 +653,12 @@ void LayoutScene::setPhotoShown(bool on)
         return;
     m_showPhoto = on;
     loadPhoto();
+}
+
+void LayoutScene::setPhotoTransparency(double transparency)
+{
+    m_photoTransparency = std::clamp(transparency, 0.0, 1.0);
+    update();
 }
 
 void LayoutScene::previewReference(const std::optional<PhotoReference> &reference)

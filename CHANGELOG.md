@@ -3,7 +3,8 @@
 ## Unreleased
 
 - **Measure lengths on a photo:** *Place > Add Photo* puts a photo of where the harness goes under
-  the layout; the *Photo Size* tool (P) resizes and moves it. Drag a line over something of known size with the *Reference* tool (R), then click
+  the layout; the *Photo Size* tool (P) resizes and moves it, and a slider in the
+  toolbar sets its transparency. Drag a line over something of known size with the *Reference* tool (R), then click
   along the way a loom takes with the *Route* tool (M): the segment gets the measured length, and
   wire lengths, sleeving and the BOM follow. A length for a part the photo does not show can be
   added, and a typed length always wins. The photo is saved in the harness file without its

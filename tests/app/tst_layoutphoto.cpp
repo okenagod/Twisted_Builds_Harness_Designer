@@ -26,6 +26,7 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QSlider>
 #include <QStandardPaths>
 #include <QTabWidget>
 #include <QTemporaryDir>
@@ -580,6 +581,21 @@ private slots:
         QVERIFY(near(b.h().photo->size.width(), 1600, 2));
     }
 
+    // The photo is one color in this corner; faded it is closer to the canvas behind it.
+    void transparencyFadesThePhoto()
+    {
+        Bench b;
+        auto color = [&](double transparency) {
+            b.view.layoutScene()->setPhotoTransparency(transparency);
+            QCoreApplication::processEvents();
+            return b.view.viewport()->grab().toImage().pixelColor(b.at({1500, 60}));
+        };
+        const int solid = color(0).lightness();
+        const int half = color(0.5).lightness();
+        const int faint = color(0.9).lightness();
+        QVERIFY2(solid < half && half < faint, qPrintable(u"%1 %2 %3"_s.arg(solid).arg(half).arg(faint)));
+    }
+
     void neverPrinted()
     {
         Document document;
@@ -609,6 +625,17 @@ private slots:
         QVERIFY(route->isEnabled());
         route->trigger();
         QVERIFY(route->isChecked());
+        auto *slider = window.findChild<QSlider *>(u"photoTransparency"_s);
+        auto *scene = window.findChild<LayoutView *>()->layoutScene();
+        QVERIFY(slider);
+        slider->setValue(60);
+        QCOMPARE(scene->photoTransparency(), 0.6);
+        QVERIFY(!window.findChild<Document *>()->isModified());
+        {
+            MainWindow next(&theme); // remembered
+            QCOMPARE(next.findChild<LayoutView *>()->layoutScene()->photoTransparency(), 0.6);
+        }
+        QSettings().remove(u"view/photoTransparency"_s);
         action(u"Remove Photo"_s)->trigger();
         QVERIFY(!route->isEnabled());
         QVERIFY(!route->isChecked());

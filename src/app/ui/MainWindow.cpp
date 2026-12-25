@@ -60,6 +60,7 @@
 #include <QSignalBlocker>
 #include <QScrollArea>
 #include <QSettings>
+#include <QSlider>
 #include <QSplitter>
 #include <QVBoxLayout>
 #include <QStatusBar>
@@ -1168,6 +1169,36 @@ void MainWindow::createMenus()
     layoutBar->addAction(addBranch);
     layoutBar->addSeparator();
     layoutBar->addAction(fit);
+    // Only there with a photo. A setting of the view, so it is not undone or saved in the file.
+    QAction *photoSeparator = layoutBar->addSeparator();
+    auto *transparencyLabel = new QLabel(tr("Photo transparency:"), layoutBar);
+    transparencyLabel->setContentsMargins(6, 0, 6, 0);
+    auto *transparency = new QSlider(Qt::Horizontal, layoutBar);
+    transparency->setObjectName(QStringLiteral("photoTransparency"));
+    transparency->setRange(0, 90); // at 100 it would be gone: that is View > Show Photo
+    transparency->setPageStep(10);
+    transparency->setFixedWidth(120);
+    transparency->setAccessibleName(tr("Photo transparency"));
+    transparencyLabel->setBuddy(transparency);
+    auto setTransparency = [layout, transparency](int percent) {
+        layout->layoutScene()->setPhotoTransparency(percent / 100.0);
+        transparency->setToolTip(tr("Photo transparency: %1 %").arg(percent));
+    };
+    transparency->setValue(QSettings().value(QStringLiteral("view/photoTransparency"), 20).toInt());
+    setTransparency(transparency->value());
+    connect(transparency, &QSlider::valueChanged, layout, [setTransparency](int percent) {
+        QSettings().setValue(QStringLiteral("view/photoTransparency"), percent);
+        setTransparency(percent);
+    });
+    const QList<QAction *> transparencyActions{photoSeparator, layoutBar->addWidget(transparencyLabel),
+                                               layoutBar->addWidget(transparency)};
+    auto syncTransparency = [this, transparencyActions] {
+        for (QAction *action : transparencyActions)
+            action->setVisible(m_document->model()->harness().photo.has_value());
+    };
+    connect(m_document->model(), &HarnessModel::photoChanged, layoutBar, syncTransparency);
+    connect(m_document->model(), &HarnessModel::harnessReset, layoutBar, syncTransparency);
+    syncTransparency();
 
     for (QToolBar *bar : {schematicBar, layoutBar})
         bar->setToolButtonStyle(Qt::ToolButtonTextOnly);
