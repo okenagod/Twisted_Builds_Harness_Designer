@@ -41,6 +41,14 @@ run the `screenshots`/`screenshot` test functions in `tests/app`.
   CI/releases build with Qt 6.8.3; build against it before committing. Not verified: a real printer, a USB stick on
   another computer.
 
+- **MCP server** (`--mcp <folder>...`, stdio, no network; `src/app/mcp/`, `docs/MCP.md`): 8 tools; edits
+  go through `Document` and `EditOps`, with a backup and a version check. Its texts are for the assistant
+  and stay English (no `tr()`). Labels, message boxes and tooltips are plain text by default
+  (`ui/PlainText`): a `QLabel` or `QMessageBox` with markup must call `setTextFormat(Qt::RichText)` and
+  escape names. `Document::changedOnDisk()` makes saving ask when another program wrote the file.
+  Unpacked `.tbh` size is limited to 128 MB. moc finds no classes in a test file with `"#` inside a raw
+  string (R"(...)").
+
 - M1-M5 done and on `main`. M6 polish done (autosave/recovery, help, accessibility,
   translations scaffolding). Hands-on testing fixes on `main`: splices inside the loom
   (type a splice stub's length to place it that far from the connector, or drag it onto the

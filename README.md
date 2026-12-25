@@ -321,6 +321,13 @@ How the installers are built is described in [packaging/README.md](packaging/REA
   Drawing wires and segments still needs a mouse.
 - **Languages:** the app is ready for translation; see [translations/README.md](translations/README.md).
 
+## AI assistants (MCP)
+
+An assistant on the same computer, such as Claude Desktop, can read and edit harness files in
+folders you choose, through the program's own calculations and checks. It is off unless you set
+it up, and the program itself still makes no network connections:
+see [docs/MCP.md](docs/MCP.md).
+
 ## File format
 
 Harness files use the `.tbh` extension: a zip of human-readable JSON documents.

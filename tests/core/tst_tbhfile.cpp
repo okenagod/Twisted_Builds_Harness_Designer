@@ -200,6 +200,32 @@ private:
     }
 
 private slots:
+    // Entries that are small in the file but unpack to more than 128 MB together are refused,
+    // both ways: a file that could not be opened again is never written.
+    void unpackedSizeIsLimited()
+    {
+        // Two entries of 70 MB of zeros: 140 MB > 128 MB, each alone is fine.
+        const QByteArray zeros(70 * 1024 * 1024, '\0');
+        QString error;
+        const auto one = io::writeZip({{u"a.json"_s, zeros}}, &error);
+        QVERIFY2(one, qPrintable(error));
+        QVERIFY(one->size() < 1024 * 1024);
+        QVERIFY(io::readZip(*one, &error));
+        QVERIFY(!io::writeZip({{u"a.json"_s, zeros}, {u"b.json"_s, zeros}}, &error));
+        QVERIFY(error.contains(u"too large"_s));
+
+        // The same as a made-up archive: b.json's stated size in the directory at the end of
+        // the file (4 bytes, 24 bytes into its record "PK\1\2") is raised to 0xfffffff0.
+        auto small = io::writeZip({{u"a.json"_s, "{}"}, {u"b.json"_s, "{}"}}, &error);
+        QVERIFY(small);
+        const qsizetype record = small->lastIndexOf(QByteArray("PK\x01\x02", 4));
+        QVERIFY(record > 0);
+        small->replace(record + 24, 4, QByteArray("\xf0\xff\xff\xff", 4));
+        error.clear();
+        QVERIFY(!io::readZip(*small, &error));
+        QVERIFY2(error.contains(u"too large"_s), qPrintable(error));
+    }
+
     void roundTripPreservesEverything()
     {
         const Harness original = sampleHarness();

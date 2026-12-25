@@ -34,6 +34,9 @@ public:
     PartWarnings *partWarnings() { return &m_partWarnings; }
 
     QString filePath() const { return m_filePath; }
+    // True if the file no longer holds what was last opened from or saved to it (another
+    // program wrote it). False when it is gone or was recovered: nothing to compare.
+    bool changedOnDisk() const;
     bool isModified() const { return !m_undoStack.isClean() || m_recovered || m_cutMarksChanged; }
 
     void newHarness();
@@ -64,6 +67,7 @@ private:
     PartWarnings m_partWarnings{&m_model};
     QUndoStack m_undoStack;
     QString m_filePath;
+    QByteArray m_fileHash; // of the file when it was opened or saved; empty = not known
     WireStyle m_wireStyle;
     bool m_recovered = false;
     bool m_cutMarksChanged = false;

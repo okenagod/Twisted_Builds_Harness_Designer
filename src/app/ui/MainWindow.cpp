@@ -1536,6 +1536,16 @@ void MainWindow::exportPdf(PrintContent content, PdfExportOptions::Only only)
 
 bool MainWindow::saveTo(const QString &path)
 {
+    // Another program (the MCP server, a sync tool, a second window) saved this file since it
+    // was opened: saving now would silently throw that away.
+    if (path == m_document->filePath() && m_document->changedOnDisk()
+        && QMessageBox::warning(this, tr("File changed"),
+                                tr("%1 was changed by another program since you opened it. Replace it with your "
+                                   "version?\n\nTo keep both, choose No and use File > Save As.")
+                                    .arg(QDir::toNativeSeparators(path)),
+                                QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+               != QMessageBox::Yes)
+        return false;
     QString error;
     if (!m_document->saveAs(path, &error)) {
         QMessageBox::critical(this, tr("Save failed"), error);
@@ -1655,7 +1665,12 @@ void MainWindow::updateTitle()
 
 void MainWindow::showAbout()
 {
-    QMessageBox::about(this, tr("About %1").arg(QApplication::applicationDisplayName()), aboutText());
+    QMessageBox box(this);
+    box.setWindowTitle(tr("About %1").arg(QApplication::applicationDisplayName()));
+    box.setTextFormat(Qt::RichText);
+    box.setText(aboutText());
+    box.setIconPixmap(QApplication::windowIcon().pixmap(64));
+    box.exec();
 }
 
 void MainWindow::applyViewSettings(PdfExportOptions &options)
