@@ -10,6 +10,7 @@
 #include <QPointF>
 #include <QSet>
 #include <QUndoCommand>
+#include <QUndoStack>
 
 #include <memory>
 #include <optional>
@@ -102,10 +103,29 @@ std::unique_ptr<QUndoCommand> setNoteText(HarnessModel *model, const QString &no
 std::unique_ptr<QUndoCommand> mergeBranchInto(HarnessModel *model, const QString &branchId,
                                               const QString &intoId);
 
+// Takes the ends of `segmentIds` off node `nodeId` without deleting anything else: each gets
+// an end point of its own, a little way along it, that can be dragged onto another point. The
+// segments keep their lengths. A branch point left without segments goes. Manual routes through
+// the segments fall back to automatic. Null when that would change nothing. The new points'
+// ids go to `newNodeIds`.
+std::unique_ptr<QUndoCommand> detachSegments(HarnessModel *model, const QString &nodeId,
+                                             const QSet<QString> &segmentIds, QSet<QString> *newNodeIds = nullptr);
+
+// Removes branch point `nodeId` between exactly two segments and makes them one, drawn the
+// same way and as long as both (no length if one has none). Null when the point is not such a
+// point, or when the segments differ in sleeving, which ends there.
+std::unique_ptr<QUndoCommand> joinSegmentsAt(HarnessModel *model, const QString &nodeId);
+
+// Removes a splice but keeps its wires: each wire that ended on it gets a cut end of its own,
+// placed one below the other where the splice was, and at its point in the layout. Null if
+// there is no such splice.
+std::unique_ptr<QUndoCommand> separateSplice(HarnessModel *model, const QString &spliceId);
+
 // Puts node `nodeId`, which has no segments yet, inside segment `segmentId` (e.g. a splice
 // in the middle of a sleeved run): the segment keeps its id and now runs nodeA-node, and a
 // new segment runs node-nodeB. Both keep the label and sleeving. The entered length is
-// split at `fraction` (0..1 from nodeA), and each half gets its drawing bend. Manual routes
+// split at `fraction` (0..1 from nodeA), and each half gets its drawing bend or, when drawn
+// through route points, its share of those (and of the length added on the photo). Manual routes
 // through the segment fall back to automatic. Accessories on it stay where they are along
 // the run: those past the split move to the new segment. Returns null unless the segment exists and
 // the node exists with no segments; the new segment's id goes to `newSegmentId`.
@@ -114,6 +134,33 @@ std::unique_ptr<QUndoCommand> splitSegmentAt(HarnessModel *model, const QString 
                                              std::optional<QPointF> bendA,
                                              std::optional<QPointF> bendB,
                                              QString *newSegmentId = nullptr);
+
+// Keeps lengths measured on the photo (calc::followsPhoto()) right while it lives: edits
+// that move layout points, route points or references are pushed meanwhile, and at its end
+// the segments that followed the photo before get their new measured length, all in one undo
+// step called `text`. Lengths typed over the measured one stay. Pushes nothing of its own
+// when no segment follows the photo.
+class PhotoLengthKeeper
+{
+public:
+    PhotoLengthKeeper(QUndoStack *stack, HarnessModel *model, const QString &text);
+    ~PhotoLengthKeeper();
+    PhotoLengthKeeper(const PhotoLengthKeeper &) = delete;
+    PhotoLengthKeeper &operator=(const PhotoLengthKeeper &) = delete;
+
+private:
+    QUndoStack *m_stack;
+    HarnessModel *m_model;
+    std::vector<QString> m_following; // segment ids
+};
+// Takes the photo and its references away. Lengths measured on it stay as entered lengths,
+// and drawn routes stay drawn. Null without a photo.
+std::unique_ptr<QUndoCommand> removePhoto(HarnessModel *model);
+
+// Draws the photo at `rect` (same proportions). Its references go along, and so do the points
+// and routes of the segments measured on it, so their lengths stay; with `everythingOnPhoto`
+// also all other layout points that lie on it. Null when nothing changes.
+std::unique_ptr<QUndoCommand> placePhoto(HarnessModel *model, const QRectF &rect, bool everythingOnPhoto);
 
 // Splice stubs: "splice" below means any loom point (isLoomPoint(): a splice or a cut),
 // placed into a loom the same way.

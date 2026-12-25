@@ -42,6 +42,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFileOpenEvent>
+#include <QImageReader>
 #include <QInputDialog>
 #include <QRegularExpression>
 #include <QKeyEvent>
@@ -59,6 +60,7 @@
 #include <QSignalBlocker>
 #include <QScrollArea>
 #include <QSettings>
+#include <QSlider>
 #include <QSplitter>
 #include <QVBoxLayout>
 #include <QStatusBar>
@@ -910,6 +912,48 @@ void MainWindow::createMenus()
     QAction *addNote = toolAction(layout, nullptr, tr("Add Note"), QKeySequence(Qt::Key_N),
                                   tr("Add a text note to the layout (N)"), [layout] { layout->addNote(); });
     place->addActions({addBranch, addNote, layoutSelect, segmentTool});
+    // Measuring lengths on a photo of the place the harness goes in.
+    place->addSection(tr("Photo"));
+    QAction *addPhoto = place->addAction(tr("Add P&hoto..."), this, [this, layout] {
+        QStringList patterns;
+        for (const QByteArray &format : QImageReader::supportedImageFormats())
+            patterns << QStringLiteral("*.") + QString::fromLatin1(format);
+        const QString path = QFileDialog::getOpenFileName(this, tr("Add photo"), {},
+                                                          tr("Pictures (%1)").arg(patterns.join(u' ')));
+        if (path.isEmpty())
+            return;
+        showEditor(m_layout);
+        QString error;
+        if (!layout->setPhoto(path, &error))
+            QMessageBox::warning(this, tr("Add photo"), error);
+    });
+    addPhoto->setStatusTip(tr("Put a photo, e.g. of the engine bay, under the layout to measure lengths on"));
+    QAction *referenceTool = toolAction(layout, layoutTools, tr("Reference"), QKeySequence(Qt::Key_R),
+                                        tr("Drag a line over something of known size on the photo and type its "
+                                           "length; draw one near each part you measure (R)"),
+                                        [layout] { layout->setTool(LayoutView::Tool::Reference); });
+    QAction *routeTool = toolAction(layout, layoutTools, tr("Route"), QKeySequence(Qt::Key_M),
+                                    tr("Click from a point along the way a loom takes on the photo to another "
+                                       "point: the segment gets the measured length (M)"),
+                                    [layout] { layout->setTool(LayoutView::Tool::Route); });
+    QAction *photoTool = toolAction(layout, layoutTools, tr("Photo Size"), QKeySequence(Qt::Key_P),
+                                    tr("Drag a corner of the photo to resize it, or drag the photo to move it; "
+                                       "symbols and texts keep their size (P)"),
+                                    [layout] { layout->setTool(LayoutView::Tool::Photo); });
+    QAction *removePhoto = place->addAction(tr("Remove Photo"), layout, [layout] { layout->removePhoto(); });
+    place->insertActions(removePhoto, {photoTool, referenceTool, routeTool});
+    auto syncPhotoActions = [this, photoTool, referenceTool, routeTool, removePhoto, layoutSelect, layout] {
+        const bool photo = m_document->model()->harness().photo.has_value();
+        for (QAction *action : {photoTool, referenceTool, routeTool, removePhoto})
+            action->setEnabled(photo);
+        if (!photo && (photoTool->isChecked() || referenceTool->isChecked() || routeTool->isChecked())) {
+            layoutSelect->setChecked(true);
+            layout->setTool(LayoutView::Tool::Select);
+        }
+    };
+    connect(m_document->model(), &HarnessModel::photoChanged, this, syncPhotoActions);
+    connect(m_document->model(), &HarnessModel::harnessReset, this, syncPhotoActions);
+    syncPhotoActions();
 
     QMenu *arrange = menuBar()->addMenu(tr("&Arrange"));
     const std::pair<QString, Qt::Alignment> alignments[] = {
@@ -1018,6 +1062,15 @@ void MainWindow::createMenus()
         QSettings().setValue(QStringLiteral("view/factoryHarness"), on);
         m_layout->view()->layoutScene()->setShowFactoryHarness(on);
     });
+    QAction *showPhoto = m_viewMenu->addAction(tr("Sho&w Photo"));
+    showPhoto->setCheckable(true);
+    showPhoto->setToolTip(tr("Show the photo under the layout; it is never printed"));
+    showPhoto->setChecked(QSettings().value(QStringLiteral("view/layoutPhoto"), true).toBool());
+    m_layout->view()->layoutScene()->setPhotoShown(showPhoto->isChecked());
+    connect(showPhoto, &QAction::toggled, this, [this](bool on) {
+        QSettings().setValue(QStringLiteral("view/layoutPhoto"), on);
+        m_layout->view()->layoutScene()->setPhotoShown(on);
+    });
     m_viewMenu->addSeparator();
     m_splitAction = m_viewMenu->addAction(tr("S&plit Schematic and Layout"));
     m_splitAction->setCheckable(true);
@@ -1111,11 +1164,41 @@ void MainWindow::createMenus()
     QToolBar *layoutBar = addToolBar(tr("Layout"));
     layoutBar->setObjectName(QStringLiteral("layoutToolbar"));
     layoutBar->setMovable(false);
-    layoutBar->addActions({layoutSelect, segmentTool});
+    layoutBar->addActions({layoutSelect, segmentTool, photoTool, referenceTool, routeTool});
     layoutBar->addSeparator();
     layoutBar->addAction(addBranch);
     layoutBar->addSeparator();
     layoutBar->addAction(fit);
+    // Only there with a photo. A setting of the view, so it is not undone or saved in the file.
+    QAction *photoSeparator = layoutBar->addSeparator();
+    auto *transparencyLabel = new QLabel(tr("Photo transparency:"), layoutBar);
+    transparencyLabel->setContentsMargins(6, 0, 6, 0);
+    auto *transparency = new QSlider(Qt::Horizontal, layoutBar);
+    transparency->setObjectName(QStringLiteral("photoTransparency"));
+    transparency->setRange(0, 90); // at 100 it would be gone: that is View > Show Photo
+    transparency->setPageStep(10);
+    transparency->setFixedWidth(120);
+    transparency->setAccessibleName(tr("Photo transparency"));
+    transparencyLabel->setBuddy(transparency);
+    auto setTransparency = [layout, transparency](int percent) {
+        layout->layoutScene()->setPhotoTransparency(percent / 100.0);
+        transparency->setToolTip(tr("Photo transparency: %1 %").arg(percent));
+    };
+    transparency->setValue(QSettings().value(QStringLiteral("view/photoTransparency"), 20).toInt());
+    setTransparency(transparency->value());
+    connect(transparency, &QSlider::valueChanged, layout, [setTransparency](int percent) {
+        QSettings().setValue(QStringLiteral("view/photoTransparency"), percent);
+        setTransparency(percent);
+    });
+    const QList<QAction *> transparencyActions{photoSeparator, layoutBar->addWidget(transparencyLabel),
+                                               layoutBar->addWidget(transparency)};
+    auto syncTransparency = [this, transparencyActions] {
+        for (QAction *action : transparencyActions)
+            action->setVisible(m_document->model()->harness().photo.has_value());
+    };
+    connect(m_document->model(), &HarnessModel::photoChanged, layoutBar, syncTransparency);
+    connect(m_document->model(), &HarnessModel::harnessReset, layoutBar, syncTransparency);
+    syncTransparency();
 
     for (QToolBar *bar : {schematicBar, layoutBar})
         bar->setToolButtonStyle(Qt::ToolButtonTextOnly);

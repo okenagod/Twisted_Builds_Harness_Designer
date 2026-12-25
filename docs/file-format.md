@@ -22,6 +22,8 @@ Saving is atomic: the file is written to a temporary file next to the target, th
 | `splices.json`    | Array of splices. Optional, default `[]`.                   |
 | `freeEnds.json`   | Array of free ends (flying leads, eyelets...). Optional, default `[]`. |
 | `layout.json`     | Layout: `{ "nodes": [...], "segments": [...], "notes": [...] }`. |
+| `layout-photo.json` | Photo under the layout: where it is drawn and its reference lengths. Optional. |
+| `layout-photo.jpg` | The photo itself (JPEG). Optional. |
 | `schematic.json`  | Schematic sheets and placements (positions, collapse, visible rows, sheet). |
 | `library.json`    | Parts library entries this harness uses (embedded on save). |
 | `bom.json`        | BOM rows added by hand (the rest of the BOM is generated).  |
@@ -366,6 +368,15 @@ more wires end on it.
   and `nodeB` and `n = (-(B - A).y, (B - A).x)` (B - A turned 90 degrees). Being relative
   to the ends, the curve follows when the nodes move. Absent = straight. `{ "x": 0.5,
   "y": 0 }` is also straight. It does not affect `lengthMm`.
+- `via` (optional, drawing only, written only when not empty): points the segment is drawn
+  through from `nodeA` to `nodeB`, `[ { "x": 300, "y": 0 } ]` in layout coordinates, as straight
+  lines. `bend` is not used then.
+- `photoReferenceId`, `photoExtraMm` (optional, written only when set): the segment was measured
+  on the photo with this reference of `layout-photo.json`, plus `photoExtraMm` for a part the
+  photo does not show. `lengthMm` stays authoritative: it holds the measured length, or one typed
+  over it. An id that names no reference is allowed and listed under Problems.
+- `via`, `photoReferenceId` and `photoExtraMm` were added without a `schemaVersion` change: older
+  versions keep them and draw the segment straight or along its `bend`.
 - `protectionLayers` (schema 5, optional, written only when not empty): more sleeving over the
   segment's `sleevingId`, inside to outside:
   `{ "id", "sleevingId", "lengthMm"?, "offsetMm"?, "fromNodeB"?, "underMm"?, "cutLengthMm"?,
@@ -390,6 +401,31 @@ more wires end on it.
   sleeving totals) or `tie` (zip tie / strain relief; no cover). Each sits on `segmentId`,
   `offsetMm` from the segment's `nodeA` along its entered length. `partNumber`, `notes` free
   text. The segment must exist.
+
+## `layout-photo.json` and `layout-photo.jpg`
+
+A photo of the place the harness goes in, drawn under the layout to measure lengths on. Written
+only when there is one; older versions keep both entries as they are.
+
+```json
+{
+  "position": { "x": -450, "y": -253 },
+  "size": { "width": 900, "height": 506 },
+  "references": [
+    { "id": "r1", "name": "Reference 1", "a": { "x": 0, "y": -20 }, "b": { "x": 100, "y": -20 },
+      "lengthMm": 140 }
+  ]
+}
+```
+
+- `position` (top left) and `size` say where the photo is drawn, in layout coordinates. Both sizes
+  must be greater than zero.
+- `references`: lines from `a` to `b`, in layout coordinates, over something `lengthMm` long.
+  Ids are unique. A measured segment is its drawn length times `lengthMm` over the drawn length of
+  its reference, plus its `photoExtraMm`, rounded to a millimeter.
+- The JPEG is upright and holds only the picture: the app applies the EXIF rotation and drops
+  location, camera and other metadata when it is added. At most 4000 pixels on the longer side;
+  a larger or unreadable one is not shown, and the harness still opens.
 
 ## `schematic.json`
 

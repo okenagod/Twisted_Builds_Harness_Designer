@@ -41,6 +41,16 @@ run the `screenshots`/`screenshot` test functions in `tests/app`.
   CI/releases build with Qt 6.8.3; build against it before committing. Not verified: a real printer, a USB stick on
   another computer.
 
+- **Photo measuring** (`calc/PhotoMeasure.*`, `layout/PhotoImport.*`, `Harness::photo`, tools in `LayoutView`, no schema
+  bump): a photo under the layout, `PhotoReference` lines give its scale, `LayoutSegment::via` is the drawn route.
+  `lengthMm` stays the authority; whether it "follows the photo" is derived (`calc::followsPhoto`), so any edit that
+  sets a length just overrides it. Edits that move layout points, route points or references go through
+  `PhotoLengthKeeper` (EditOps). Everything is in layout coordinates. The photo is re-encoded on import (no EXIF) and
+  only shown on screen (`LayoutScene::setPhotoShown`). The Photo Size tool (`placePhoto` in EditOps) takes what is
+  measured on the photo along. `SegmentsSleevingPanel` sets a reference on several segments. No perspective correction.
+- **Taking connections apart** (EditOps): `detachSegments`, `joinSegmentsAt` (layout), `separateSplice` (its wires get
+  `Cut` ends, which go away once re-attached).
+
 - **MCP server** (`--mcp <folder>...`, stdio, no network; `src/app/mcp/`, `docs/MCP.md`): 8 tools; edits
   go through `Document` and `EditOps`, with a backup and a version check. Its texts are for the assistant
   and stay English (no `tr()`). Labels, message boxes and tooltips are plain text by default

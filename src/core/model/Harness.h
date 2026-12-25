@@ -360,8 +360,40 @@ struct LayoutSegment {
     // Extra sleeving over `sleevingId`, inside to outside. Counted in the BOM by the same
     // rule as the segment's sleeving (see addOnSleeving).
     std::vector<ProtectionLayer> protectionLayers;
+    // Drawing only: points the segment is drawn through from nodeA to nodeB, in layout
+    // coordinates, e.g. the route a loom takes on the photo. Not empty = `bend` is not used.
+    std::vector<QPointF> via;
+    // Measured on the photo (calc/PhotoMeasure.h): the reference that gives its scale, and
+    // what to add for the part the photo does not show. The measured length goes in
+    // `lengthMm` and may be typed over. Empty = not measured on the photo.
+    QString photoReferenceId;
+    double photoExtraMm = 0.0;
 
     bool operator==(const LayoutSegment &) const = default;
+};
+
+// A line drawn over something of known size on the layout photo: the photo's scale there.
+struct PhotoReference {
+    QString id;
+    QString name; // e.g. "Reference 1"
+    QPointF a;    // layout coordinates
+    QPointF b;
+    double lengthMm = 0.0;
+    QJsonObject extra;
+
+    bool operator==(const PhotoReference &) const = default;
+};
+
+// A photo of the place the harness goes in, shown under the layout to draw routes on and
+// measure them.
+struct LayoutPhoto {
+    QByteArray jpeg;   // the image file, upright and without metadata
+    QPointF position;  // top left, in layout coordinates
+    QSizeF size;       // drawn size there
+    std::vector<PhotoReference> references;
+    QJsonObject extra;
+
+    bool operator==(const LayoutPhoto &) const = default;
 };
 
 // Which canvas a note is drawn on.
@@ -676,6 +708,7 @@ struct Harness {
     std::vector<LayoutNode> layoutNodes;
     std::vector<LayoutSegment> layoutSegments;
     std::vector<LayoutAccessory> accessories; // layout.json "accessories"
+    std::optional<LayoutPhoto> photo; // layout-photo.json and layout-photo.jpg
     std::vector<Note> notes; // both canvases; layout.json and schematic.json hold their own
     Schematic schematic;
     Library library; // embedded library entries (library.json)

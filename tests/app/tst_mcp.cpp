@@ -14,6 +14,8 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <cstdio>
+
 using namespace tbh;
 using namespace tbh::mcp;
 using namespace Qt::StringLiterals;
@@ -65,9 +67,21 @@ class TestMcp : public QObject
 
     QString version(const QString &file) const
     {
-        return m_tools->call(u"get_harness"_s, {{u"file"_s, file}, {u"sections"_s, QJsonArray{u"info"_s}}})
+        return call(u"get_harness"_s, {{u"file"_s, file}, {u"sections"_s, QJsonArray{u"info"_s}}})
             .value(u"version")
             .toString();
+    }
+
+    // A call that must work. An error it gives is written out: the exception alone would only
+    // show as a crash.
+    QJsonObject call(const QString &tool, const QJsonObject &arguments) const
+    {
+        try {
+            return m_tools->call(tool, arguments);
+        } catch (const ToolError &e) {
+            std::fprintf(stderr, "%s: %s\n", qPrintable(tool), qPrintable(e.message));
+            throw;
+        }
     }
 
     QJsonObject edit(const QString &file, const char *operations, QJsonObject more = {}) const
@@ -75,12 +89,7 @@ class TestMcp : public QObject
         more[u"file"] = file;
         more[u"version"] = version(file);
         more[u"operations"] = json(operations).value(u"ops");
-        try {
-            return m_tools->call(u"edit_harness"_s, more);
-        } catch (const ToolError &e) {
-            qCritical("%s", qPrintable(e.message)); // which operation, before the test stops
-            throw;
-        }
+        return call(u"edit_harness"_s, more);
     }
 
     QString editRefusal(const QString &file, const char *operations) const
@@ -93,7 +102,7 @@ class TestMcp : public QObject
     // J1 (3 pins) and J2 (2 pins) joined over a branch point: 300 + 200 mm.
     void makeSample() const
     {
-        m_tools->call(u"create_harness"_s, {{u"file"_s, u"a.tbh"_s}, {u"name"_s, u"Test"_s}, {u"units"_s, u"mm"_s}});
+        call(u"create_harness"_s, {{u"file"_s, u"a.tbh"_s}, {u"name"_s, u"Test"_s}, {u"units"_s, u"mm"_s}});
         edit(u"a.tbh"_s, R"({"ops": [
             {"op": "add_connector", "label": "J1", "pins": "1-3"},
             {"op": "add_connector", "pins": "A, B", "ref": "sensor"},
@@ -161,9 +170,9 @@ private slots:
     void reading()
     {
         makeSample();
-        QCOMPARE(m_tools->call(u"list_harnesses"_s, {}).value(u"files").toArray().size(), 1); // not the backup
+        QCOMPARE(call(u"list_harnesses"_s, {}).value(u"files").toArray().size(), 1); // not the backup
 
-        const QJsonObject harness = m_tools->call(u"get_harness"_s, {{u"file"_s, u"a.tbh"_s}});
+        const QJsonObject harness = call(u"get_harness"_s, {{u"file"_s, u"a.tbh"_s}});
         QCOMPARE(harness.value(u"connectors").toArray().size(), 2);
         const QJsonValue j1 = harness.value(u"connectors")[0];
         QCOMPARE(j1[u"pin_count"].toInt(), 3);
@@ -174,18 +183,18 @@ private slots:
         QCOMPARE(harness.value(u"wires")[0][u"color"].toString(), u"RED"_s);
 
         // 300 + 200 = 500; no allowances, no service loop; rounded to 1 mm.
-        QJsonValue wire = m_tools->call(u"get_wire_lengths"_s, {{u"file"_s, u"a.tbh"_s}}).value(u"wires")[0];
+        QJsonValue wire = call(u"get_wire_lengths"_s, {{u"file"_s, u"a.tbh"_s}}).value(u"wires")[0];
         QCOMPARE(wire[u"cut_mm"].toDouble(), 500.0);
         // 10 % service loop: 500 * 1.1 = 550.
         edit(u"a.tbh"_s, R"({"ops": [{"op": "set_settings", "service_loop_percent": 10}]})");
-        wire = m_tools->call(u"get_wire_lengths"_s, {{u"file"_s, u"a.tbh"_s}}).value(u"wires")[0];
+        wire = call(u"get_wire_lengths"_s, {{u"file"_s, u"a.tbh"_s}}).value(u"wires")[0];
         QCOMPARE(wire[u"cut_mm"].toDouble(), 550.0);
 
-        const QJsonObject bom = m_tools->call(u"get_bom"_s, {{u"file"_s, u"a.tbh"_s}});
+        const QJsonObject bom = call(u"get_bom"_s, {{u"file"_s, u"a.tbh"_s}});
         QCOMPARE(bom.value(u"sections").toObject().value(u"cut-list").toArray().size(), 2); // header + 1 wire
-        QCOMPARE(m_tools->call(u"get_problems"_s, {{u"file"_s, u"a.tbh"_s}}).value(u"problems").toArray().size(), 0);
+        QCOMPARE(call(u"get_problems"_s, {{u"file"_s, u"a.tbh"_s}}).value(u"problems").toArray().size(), 0);
 
-        const QJsonObject parts = m_tools->call(u"search_parts"_s, {{u"query"_s, u"dt06 2s"_s}, {u"limit"_s, 1}});
+        const QJsonObject parts = call(u"search_parts"_s, {{u"query"_s, u"dt06 2s"_s}, {u"limit"_s, 1}});
         QVERIFY(parts.value(u"found").toInt() >= 1);
         QCOMPARE(parts.value(u"parts").toArray().size(), 1);
     }
@@ -348,7 +357,7 @@ private slots:
         for (const QString &name : {path(u"new.tbh"_s), u"../new.tbh"_s, u"missing/new.tbh"_s, u"//computer/share/new.tbh"_s})
             QVERIFY2(!refusal(u"create_harness"_s, {{u"file"_s, name}, {u"name"_s, u"x"_s}}).isEmpty(), qPrintable(name));
         QVERIFY(!QFile::exists(path(u"new.tbh"_s)));
-        QCOMPARE(m_tools->call(u"list_harnesses"_s, {}).value(u"files").toArray().size(), 1);
+        QCOMPARE(call(u"list_harnesses"_s, {}).value(u"files").toArray().size(), 1);
 
         // Other files, and files that are there already.
         QFile text(path(u"allowed/notes.txt"_s));

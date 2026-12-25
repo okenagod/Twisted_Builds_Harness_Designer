@@ -11,6 +11,7 @@
 #include <memory>
 
 class QGraphicsLineItem;
+class QGraphicsPathItem;
 class QLabel;
 class QListWidget;
 class QListWidgetItem;
@@ -36,12 +37,18 @@ class SelectionModel;
 // inside that bundle (the segment is split there, the stub removed); double-click it to
 // type its distance along the bundle. Dropped onto a bend or fork it takes that point's
 // place; dropped onto another splice it sits side by side with it.
+// With a photo under the layout: the Reference tool drags a line over something of known
+// size and asks for its length. The Route tool clicks from a point along the way a loom
+// takes to another point (or onto a bundle, or ends in empty space with a double-click or
+// Enter), which makes or updates the segment between the two and measures it. With the
+// Select tool, drag the ends of a reference and the points of a selected segment's route.
+// The Photo tool drags the photo, or a corner to resize it.
 class LayoutView : public CanvasView
 {
     Q_OBJECT
 
 public:
-    enum class Tool { Select, Segment };
+    enum class Tool { Select, Segment, Reference, Route, Photo };
 
     LayoutView(Document *document, SelectionModel *selection, QWidget *parent = nullptr);
 
@@ -96,6 +103,28 @@ public:
     // far end of its first segment; the bundle's total length stays the same.
     void editPositionAlongRun(const QString &nodeId);
 
+    // Puts the picture in file `path` under the layout, around the view's center. In place of
+    // a photo there already, it keeps that one's place, references and routes only if it has
+    // the same proportions (e.g. a sharper copy). False with `error` when it cannot be read.
+    bool setPhoto(const QString &path, QString *error);
+    void removePhoto();
+    // Types the length of the photo's reference `referenceId`.
+    void editReferenceLength(const QString &referenceId);
+    // Segments measured with it keep their lengths, and are listed as a problem.
+    void deleteReference(const QString &referenceId);
+    // detachSegments() of these segments, or of all on the point (empty), as one undo step;
+    // the new end points are selected.
+    void detachFrom(const QString &nodeId, const QSet<QString> &segmentIds = {});
+    // joinSegmentsAt() as one undo step.
+    void joinAt(const QString &nodeId);
+    // Draws the segment from `fromId` to `toId` through `via` and measures it on the photo
+    // with the nearest reference, as one undo step: the segment there already, else a new
+    // one. Returns its id; empty, with nothing changed, without a usable reference.
+    QString drawRoute(const QString &fromId, const QString &toId, const std::vector<QPointF> &via);
+    // Adds a route point to the segment at `scenePos`, or removes one.
+    void addRoutePoint(const QString &segmentId, const QPointF &scenePos);
+    void removeRoutePoint(const QString &segmentId, int index);
+
 signals:
     void statusMessage(const QString &message);
 
@@ -108,6 +137,7 @@ protected:
     void contextMenuEvent(QContextMenuEvent *event) override;
     bool nudgeSelection(const QPointF &delta) override;
     void clearSharedSelection() override;
+    QRectF backgroundBounds() const override;
 
 private:
     LayoutNodeItem *nodeAt(const QPoint &viewPos) const;
@@ -129,6 +159,28 @@ private:
     void finishSegment(const QPoint &viewPos);
     void cancelSegment();
     void commitMoves();
+    // Photo tool: what a press at `viewPos` takes: a corner of the photo (0 top left, 1 top
+    // right, 2 bottom left, 3 bottom right) or its whole (-1).
+    std::optional<int> photoHandleAt(const QPoint &viewPos) const;
+    // Where the photo goes with the pointer at `scenePos` during that drag.
+    QRectF draggedPhotoRect(const QPointF &scenePos) const;
+    // A photo reference under `viewPos`: its id and, on one of its ends, which.
+    enum class ReferencePart { Line, EndA, EndB };
+    std::optional<std::pair<QString, ReferencePart>> referenceAt(const QPoint &viewPos) const;
+    // A route point of a selected segment under `viewPos`: segment id and index.
+    std::optional<std::pair<QString, int>> routePointAt(const QPoint &viewPos) const;
+    // Asks for the length of the reference just drawn, then adds it.
+    void finishReference();
+    // Route tool: a click at `viewPos`, the line to the pointer, and the end in empty space
+    // at the last point clicked.
+    void routeClick(const QPoint &viewPos);
+    void previewRoute(const QPointF &to);
+    void finishRouteAtLastPoint();
+    // Ends the route on node `toId`.
+    void finishRoute(const QString &toId);
+    // Replaces the segment, measured again if it follows the photo, as one undo step.
+    void pushSegment(const LayoutSegment &updated, const QString &text);
+    void cancelPhotoDrags();
     // Segment drawn under `scenePos`, or empty. Segments in `skip`, or with an end in it,
     // are passed over.
     QString segmentAt(const QPointF &scenePos, const QSet<QString> &skip) const;
@@ -152,6 +204,14 @@ private:
     QString m_dragAccessory; // accessory id while it is dragged along its segment
     QPoint m_accessoryPress;
     std::optional<qreal> m_accessoryDrop; // curve parameter it would land at
+    QGraphicsPathItem *m_routePreview = nullptr;
+    QString m_routeStart; // node id while drawing a route
+    std::vector<QPointF> m_routePoints;
+    std::optional<PhotoReference> m_dragReference; // being drawn, or with an end dragged
+    ReferencePart m_dragReferenceEnd = ReferencePart::EndB;
+    std::optional<std::pair<QString, int>> m_dragRoutePoint;
+    std::optional<int> m_dragPhoto; // photoHandleAt() of the press
+    QPointF m_dragPhotoFrom;
     std::map<QString, QPointF> m_pressPositions;     // selected nodes at mouse press
     std::map<QString, QPointF> m_notePressPositions; // selected notes at mouse press
 };

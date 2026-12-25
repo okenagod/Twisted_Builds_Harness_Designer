@@ -188,6 +188,7 @@ void CanvasView::zoomToFit()
                 bounds |= item->sceneBoundingRect();
         }
     }
+    bounds |= backgroundBounds();
     if (bounds.isEmpty()) {
         resetTransform();
         centerOn(0, 0);

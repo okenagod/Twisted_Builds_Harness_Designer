@@ -19,6 +19,8 @@ inline constexpr QLatin1StringView kCablesEntry{"cables.json"};
 inline constexpr QLatin1StringView kSplicesEntry{"splices.json"};
 inline constexpr QLatin1StringView kFreeEndsEntry{"freeEnds.json"};
 inline constexpr QLatin1StringView kLayoutEntry{"layout.json"};
+inline constexpr QLatin1StringView kPhotoEntry{"layout-photo.json"};
+inline constexpr QLatin1StringView kPhotoImageEntry{"layout-photo.jpg"};
 inline constexpr QLatin1StringView kSchematicEntry{"schematic.json"};
 inline constexpr QLatin1StringView kLibraryEntry{"library.json"};
 inline constexpr QLatin1StringView kBomEntry{"bom.json"};

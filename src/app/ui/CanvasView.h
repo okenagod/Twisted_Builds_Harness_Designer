@@ -53,6 +53,8 @@ public:
 
 protected:
     void addSheetActions(QMenu &menu) const;
+    // What else to fit besides the items, in scene coordinates (e.g. a photo under them).
+    virtual QRectF backgroundBounds() const { return {}; }
     // How the inline editor was closed: Enter = Down, Shift+Enter = Up, Tab = Next,
     // Shift+Tab = Previous, focus loss = None. Esc cancels without a commit.
     enum class Nav { None, Down, Up, Next, Previous };

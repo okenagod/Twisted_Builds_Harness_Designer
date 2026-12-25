@@ -319,6 +319,9 @@ How the installers are built is described in [packaging/README.md](packaging/REA
 - **Keyboard:** in either editor, **]** / **[** move between items, arrow keys move the
   selection (**Shift** for bigger steps), **F2** renames, **Delete** deletes, **Esc** clears.
   Drawing wires and segments still needs a mouse.
+- **Measuring on a photo:** put a photo of e.g. the engine bay under the layout (**Place > Add Photo**),
+  size it with **Photo Size**, draw a reference over something of known size and click the route a loom
+  takes; the segment gets the estimated length. A photo has no depth, so leave some slack.
 - **Languages:** English and Czech, picked in Edit > Preferences; more can be added from a translation
   file, see [translations/README.md](translations/README.md).
 

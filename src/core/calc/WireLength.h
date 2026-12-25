@@ -202,7 +202,9 @@ struct Problem
         IncompletePremade, // itemId: a connector or wire that is left
         // Two connectors, or two splices, with the same label: "Wired to" and the build sheets
         // name them by label. A warning, on the later ones.
-        DuplicateLabel // itemId: the connector or splice
+        DuplicateLabel, // itemId: the connector or splice
+        // A segment measured on the layout photo whose reference is gone. A warning.
+        PhotoReferenceMissing // itemId: the segment
     };
     Kind kind;
     QString itemId; // wire, segment, connector, free end or cable id
@@ -236,7 +238,8 @@ void addSuppliedLengthProblems(const Harness &harness, const LayoutGraph &graph,
 // not suit their wires or housing (partProblems()), twisted cables whose routed conductors
 // do not all take the same route (the twist would split), and bought cables without a
 // jacket diameter; #16 the length check of supplied (pre-made) wires; heat shrink that does
-// not fit its splice, and pre-made parts with pieces missing.
+// not fit its splice, pre-made parts with pieces missing, and segments measured on the photo
+// with a reference that is gone.
 std::vector<Problem> findProblems(const Harness &harness, const Library &library, const ProblemOptions &options = {});
 
 } // namespace tbh::calc

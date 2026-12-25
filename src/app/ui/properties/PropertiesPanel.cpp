@@ -59,9 +59,9 @@ void PropertiesPanel::update()
     } else if (s.layoutSegments.size() == 1 && total == 1) {
         m_segment->setSegment(*s.layoutSegments.begin());
         setCurrentWidget(m_segment);
-    } else if (!s.layoutSegments.isEmpty() && total == s.layoutSegments.size() + s.layoutNodes.size()) {
-        // Several segments (and maybe the points between them, as a rubber band picks them
-        // up): one sleeving for all of them.
+    } else if (!s.layoutSegments.isEmpty() && total == layoutItems) {
+        // Several segments (and maybe the points and labels on them, as a rubber band picks
+        // them up): one sleeving and photo reference for all of them.
         m_segments->setSegments(s.layoutSegments);
         setCurrentWidget(m_segments);
     } else if (s.accessories.size() == 1 && total == 1) {

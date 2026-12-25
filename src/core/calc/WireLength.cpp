@@ -5,6 +5,7 @@
 
 #include "calc/Bundle.h"
 #include "calc/PartFit.h"
+#include "calc/PhotoMeasure.h"
 #include "model/Queries.h"
 
 #include <QCoreApplication>
@@ -643,6 +644,13 @@ std::vector<Problem> findProblems(const Harness &harness, const Library &library
             const QString name = s.label.isEmpty() ? Tr::tr("(unlabeled)") : s.label;
             add(Problem::Kind::SegmentWithoutLength, s.id,
                                 Tr::tr("Layout segment %1 has no length.").arg(name));
+        }
+        if (!s.photoReferenceId.isEmpty() && !measuredLengthMm(harness, s)) {
+            const QString name = s.label.isEmpty() ? Tr::tr("(unlabeled)") : s.label;
+            add(Problem::Kind::PhotoReferenceMissing, s.id,
+                Tr::tr("Layout segment %1 was measured on the photo with a reference that is gone; it keeps its "
+                       "last length, %2.")
+                    .arg(name, lengthText(harness, s.lengthMm)));
         }
     }
     for (const Cable &c : harness.cables) {

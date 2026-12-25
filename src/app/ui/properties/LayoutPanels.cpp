@@ -3,6 +3,7 @@
 
 #include "Document.h"
 #include "calc/Bundle.h"
+#include "calc/PhotoMeasure.h"
 #include "calc/Protection.h"
 #include "calc/WireLength.h"
 #include "commands/EntityCommands.h"
@@ -47,6 +48,11 @@ SegmentPanel::SegmentPanel(Document *document, QWidget *parent)
     , m_recommendation(new QLabel(this))
     , m_useRecommended(new QPushButton(tr("Use"), this))
     , m_addOnSleeving(new QCheckBox(tr("A&dded in this build (count in BOM)"), this))
+    , m_photo(new QGroupBox(tr("Measured on the Photo"), this))
+    , m_reference(new QComboBox(m_photo))
+    , m_photoExtra(new QLineEdit(m_photo))
+    , m_photoLength(new QLabel(m_photo))
+    , m_usePhotoLength(new QPushButton(tr("Use Measured Length"), m_photo))
     , m_layers(new QListWidget(this))
     , m_layerForm(new QWidget(this))
     , m_layerSleeving(new QComboBox(m_layerForm))
@@ -97,6 +103,33 @@ SegmentPanel::SegmentPanel(Document *document, QWidget *parent)
                                    "factory harness's own and is left out of the BOM. Check this when the "
                                    "build adds it, e.g. over a cut and splice into the factory harness."));
     sleevingForm->addRow(m_addOnSleeving);
+
+    m_reference->setAccessibleName(tr("Photo reference"));
+    m_reference->setToolTip(tr("The reference length that gives the photo's scale here. Pick one about as far "
+                               "from the camera as this segment."));
+    m_photoExtra->setAccessibleName(tr("Length not visible on the photo"));
+    m_photoExtra->setPlaceholderText(tr("0"));
+    m_photoExtra->setToolTip(tr("Added to the measured length, e.g. for a part behind the engine or a run "
+                                "towards the camera."));
+    m_photoLength->setWordWrap(true);
+    auto *photoForm = new QFormLayout(m_photo);
+    photoForm->addRow(tr("Reference:"), m_reference);
+    photoForm->addRow(tr("Hidden part:"), m_photoExtra);
+    photoForm->addRow(m_photoLength);
+    photoForm->addRow(m_usePhotoLength);
+    connect(m_reference, &QComboBox::activated, this, &SegmentPanel::commitPhoto);
+    connect(m_photoExtra, &QLineEdit::editingFinished, this, &SegmentPanel::commitPhoto);
+    connect(m_usePhotoLength, &QPushButton::clicked, this, [this] {
+        HarnessModel *model = m_document->model();
+        const LayoutSegment *current = model->find<LayoutSegment>(m_id);
+        const auto measured = current ? calc::measuredLengthMm(model->harness(), *current) : std::nullopt;
+        if (!measured)
+            return;
+        LayoutSegment updated = *current;
+        updated.lengthMm = *measured;
+        m_document->undoStack()->push(
+            new UpdateEntityCommand<LayoutSegment>(model, updated, tr("Use measured length")));
+    });
 
     // Protection layers over the sleeving.
     auto *layers = new QGroupBox(tr("Extra Layers"), this);
@@ -150,6 +183,7 @@ SegmentPanel::SegmentPanel(Document *document, QWidget *parent)
 
     auto *layout = new QVBoxLayout(this);
     layout->addLayout(form);
+    layout->addWidget(m_photo);
     layout->addWidget(sleeving);
     layout->addWidget(layers);
     layout->addWidget(m_wireCount);
@@ -186,6 +220,7 @@ SegmentPanel::SegmentPanel(Document *document, QWidget *parent)
             if (isVisible())
                 refresh();
         });
+    connect(model, &HarnessModel::photoChanged, this, &SegmentPanel::refresh);
     connect(model, &HarnessModel::infoChanged, this, &SegmentPanel::refresh);
     connect(model, &HarnessModel::settingsChanged, this, &SegmentPanel::refresh);
     connect(model, &HarnessModel::libraryChanged, this, &SegmentPanel::refresh);
@@ -320,6 +355,65 @@ void SegmentPanel::refresh()
     }
     m_useRecommended->setEnabled(!m_recommendedId.isEmpty() && m_recommendedId != s->sleevingId);
     refreshLayers(*s, bundle.diameterMm);
+    refreshPhoto(*s);
+}
+
+void SegmentPanel::refreshPhoto(const LayoutSegment &segment)
+{
+    const Harness &h = m_document->model()->harness();
+    const Units units = h.info.units;
+    m_photo->setVisible(h.photo.has_value());
+    if (!h.photo)
+        return;
+    const QSignalBlocker b1(m_reference), b2(m_photoExtra);
+    m_reference->clear();
+    m_reference->addItem(tr("Not measured on the photo"), QString());
+    for (const PhotoReference &r : h.photo->references)
+        m_reference->addItem(tr("%1: %2").arg(r.name, formatLength(r.lengthMm, units)), r.id);
+    if (!segment.photoReferenceId.isEmpty() && m_reference->findData(segment.photoReferenceId) < 0)
+        m_reference->addItem(tr("(deleted reference)"), segment.photoReferenceId);
+    m_reference->setCurrentIndex(m_reference->findData(segment.photoReferenceId));
+    const bool measuredHere = !segment.photoReferenceId.isEmpty();
+    m_photoExtra->setEnabled(measuredHere);
+    m_photoExtra->setText(segment.photoExtraMm != 0 ? formatLength(segment.photoExtraMm, units, false) : QString());
+    const auto measured = calc::measuredLengthMm(h, segment);
+    const bool follows = calc::followsPhoto(h, segment);
+    m_usePhotoLength->setVisible(measured && !follows);
+    m_photoLength->setVisible(measuredHere);
+    if (!measured)
+        m_photoLength->setText(tr("Its reference is gone, so the length no longer follows the photo. Pick another one."));
+    else if (follows)
+        m_photoLength->setText(tr("An estimate: a photo does not show depth. The length follows the route; type "
+                                  "another length above to replace it."));
+    else
+        m_photoLength->setText(tr("The photo says %1; the length above was typed.").arg(formatLength(*measured, units)));
+}
+
+void SegmentPanel::commitPhoto()
+{
+    HarnessModel *model = m_document->model();
+    const LayoutSegment *current = model->find<LayoutSegment>(m_id);
+    if (!current)
+        return;
+    const Units units = model->harness().info.units;
+    LayoutSegment updated = *current;
+    updated.photoReferenceId = m_reference->currentData().toString();
+    const QString shown =
+        current->photoExtraMm != 0 ? formatLength(current->photoExtraMm, units, false) : QString();
+    if (const QString text = m_photoExtra->text().trimmed(); text != shown) {
+        if (text.isEmpty())
+            updated.photoExtraMm = 0;
+        else if (const auto mm = readTypedLength(m_photoExtra, units))
+            updated.photoExtraMm = *mm;
+    }
+    if (updated.photoReferenceId.isEmpty())
+        updated.photoExtraMm = 0; // the length stays as an entered one
+    if (updated == *current) {
+        refresh(); // put back text that did not parse
+        return;
+    }
+    updated.lengthMm = calc::measuredLengthMm(model->harness(), updated).value_or(updated.lengthMm);
+    m_document->undoStack()->push(new UpdateEntityCommand<LayoutSegment>(model, updated, tr("Measure on the photo")));
 }
 
 namespace {
@@ -350,6 +444,10 @@ QString nodeName(const Harness &h, const QString &nodeId)
 
 // ---- SegmentsSleevingPanel -----------------------------------------------------------
 
+namespace {
+const QString kNearestReference = QStringLiteral("*nearest"); // no reference id: those are UUIDs
+}
+
 SegmentsSleevingPanel::SegmentsSleevingPanel(Document *document, QWidget *parent)
     : QWidget(parent)
     , m_document(document)
@@ -361,7 +459,25 @@ SegmentsSleevingPanel::SegmentsSleevingPanel(Document *document, QWidget *parent
     , m_fit(new QLabel(this))
     , m_recommendation(new QLabel(this))
     , m_useRecommended(new QPushButton(tr("Use Recommended Size"), this))
+    , m_photo(new QGroupBox(tr("Measured on the Photo"), this))
+    , m_reference(new QComboBox(m_photo))
+    , m_photoState(new QLabel(m_photo))
+    , m_useMeasured(new QPushButton(tr("Use Measured Lengths"), m_photo))
 {
+    m_reference->setObjectName(QStringLiteral("segmentsReference"));
+    m_reference->setAccessibleName(tr("Photo reference for the selected segments"));
+    m_reference->setToolTip(tr("Measures all the selected segments on the photo with this reference. Lengths already "
+                               "typed stay until you press Use Measured Lengths."));
+    m_photoState->setObjectName(QStringLiteral("segmentsPhotoState"));
+    m_photoState->setWordWrap(true);
+    m_useMeasured->setObjectName(QStringLiteral("segmentsUseMeasured"));
+    auto *photoForm = new QFormLayout(m_photo);
+    photoForm->addRow(tr("Reference:"), m_reference);
+    photoForm->addRow(m_photoState);
+    photoForm->addRow(m_useMeasured);
+    connect(m_reference, &QComboBox::activated, this,
+            [this] { assignReference(m_reference->currentData().toString()); });
+    connect(m_useMeasured, &QPushButton::clicked, this, &SegmentsSleevingPanel::useMeasuredLengths);
     m_family->setAccessibleName(tr("Sleeving type for the selected segments"));
     m_size->setAccessibleName(tr("Sleeving size for the selected segments"));
     m_family->setObjectName(QStringLiteral("segmentsSleevingFamily"));
@@ -393,6 +509,7 @@ SegmentsSleevingPanel::SegmentsSleevingPanel(Document *document, QWidget *parent
     auto *layout = new QVBoxLayout(this);
     layout->addWidget(m_summary);
     layout->addWidget(m_bundle);
+    layout->addWidget(m_photo);
     layout->addWidget(sleeving);
     layout->addWidget(hint);
     layout->addStretch();
@@ -416,6 +533,7 @@ SegmentsSleevingPanel::SegmentsSleevingPanel(Document *document, QWidget *parent
                 refresh();
         });
     connect(model, &HarnessModel::infoChanged, this, &SegmentsSleevingPanel::refresh);
+    connect(model, &HarnessModel::photoChanged, this, &SegmentsSleevingPanel::refresh);
     connect(model, &HarnessModel::settingsChanged, this, &SegmentsSleevingPanel::refresh);
     connect(model, &HarnessModel::libraryChanged, this, &SegmentsSleevingPanel::refresh);
 }
@@ -446,6 +564,94 @@ void SegmentsSleevingPanel::assignSleeving(const QString &sleevingId)
     }
 }
 
+void SegmentsSleevingPanel::assignReference(const QString &referenceId)
+{
+    if (referenceId.isNull())
+        return; // the "different references" line
+    HarnessModel *model = m_document->model();
+    {
+        UndoBatch batch(m_document->undoStack(), tr("Measure %n segment(s) on the photo", nullptr, int(m_ids.size())));
+        for (const QString &id : std::as_const(m_ids)) {
+            const LayoutSegment *current = model->find<LayoutSegment>(id);
+            if (!current)
+                continue;
+            const Harness &h = model->harness();
+            LayoutSegment updated = *current;
+            updated.photoReferenceId = referenceId;
+            if (referenceId == kNearestReference) {
+                const LayoutNode *a = model->find<LayoutNode>(current->nodeA);
+                const LayoutNode *b = model->find<LayoutNode>(current->nodeB);
+                const PhotoReference *nearest =
+                    a && b ? calc::nearestReference(h, calc::splitRoute(a->position, b->position, current->via, 0.5).point)
+                           : nullptr;
+                if (!nearest)
+                    continue;
+                updated.photoReferenceId = nearest->id;
+            }
+            if (updated.photoReferenceId.isEmpty())
+                updated.photoExtraMm = 0; // the length stays as an entered one
+            else if (current->lengthMm <= 0 || calc::followsPhoto(h, *current))
+                updated.lengthMm = calc::measuredLengthMm(h, updated).value_or(current->lengthMm);
+            if (updated != *current)
+                batch.push(std::make_unique<UpdateEntityCommand<LayoutSegment>>(model, updated, QString()));
+        }
+    }
+    refresh();
+}
+
+void SegmentsSleevingPanel::useMeasuredLengths()
+{
+    HarnessModel *model = m_document->model();
+    UndoBatch batch(m_document->undoStack(), tr("Use measured lengths"));
+    for (const QString &id : std::as_const(m_ids)) {
+        const LayoutSegment *current = model->find<LayoutSegment>(id);
+        const auto measured = current ? calc::measuredLengthMm(model->harness(), *current) : std::nullopt;
+        if (!measured || calc::followsPhoto(model->harness(), *current))
+            continue;
+        LayoutSegment updated = *current;
+        updated.lengthMm = *measured;
+        batch.push(std::make_unique<UpdateEntityCommand<LayoutSegment>>(model, updated, QString()));
+    }
+}
+
+void SegmentsSleevingPanel::refreshPhoto(const std::vector<const LayoutSegment *> &segments)
+{
+    const Harness &h = m_document->model()->harness();
+    m_photo->setVisible(h.photo.has_value());
+    if (!h.photo)
+        return;
+    const QSignalBlocker blocker(m_reference);
+    m_reference->clear();
+    QString common = segments.front()->photoReferenceId;
+    int measured = 0, typed = 0;
+    bool mixed = false;
+    for (const LayoutSegment *s : segments) {
+        mixed = mixed || s->photoReferenceId != common;
+        if (calc::followsPhoto(h, *s))
+            ++measured;
+        else if (calc::measuredLengthMm(h, *s))
+            ++typed;
+    }
+    if (mixed)
+        m_reference->addItem(tr("(different references)"), QVariant());
+    m_reference->addItem(tr("Not measured on the photo"), QStringLiteral(""));
+    if (h.photo->references.size() > 1)
+        m_reference->addItem(tr("The nearest to each segment"), kNearestReference);
+    for (const PhotoReference &r : h.photo->references)
+        m_reference->addItem(tr("%1: %2").arg(r.name, formatLength(r.lengthMm, h.info.units)), r.id);
+    if (!mixed && !common.isEmpty() && m_reference->findData(common) < 0)
+        m_reference->addItem(tr("(deleted reference)"), common);
+    m_reference->setCurrentIndex(mixed ? 0 : m_reference->findData(common.isEmpty() ? QStringLiteral("") : common));
+    QStringList lines;
+    if (measured)
+        lines << tr("%n segment(s) have the measured length.", nullptr, measured);
+    if (typed)
+        lines << tr("%n segment(s) keep a typed length that differs from the photo.", nullptr, typed);
+    m_photoState->setText(lines.join(u'\n'));
+    m_photoState->setVisible(!lines.isEmpty());
+    m_useMeasured->setVisible(typed > 0);
+}
+
 void SegmentsSleevingPanel::refresh()
 {
     const Harness &h = m_document->model()->harness();
@@ -470,6 +676,7 @@ void SegmentsSleevingPanel::refresh()
     if (withoutLength)
         summary += QLatin1Char(' ') + tr("%n of them have no length yet.", nullptr, withoutLength);
     m_summary->setText(summary);
+    refreshPhoto(segments);
 
     // Bundles: the largest decides the size; each is checked against the sleeving.
     const auto usage = calc::wiresBySegment(h, calc::LayoutGraph(h));

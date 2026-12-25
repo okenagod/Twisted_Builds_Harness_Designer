@@ -68,6 +68,121 @@ class TestCommands : public QObject
     Q_OBJECT
 
 private slots:
+    void joinsTwoSegmentsIntoOne()
+    {
+        // a at 0, point p at 100, b at 300, drawn a <- p (backwards) and b <- p. 40 + 60 mm.
+        // A label 10 mm from p on the first is 30 mm from a; one 20 mm from p on the second is
+        // 40 + 20 = 60 mm from a.
+        Harness h;
+        auto node = [&](const QString &id, double x) {
+            LayoutNode n;
+            n.id = id;
+            n.position = {x, 0};
+            h.layoutNodes.push_back(n);
+        };
+        node(u"a"_s, 0);
+        node(u"p"_s, 100);
+        node(u"b"_s, 300);
+        LayoutSegment s1, s2;
+        s1.id = u"s1"_s;
+        s1.nodeA = u"p"_s;
+        s1.nodeB = u"a"_s;
+        s1.lengthMm = 40;
+        s1.via = {QPointF(80, 5), QPointF(20, 5)};
+        s2.id = u"s2"_s;
+        s2.nodeA = u"p"_s;
+        s2.nodeB = u"b"_s;
+        s2.lengthMm = 60;
+        s2.label = u"rail"_s;
+        h.layoutSegments = {s1, s2};
+        LayoutAccessory l1, l2;
+        l1.id = u"l1"_s;
+        l1.segmentId = u"s1"_s;
+        l1.offsetMm = 10;
+        l2.id = u"l2"_s;
+        l2.segmentId = u"s2"_s;
+        l2.offsetMm = 20;
+        h.accessories = {l1, l2};
+        HarnessModel model;
+        model.reset(h);
+        QUndoStack stack;
+        QVERIFY(!joinSegmentsAt(&model, u"a"_s)); // one segment only
+        stack.push(joinSegmentsAt(&model, u"p"_s).release());
+        QCOMPARE(model.harness().layoutSegments.size(), size_t(1));
+        const LayoutSegment &joined = model.harness().layoutSegments[0];
+        QCOMPARE(joined.nodeA, u"a"_s);
+        QCOMPARE(joined.nodeB, u"b"_s);
+        QCOMPARE(joined.lengthMm, 100.0);
+        QCOMPARE(joined.label, u"rail"_s);
+        QCOMPARE(joined.via, (std::vector<QPointF>{{20, 5}, {80, 5}, {100, 0}}));
+        QCOMPARE(model.harness().accessories[0].offsetMm, 30.0);
+        QCOMPARE(model.harness().accessories[1].offsetMm, 60.0);
+        QCOMPARE(model.harness().accessories[1].segmentId, u"s1"_s);
+        QString error;
+        QVERIFY2(io::deserializeHarness(io::serializeHarness(model.harness()), &error), qPrintable(error));
+        stack.undo();
+        QVERIFY(model.harness() == h);
+        // Sleeving that ends at the point: it stays.
+        h.layoutSegments[0].sleevingId = u"braid"_s;
+        model.reset(h);
+        QVERIFY(!joinSegmentsAt(&model, u"p"_s));
+    }
+
+    void removesASpliceButKeepsItsWires()
+    {
+        Harness h;
+        Connector c;
+        c.id = u"c"_s;
+        for (int i = 0; i < 3; ++i) {
+            Pin pin;
+            pin.id = u"p%1"_s.arg(i);
+            c.pins.push_back(pin);
+        }
+        h.connectors = {c};
+        Splice splice;
+        splice.id = u"s"_s;
+        h.splices = {splice};
+        for (int i = 0; i < 3; ++i) {
+            Wire w;
+            w.id = u"w%1"_s.arg(i);
+            w.endA = PinRef{u"c"_s, u"p%1"_s.arg(i)};
+            w.endB = SpliceRef{u"s"_s};
+            h.wires.push_back(w);
+        }
+        h.schematic.placements[u"s"_s].position = {200, 100};
+        LayoutNode n;
+        n.id = u"n"_s;
+        n.type = LayoutNodeType::Splice;
+        n.refId = u"s"_s;
+        h.layoutNodes = {n};
+        HarnessModel model;
+        model.reset(h);
+        QUndoStack stack;
+        QVERIFY(!separateSplice(&model, u"nothing"_s));
+        stack.push(separateSplice(&model, u"s"_s).release());
+        const Harness &now = model.harness();
+        QVERIFY(now.splices.empty());
+        QCOMPARE(now.wires.size(), size_t(3));
+        QCOMPARE(now.freeEnds.size(), size_t(3));
+        QCOMPARE(now.layoutNodes[0].sharedRefIds.size(), size_t(2)); // all at the splice's point
+        QSet<double> heights;
+        for (const Wire &w : now.wires) {
+            const auto *end = std::get_if<FreeEndRef>(&w.endB);
+            QVERIFY(end);
+            QCOMPARE(model.placement(end->freeEndId)->position.x(), 200.0);
+            heights << model.placement(end->freeEndId)->position.y();
+        }
+        QCOMPARE(heights, (QSet<double>{100, 140, 180}));
+        QString error;
+        QVERIFY2(io::deserializeHarness(io::serializeHarness(now), &error), qPrintable(error));
+        // Attached to a pin, a wire leaves no stray end behind.
+        stack.push(setWireEnd(&model, u"w0"_s, true, PinRef{u"c"_s, u"p1"_s}, WireLead::Auto).release());
+        QCOMPARE(now.freeEnds.size(), size_t(2));
+        stack.undo();
+        stack.undo();
+        QVERIFY(now == h);
+    }
+
     void initTestCase()
     {
         // Keep tests away from the user's real settings.

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "io/FileRetry.h"
 #include "io/TbhFile.h"
 
 #include "io/FileFormat.h"
@@ -85,16 +86,18 @@ bool writeTbhFile(const QString &path, const Harness &harness, QString *error)
     if (!archive)
         return false;
 
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly)) {
+    const auto write = [&] {
+        QSaveFile file(path);
+        if (file.open(QIODevice::WriteOnly) && file.write(*archive) == archive->size() && file.commit())
+            return true;
         setError(error, Tr::tr("Could not write \"%1\": %2").arg(path, file.errorString()));
         return false;
-    }
-    if (file.write(*archive) != archive->size() || !file.commit()) {
-        setError(error, Tr::tr("Could not write \"%1\": %2").arg(path, file.errorString()));
-        return false;
-    }
-    return true;
+    };
+#ifdef Q_OS_WIN
+    return retryBriefly(write);
+#else
+    return write(); // files are not locked there
+#endif
 }
 
 } // namespace tbh::io
