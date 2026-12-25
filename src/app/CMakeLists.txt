@@ -146,3 +146,19 @@ qt_add_translations(TARGETS tbh_app_lib
     TS_FILE_BASE twisted-harness-designer
     TS_FILE_DIR "${PROJECT_SOURCE_DIR}/translations"
     PLURALS_TS_FILE "${PROJECT_SOURCE_DIR}/translations/twisted-harness-designer_en.ts")
+
+# Qt's own texts (standard buttons and dialogs) for the same languages, also under :/i18n:
+# macdeployqt copies no translations, and windeployqt writes them under another name.
+get_filename_component(tbh_qt_translations "${QT6_INSTALL_TRANSLATIONS}" ABSOLUTE BASE_DIR "${QT6_INSTALL_PREFIX}")
+foreach(language IN LISTS QT_I18N_TRANSLATED_LANGUAGES)
+    set(tbh_qt_catalog "${tbh_qt_translations}/qtbase_${language}.qm")
+    if(EXISTS "${tbh_qt_catalog}")
+        list(APPEND tbh_qt_catalogs "${tbh_qt_catalog}")
+    else()
+        message(WARNING "No Qt translation ${tbh_qt_catalog}: standard buttons stay English in \"${language}\".")
+    endif()
+endforeach()
+if(tbh_qt_catalogs)
+    qt_add_resources(tbh_app_lib "tbh_qt_translations"
+        PREFIX "/i18n" BASE "${tbh_qt_translations}" FILES ${tbh_qt_catalogs})
+endif()

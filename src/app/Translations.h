@@ -12,7 +12,8 @@ namespace tbh::app {
 // system language): Qt's own strings (standard buttons and dialogs) when available, and the
 // app's strings. English is the source language; its catalog only supplies plural forms
 // ("1 wire" / "2 wires") and is used whenever no catalog exists for the language.
-// A catalog in translationsFolder() is used before the built-in one of the same language.
+// A catalog in translationsFolder() goes before the built-in one of the same language, which
+// fills in what it lacks.
 void installTranslators(QCoreApplication &app, const QString &language = {});
 
 // Codes ("cs", "en", "pt_BR") of the languages there is a catalog for: built in, or added to

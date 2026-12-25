@@ -45,6 +45,7 @@ language. Delete it there to go back to the built-in one. Add only files from pe
 
    This writes `translations/twisted-harness-designer_de.ts`.
 3. Translate it as above, then build. Preferences offers it by itself.
+   Qt's own texts (OK, Cancel, print dialog) for it are built in when Qt has them.
 4. Add the language to `menusHaveNoRepeatedMnemonics_data` and `builtInLanguages` in
    `tests/app/tst_translations.cpp`. The test also checks the placeholders of every `.ts` file here.
 

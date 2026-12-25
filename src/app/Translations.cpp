@@ -47,17 +47,15 @@ QStringList codesIn(const QString &folder)
     return codes;
 }
 
-// The first of `folders` that has a catalog for `locale` (or a wider one: cs for cs_CZ).
-void install(QCoreApplication &app, const QLocale &locale, const QString &base, const QStringList &folders)
+// The catalog for `locale` (or a wider one: cs for cs_CZ) in `folder`, if there is one.
+bool install(QCoreApplication &app, const QLocale &locale, const QString &base, const QString &folder)
 {
     auto translator = std::make_unique<QTranslator>();
-    for (const QString &folder : folders) {
-        if (translator->load(locale, base, QStringLiteral("_"), folder)) {
-            translator->setParent(&app);
-            QCoreApplication::installTranslator(translator.release());
-            return;
-        }
-    }
+    if (!translator->load(locale, base, QStringLiteral("_"), folder))
+        return false;
+    translator->setParent(&app);
+    QCoreApplication::installTranslator(translator.release());
+    return true;
 }
 
 } // namespace
@@ -69,11 +67,17 @@ QString translationsFolder()
 
 void installTranslators(QCoreApplication &app, const QString &language)
 {
-    // The first translator installed is asked last: English fills in what is missing.
-    install(app, QLocale(QLocale::English), kBase, {kBuiltIn});
+    // Each translator is asked before those installed earlier, which fill in what it lacks.
+    install(app, QLocale(QLocale::English), kBase, kBuiltIn);
     const QLocale locale = language.isEmpty() ? QLocale() : QLocale(language);
-    install(app, locale, QStringLiteral("qtbase"), {QLibraryInfo::path(QLibraryInfo::TranslationsPath)});
-    install(app, locale, kBase, {translationsFolder(), kBuiltIn});
+    // Qt's own texts: built in for the built-in languages, else as Qt was installed with the
+    // program (windeployqt writes qt_xx.qm where the other systems have qtbase_xx.qm).
+    const QString qtbase = QStringLiteral("qtbase");
+    const QString qtFolder = QLibraryInfo::path(QLibraryInfo::TranslationsPath);
+    if (!install(app, locale, qtbase, kBuiltIn) && !install(app, locale, qtbase, qtFolder))
+        install(app, locale, QStringLiteral("qt"), qtFolder);
+    install(app, locale, kBase, kBuiltIn);
+    install(app, locale, kBase, translationsFolder());
 }
 
 QStringList availableLanguages()

@@ -117,6 +117,14 @@ private Q_SLOTS:
         QCOMPARE(MainWindow::tr("%n item(s) selected", nullptr, 5), u"5 items selected"_s);
     }
 
+    // Built in, so that they are Czech in every package whatever the deploy tool copies.
+    void standardButtonsAreBuiltIn()
+    {
+        QTranslator catalog;
+        QVERIFY(catalog.load(u":/i18n/qtbase_cs.qm"_s));
+        QCOMPARE(catalog.translate("QPlatformTheme", "Cancel"), u"Zrušit"_s);
+    }
+
     void preferencesKeepTheLanguage()
     {
         QCOMPARE(preferences::language(), QString()); // the system's
