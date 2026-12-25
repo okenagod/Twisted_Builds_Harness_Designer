@@ -1838,6 +1838,18 @@ void SchematicView::contextMenuEvent(QContextMenuEvent *event)
         menu.addAction(tr("Ungroup Cable"), this, [this] { deleteSelection(); });
         menu.addSeparator();
     }
+    if (item && item->type() == SpliceItemType) {
+        const QString spliceId = static_cast<SpliceItem *>(item)->id();
+        QAction *separate = menu.addAction(tr("Remove Splice, Keep Wires"), this, [this, spliceId] {
+            if (auto command = separateSplice(m_document->model(), spliceId)) {
+                m_document->undoStack()->push(command.release());
+                emit statusMessage(tr("Each wire now has an end of its own: select a wire and drag its end to a pin, "
+                                      "splice or lead."));
+            }
+        });
+        separate->setEnabled(!wiresOnSplice(m_document->model()->harness(), spliceId).empty());
+        menu.addSeparator();
+    }
     if (item && item->type() == FreeEndItemType
         && static_cast<FreeEndItem *>(item)->freeEnd().kind == FreeEndKind::Cut) {
         const QString freeEndId = static_cast<FreeEndItem *>(item)->id();

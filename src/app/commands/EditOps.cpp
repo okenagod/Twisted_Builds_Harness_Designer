@@ -887,6 +887,185 @@ std::unique_ptr<QUndoCommand> mergeBranchInto(HarnessModel *model, const QString
     return macro;
 }
 
+namespace {
+
+// Clears manual routes through any of `segments`.
+void clearRoutesThrough(HarnessModel *model, const QSet<QString> &segments, QUndoCommand *parent)
+{
+    for (const Wire &w : model->harness().wires) {
+        if (std::none_of(w.routeSegmentIds.begin(), w.routeSegmentIds.end(),
+                         [&](const QString &id) { return segments.contains(id); }))
+            continue;
+        Wire updated = w;
+        updated.routeSegmentIds.clear();
+        new UpdateEntityCommand<Wire>(model, std::move(updated), {}, parent);
+    }
+}
+
+} // namespace
+
+std::unique_ptr<QUndoCommand> detachSegments(HarnessModel *model, const QString &nodeId,
+                                             const QSet<QString> &segmentIds, QSet<QString> *newNodeIds)
+{
+    const Harness &h = model->harness();
+    const LayoutNode *node = model->find<LayoutNode>(nodeId);
+    if (!node)
+        return nullptr;
+    const std::vector<const LayoutSegment *> legs = segmentsOn(h, nodeId);
+    std::vector<const LayoutSegment *> detached;
+    for (const LayoutSegment *s : legs) {
+        if (segmentIds.contains(s->id))
+            detached.push_back(s);
+    }
+    const bool bare = node->type == LayoutNodeType::Branch;
+    if (detached.empty() || (bare && legs.size() == 1))
+        return nullptr; // nothing holds it there
+    auto macro = std::make_unique<QUndoCommand>(Tr::tr("Detach segments"));
+    clearRoutesThrough(model, segmentIds, macro.get());
+    for (const LayoutSegment *s : detached) {
+        const LayoutNode *other = model->find<LayoutNode>(s->nodeA == nodeId ? s->nodeB : s->nodeA);
+        if (!other)
+            continue;
+        // Towards the next point it is drawn through.
+        QPointF towards = other->position;
+        if (!s->via.empty())
+            towards = s->nodeA == nodeId ? s->via.front() : s->via.back();
+        const QPointF way = towards - node->position;
+        const double distance = std::hypot(way.x(), way.y());
+        LayoutNode end;
+        end.id = newId();
+        end.position = distance > 0 ? node->position + way * std::min(40.0 / distance, 0.4)
+                                    : node->position + QPointF(0, 40);
+        LayoutSegment updated = *s;
+        (updated.nodeA == nodeId ? updated.nodeA : updated.nodeB) = end.id;
+        if (newNodeIds)
+            newNodeIds->insert(end.id);
+        new AddEntityCommand<LayoutNode>(model, std::move(end), {}, {}, macro.get());
+        new UpdateEntityCommand<LayoutSegment>(model, std::move(updated), {}, macro.get());
+    }
+    if (bare && detached.size() == legs.size())
+        new RemoveEntityCommand<LayoutNode>(model, nodeId, {}, macro.get());
+    return macro;
+}
+
+std::unique_ptr<QUndoCommand> joinSegmentsAt(HarnessModel *model, const QString &nodeId)
+{
+    const Harness &h = model->harness();
+    const LayoutNode *node = model->find<LayoutNode>(nodeId);
+    const std::vector<const LayoutSegment *> legs = segmentsOn(h, nodeId);
+    if (!node || node->type != LayoutNodeType::Branch || legs.size() != 2)
+        return nullptr;
+    const LayoutSegment &a = *legs[0];
+    const LayoutSegment &b = *legs[1];
+    const QString farA = a.nodeA == nodeId ? a.nodeB : a.nodeA;
+    const QString farB = b.nodeA == nodeId ? b.nodeB : b.nodeA;
+    if (farA == farB || farA == nodeId || farB == nodeId || a.sleevingId != b.sleevingId
+        || a.sleevingCoverage != b.sleevingCoverage || a.addOnSleeving != b.addOnSleeving
+        || !a.protectionLayers.empty() || !b.protectionLayers.empty())
+        return nullptr;
+    const bool aEndsHere = a.nodeB == nodeId; // else it starts here and is turned around
+    const bool bStartsHere = b.nodeA == nodeId;
+    const bool haveLengths = a.lengthMm > 0 && b.lengthMm > 0;
+
+    LayoutSegment joined = a;
+    joined.nodeA = farA;
+    joined.nodeB = farB;
+    joined.lengthMm = haveLengths ? a.lengthMm + b.lengthMm : 0;
+    joined.bend.reset();
+    joined.via = a.via;
+    if (!aEndsHere)
+        std::reverse(joined.via.begin(), joined.via.end());
+    joined.via.push_back(node->position);
+    if (bStartsHere)
+        joined.via.insert(joined.via.end(), b.via.begin(), b.via.end());
+    else
+        joined.via.insert(joined.via.end(), b.via.rbegin(), b.via.rend());
+    if (joined.label.isEmpty())
+        joined.label = b.label;
+    if (joined.photoReferenceId.isEmpty())
+        joined.photoReferenceId = b.photoReferenceId;
+    joined.photoExtraMm = a.photoExtraMm + b.photoExtraMm;
+
+    auto macro = std::make_unique<QUndoCommand>(Tr::tr("Join segments"));
+    clearRoutesThrough(model, {a.id, b.id}, macro.get());
+    for (const LayoutAccessory &accessory : h.accessories) {
+        LayoutAccessory moved = accessory;
+        if (accessory.segmentId == a.id)
+            moved.offsetMm = aEndsHere ? accessory.offsetMm : std::max(0.0, a.lengthMm - accessory.offsetMm);
+        else if (accessory.segmentId == b.id)
+            moved.offsetMm = a.lengthMm
+                             + (bStartsHere ? accessory.offsetMm : std::max(0.0, b.lengthMm - accessory.offsetMm));
+        else
+            continue;
+        moved.segmentId = a.id;
+        if (!haveLengths)
+            moved.offsetMm = 0; // no length to be along
+        if (moved != accessory)
+            new UpdateEntityCommand<LayoutAccessory>(model, std::move(moved), {}, macro.get());
+    }
+    const QString gone = b.id;
+    new UpdateEntityCommand<LayoutSegment>(model, std::move(joined), {}, macro.get());
+    new RemoveEntityCommand<LayoutSegment>(model, gone, {}, macro.get());
+    new RemoveEntityCommand<LayoutNode>(model, nodeId, {}, macro.get());
+    return macro;
+}
+
+std::unique_ptr<QUndoCommand> separateSplice(HarnessModel *model, const QString &spliceId)
+{
+    if (!model->find<Splice>(spliceId))
+        return nullptr;
+    const Harness &h = model->harness();
+    auto macro = std::make_unique<QUndoCommand>(Tr::tr("Separate wires"));
+    const SchematicPlacement *at = model->placement(spliceId);
+    std::vector<QString> ends;
+    for (const Wire &w : h.wires) {
+        Wire updated = w;
+        for (WireEnd *wireEnd : {&updated.endA, &updated.endB}) {
+            const auto *splice = std::get_if<SpliceRef>(wireEnd);
+            if (!splice || splice->spliceId != spliceId)
+                continue;
+            FreeEnd end;
+            end.id = newId();
+            end.kind = FreeEndKind::Cut; // goes away once its wire is attached to something else
+            *wireEnd = FreeEndRef{end.id};
+            Placements placements;
+            if (at) {
+                const QPointF below(0, 40.0 * double(ends.size()));
+                SchematicPlacement placement = *at;
+                placement.position += below;
+                for (auto &[sheet, position] : placement.alsoOn)
+                    position += below;
+                placements[end.id] = placement;
+            }
+            ends.push_back(end.id);
+            new AddEntityCommand<FreeEnd>(model, std::move(end), std::move(placements), {}, macro.get());
+        }
+        if (updated != w)
+            new UpdateEntityCommand<Wire>(model, std::move(updated), {}, macro.get());
+    }
+    // The ends stay where the splice was in the layout, so routes and lengths do too.
+    for (const LayoutNode &n : h.layoutNodes) {
+        std::vector<QString> held;
+        if (!n.refId.isEmpty())
+            held.push_back(n.refId);
+        held.insert(held.end(), n.sharedRefIds.begin(), n.sharedRefIds.end());
+        const auto it = std::find(held.begin(), held.end(), spliceId);
+        if (it == held.end())
+            continue;
+        held.insert(held.erase(it), ends.begin(), ends.end());
+        LayoutNode node = n;
+        node.refId = held.empty() ? QString() : held.front();
+        node.sharedRefIds.assign(held.empty() ? held.end() : held.begin() + 1, held.end());
+        if (held.empty())
+            node.type = LayoutNodeType::Branch;
+        else
+            node.type = model->find<Splice>(node.refId) ? LayoutNodeType::Splice : LayoutNodeType::FlyingLead;
+        new UpdateEntityCommand<LayoutNode>(model, std::move(node), {}, macro.get());
+    }
+    new RemoveEntityCommand<Splice>(model, spliceId, {}, macro.get());
+    return macro;
+}
+
 std::unique_ptr<QUndoCommand> setWireEnd(HarnessModel *model, const QString &wireId, bool endB,
                                          const WireEnd &newEnd, WireLead lead)
 {

@@ -103,6 +103,24 @@ std::unique_ptr<QUndoCommand> setNoteText(HarnessModel *model, const QString &no
 std::unique_ptr<QUndoCommand> mergeBranchInto(HarnessModel *model, const QString &branchId,
                                               const QString &intoId);
 
+// Takes the ends of `segmentIds` off node `nodeId` without deleting anything else: each gets
+// an end point of its own, a little way along it, that can be dragged onto another point. The
+// segments keep their lengths. A branch point left without segments goes. Manual routes through
+// the segments fall back to automatic. Null when that would change nothing. The new points'
+// ids go to `newNodeIds`.
+std::unique_ptr<QUndoCommand> detachSegments(HarnessModel *model, const QString &nodeId,
+                                             const QSet<QString> &segmentIds, QSet<QString> *newNodeIds = nullptr);
+
+// Removes branch point `nodeId` between exactly two segments and makes them one, drawn the
+// same way and as long as both (no length if one has none). Null when the point is not such a
+// point, or when the segments differ in sleeving, which ends there.
+std::unique_ptr<QUndoCommand> joinSegmentsAt(HarnessModel *model, const QString &nodeId);
+
+// Removes a splice but keeps its wires: each wire that ended on it gets a cut end of its own,
+// placed one below the other where the splice was, and at its point in the layout. Null if
+// there is no such splice.
+std::unique_ptr<QUndoCommand> separateSplice(HarnessModel *model, const QString &spliceId);
+
 // Puts node `nodeId`, which has no segments yet, inside segment `segmentId` (e.g. a splice
 // in the middle of a sleeved run): the segment keeps its id and now runs nodeA-node, and a
 // new segment runs node-nodeB. Both keep the label and sleeving. The entered length is

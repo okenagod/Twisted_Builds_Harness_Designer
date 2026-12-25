@@ -1130,6 +1130,14 @@ void LayoutView::contextMenuEvent(QContextMenuEvent *event)
                            [this, id, scenePos] { addAccessoryAt(id, scenePos, AccessoryKind::Label); });
             menu.addAction(tr("Add Zip Tie Here"), this,
                            [this, id, scenePos] { addAccessoryAt(id, scenePos, AccessoryKind::Tie); });
+            // The end nearer to the click, unless nothing else is there.
+            const LayoutSegment &drawn = segment->segment();
+            const bool nearA = QLineF(scenePos, segment->endA()).length() < QLineF(scenePos, segment->endB()).length();
+            const QString endId = nearA ? drawn.nodeA : drawn.nodeB;
+            if (const LayoutNodeItem *end = m_scene->nodeItem(endId)) {
+                QAction *detach = menu.addAction(tr("Detach This End"), this, [this, id, endId] { detachFrom(endId, {id}); });
+                detach->setEnabled(end->legCount() > 1 || end->node().type != LayoutNodeType::Branch);
+            }
             QAction *straighten = menu.addAction(tr("Straighten Segment"), this, [this, id] { straightenSegment(id); });
             straighten->setEnabled(segment->segment().bend || !segment->segment().via.empty());
             if (m_scene->isPhotoVisible() || !segment->segment().via.empty()) {
@@ -1149,6 +1157,10 @@ void LayoutView::contextMenuEvent(QContextMenuEvent *event)
                 menu.addAction(node->node().type == LayoutNodeType::Branch ? tr("Add Zip Tie at Branch")
                                                                           : tr("Add Zip Tie Here"),
                                this, [this, id] { addTieAtNode(id); });
+            if (node->legCount() > 1)
+                menu.addAction(tr("Separate Segments"), this, [this, id] { detachFrom(id); });
+            if (joinSegmentsAt(m_document->model(), id))
+                menu.addAction(tr("Remove Point, Join Segments"), this, [this, id] { joinAt(id); });
             if (menu.isEmpty())
                 break;
         } else {
@@ -1271,6 +1283,37 @@ QRectF LayoutView::draggedPhotoRect(const QPointF &scenePos) const
     const double factor = std::clamp(1 + QPointF::dotProduct(delta, diagonal) / QPointF::dotProduct(diagonal, diagonal),
                                      std::min(1.0, kMinPhotoSize / longer), std::max(1.0, kMaxPhotoSize / longer));
     return QRectF(fixed, fixed + factor * diagonal).normalized();
+}
+
+void LayoutView::detachFrom(const QString &nodeId, const QSet<QString> &segmentIds)
+{
+    HarnessModel *model = m_document->model();
+    QSet<QString> ids = segmentIds;
+    if (ids.isEmpty()) {
+        for (const LayoutSegment &s : model->harness().layoutSegments) {
+            if (s.nodeA == nodeId || s.nodeB == nodeId)
+                ids.insert(s.id);
+        }
+    }
+    Selection selection;
+    auto command = detachSegments(model, nodeId, ids, &selection.layoutNodes);
+    if (!command)
+        return;
+    {
+        const PhotoLengthKeeper lengths(m_document->undoStack(), model, command->text());
+        m_document->undoStack()->push(command.release());
+    }
+    m_selection->setSelection(selection);
+    emit statusMessage(tr("Drag an end onto another point to join it there."));
+}
+
+void LayoutView::joinAt(const QString &nodeId)
+{
+    HarnessModel *model = m_document->model();
+    if (auto command = joinSegmentsAt(model, nodeId)) {
+        const PhotoLengthKeeper lengths(m_document->undoStack(), model, command->text());
+        m_document->undoStack()->push(command.release());
+    }
 }
 
 void LayoutView::removePhoto()

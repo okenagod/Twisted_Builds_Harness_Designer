@@ -112,6 +112,11 @@ public:
     void editReferenceLength(const QString &referenceId);
     // Segments measured with it keep their lengths, and are listed as a problem.
     void deleteReference(const QString &referenceId);
+    // detachSegments() of these segments, or of all on the point (empty), as one undo step;
+    // the new end points are selected.
+    void detachFrom(const QString &nodeId, const QSet<QString> &segmentIds = {});
+    // joinSegmentsAt() as one undo step.
+    void joinAt(const QString &nodeId);
     // Draws the segment from `fromId` to `toId` through `via` and measures it on the photo
     // with the nearest reference, as one undo step: the segment there already, else a new
     // one. Returns its id; empty, with nothing changed, without a usable reference.

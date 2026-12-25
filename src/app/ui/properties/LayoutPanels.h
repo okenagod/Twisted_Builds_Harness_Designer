@@ -100,6 +100,11 @@ public:
 private:
     // Sets `sleevingId` (empty: none) on every segment, as one undoable edit.
     void assignSleeving(const QString &sleevingId);
+    // Measures every segment with this reference; "" = none, kNearestReference = the nearest
+    // one to each. Lengths typed for them stay (see useMeasuredLengths()).
+    void assignReference(const QString &referenceId);
+    void useMeasuredLengths();
+    void refreshPhoto(const std::vector<const LayoutSegment *> &segments);
 
     Document *m_document;
     QStringList m_ids; // sorted, for a stable order
@@ -111,6 +116,10 @@ private:
     QLabel *m_fit;
     QLabel *m_recommendation;
     QPushButton *m_useRecommended;
+    QGroupBox *m_photo;
+    QComboBox *m_reference;
+    QLabel *m_photoState;
+    QPushButton *m_useMeasured;
     std::optional<QString> m_familyChoice; // as SegmentPanel::m_familyChoice
     QString m_recommendedId;
 };

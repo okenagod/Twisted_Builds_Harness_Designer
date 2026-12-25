@@ -513,6 +513,92 @@ private slots:
         QCOMPARE(calc::measuredLengthMm(b.h(), b.segment(1)), std::optional(450.0));
     }
 
+    void oneReferenceForManySegments()
+    {
+        // 0.5 mm per unit with r1. n1-n2: 800 units = 400 mm. n1-n3: 400 x 500 units, 640.3 =
+        // 320 mm. r2 lies by n3-n2 (640.3 units too) and is 1 mm per unit: 640 mm.
+        Harness h = sample();
+        h.photo->references.push_back(PhotoReference{u"r2"_s, u"Reference 2"_s, {850, 450}, {950, 450}, 100, {}});
+        auto add = [&](const QString &id, const QString &a, const QString &b, double mm) {
+            LayoutSegment s;
+            s.id = id;
+            s.nodeA = a;
+            s.nodeB = b;
+            s.lengthMm = mm;
+            h.layoutSegments.push_back(s);
+        };
+        add(u"s1"_s, u"n1"_s, u"n2"_s, 0);
+        add(u"s2"_s, u"n1"_s, u"n3"_s, 55); // typed
+        add(u"s3"_s, u"n3"_s, u"n2"_s, 0);
+        Bench b(h);
+        SegmentsSleevingPanel panel(&b.document);
+        panel.setSegments({u"s1"_s, u"s2"_s, u"s3"_s});
+        panel.show();
+        auto *combo = panel.findChild<QComboBox *>(u"segmentsReference"_s);
+        auto *use = panel.findChild<QPushButton *>(u"segmentsUseMeasured"_s);
+        auto pick = [&](const QString &text) {
+            const int index = combo->findText(text, Qt::MatchStartsWith);
+            QVERIFY2(index >= 0, qPrintable(text));
+            combo->setCurrentIndex(index);
+            emit combo->activated(index);
+        };
+        QVERIFY(!use->isVisible());
+        const int steps = b.document.undoStack()->count();
+        pick(u"Reference 1"_s);
+        QCOMPARE(b.document.undoStack()->count(), steps + 1);
+        QCOMPARE(b.segment(0).lengthMm, 400.0);
+        QCOMPARE(b.segment(1).lengthMm, 55.0); // kept until asked for
+        QCOMPARE(b.segment(2).lengthMm, 320.0);
+        for (int i = 0; i < 3; ++i)
+            QCOMPARE(b.segment(size_t(i)).photoReferenceId, u"r1"_s);
+        QVERIFY(use->isVisible());
+        use->click();
+        QCOMPARE(b.segment(1).lengthMm, 320.0);
+        QVERIFY(!use->isVisible());
+
+        pick(u"The nearest"_s);
+        QCOMPARE(b.segment(0).photoReferenceId, u"r2"_s); // (600, 200): 391 from r2, 566 from r1
+        QCOMPARE(b.segment(1).photoReferenceId, u"r1"_s); // (400, 450): 250 from r1, 500 from r2
+        QCOMPARE(b.segment(2).photoReferenceId, u"r2"_s);
+        QCOMPARE(b.segment(2).lengthMm, 640.0);
+        QCOMPARE(combo->currentText(), u"(different references)"_s);
+        verifyLoadable(b.h());
+        b.document.undoStack()->undo();
+        b.document.undoStack()->undo();
+        b.document.undoStack()->undo();
+        QVERIFY(b.h().layoutSegments == h.layoutSegments);
+        pick(u"Not measured"_s);
+        QCOMPARE(b.document.undoStack()->index(), steps); // nothing to change
+    }
+
+    void detachesAndJoinsSegments()
+    {
+        Bench b;
+        b.view.drawRoute(u"n1"_s, u"n2"_s, {QPointF(600, 400)});
+        b.view.drawRoute(u"n1"_s, u"n3"_s, {});
+        const Harness before = b.h();
+        // Both come off J1, which stays; nothing is deleted.
+        b.view.detachFrom(u"n1"_s);
+        QCOMPARE(b.h().layoutSegments.size(), size_t(2));
+        QCOMPARE(b.h().layoutNodes.size(), size_t(5));
+        QCOMPARE(b.h().wires.size(), before.wires.size());
+        for (const LayoutSegment &s : b.h().layoutSegments) {
+            QVERIFY(s.nodeA != u"n1"_s && s.nodeB != u"n1"_s);
+            QVERIFY(calc::followsPhoto(b.h(), s)); // measured to the new end
+        }
+        QCOMPARE(b.selection.selection().layoutNodes.size(), 2);
+        verifyLoadable(b.h());
+        b.document.undoStack()->undo();
+        QVERIFY(b.h().layoutSegments == before.layoutSegments);
+        QVERIFY(b.h().layoutNodes == before.layoutNodes);
+        // One of them.
+        b.view.detachFrom(u"n1"_s, {b.segment(1).id});
+        QCOMPARE(b.segment(0).nodeA, u"n1"_s);
+        QVERIFY(b.segment(1).nodeA != u"n1"_s);
+        // Its loose end is not held by anything any more.
+        QVERIFY(!detachSegments(b.document.model(), b.segment(1).nodeA, {b.segment(1).id}));
+    }
+
     void resizesAndMovesThePhoto()
     {
         // The route n1-n2 is measured; n3 lies on the photo without being measured.
@@ -688,6 +774,11 @@ private slots:
         view->setTool(LayoutView::Tool::Photo);
         QTest::qWait(50);
         window.grab().save(dir + u"/layout-photo-size.png"_s);
+        view->setTool(LayoutView::Tool::Select);
+        for (QGraphicsItem *item : view->scene()->items())
+            item->setSelected(true);
+        QTest::qWait(50);
+        window.grab().save(dir + u"/layout-photo-several.png"_s);
         window.findChild<Document *>()->undoStack()->setClean();
     }
 };

@@ -9,7 +9,11 @@
   wire lengths, sleeving and the BOM follow. A length for a part the photo does not show can be
   added, and a typed length always wins. The photo is saved in the harness file without its
   location or camera data, and is never printed. One photo has no depth, so treat the lengths as
-  estimates: draw a reference near each part and leave some slack.
+  estimates: draw a reference near each part and leave some slack. With several segments selected,
+  Properties sets one reference, or the nearest, for all of them.
+- **Take connections apart without deleting:** in the layout, *Detach This End* on a segment,
+  *Separate Segments* and *Remove Point, Join Segments* on a point; on the schematic, *Remove
+  Splice, Keep Wires*.
 - **Czech, and a language choice:** *Edit > Preferences > General > Language* picks the system's
   language, Czech or English, for the program and its printouts (after a restart). *Add
   Translation...* there adds another language, or a newer translation, from a Qt Linguist `.qm`
