@@ -7,6 +7,8 @@
 
 #include "model/Harness.h"
 
+#include <QRectF>
+
 #include <optional>
 #include <vector>
 
@@ -42,5 +44,10 @@ std::optional<double> measuredLengthMm(const Harness &harness, const LayoutSegme
 // Whether the entered length is the measured one, not one typed over it. Such a length
 // follows when the drawing or the reference changes.
 bool followsPhoto(const Harness &harness, const LayoutSegment &segment);
+
+// Where a point on `photo` goes when the photo is drawn at `rect` instead.
+QPointF movedWithPhoto(const LayoutPhoto &photo, const QRectF &rect, const QPointF &point);
+// `photo` drawn at `rect`, its references still on the same things in the picture.
+LayoutPhoto photoAt(const LayoutPhoto &photo, const QRectF &rect);
 
 } // namespace tbh::calc

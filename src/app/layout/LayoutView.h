@@ -42,12 +42,13 @@ class SelectionModel;
 // takes to another point (or onto a bundle, or ends in empty space with a double-click or
 // Enter), which makes or updates the segment between the two and measures it. With the
 // Select tool, drag the ends of a reference and the points of a selected segment's route.
+// The Photo tool drags the photo, or a corner to resize it.
 class LayoutView : public CanvasView
 {
     Q_OBJECT
 
 public:
-    enum class Tool { Select, Segment, Reference, Route };
+    enum class Tool { Select, Segment, Reference, Route, Photo };
 
     LayoutView(Document *document, SelectionModel *selection, QWidget *parent = nullptr);
 
@@ -153,6 +154,11 @@ private:
     void finishSegment(const QPoint &viewPos);
     void cancelSegment();
     void commitMoves();
+    // Photo tool: what a press at `viewPos` takes: a corner of the photo (0 top left, 1 top
+    // right, 2 bottom left, 3 bottom right) or its whole (-1).
+    std::optional<int> photoHandleAt(const QPoint &viewPos) const;
+    // Where the photo goes with the pointer at `scenePos` during that drag.
+    QRectF draggedPhotoRect(const QPointF &scenePos) const;
     // A photo reference under `viewPos`: its id and, on one of its ends, which.
     enum class ReferencePart { Line, EndA, EndB };
     std::optional<std::pair<QString, ReferencePart>> referenceAt(const QPoint &viewPos) const;
@@ -199,6 +205,8 @@ private:
     std::optional<PhotoReference> m_dragReference; // being drawn, or with an end dragged
     ReferencePart m_dragReferenceEnd = ReferencePart::EndB;
     std::optional<std::pair<QString, int>> m_dragRoutePoint;
+    std::optional<int> m_dragPhoto; // photoHandleAt() of the press
+    QPointF m_dragPhotoFrom;
     std::map<QString, QPointF> m_pressPositions;     // selected nodes at mouse press
     std::map<QString, QPointF> m_notePressPositions; // selected notes at mouse press
 };

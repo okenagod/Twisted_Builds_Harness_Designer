@@ -139,6 +139,11 @@ private:
 // and drawn routes stay drawn. Null without a photo.
 std::unique_ptr<QUndoCommand> removePhoto(HarnessModel *model);
 
+// Draws the photo at `rect` (same proportions). Its references go along, and so do the points
+// and routes of the segments measured on it, so their lengths stay; with `everythingOnPhoto`
+// also all other layout points that lie on it. Null when nothing changes.
+std::unique_ptr<QUndoCommand> placePhoto(HarnessModel *model, const QRectF &rect, bool everythingOnPhoto);
+
 // Splice stubs: "splice" below means any loom point (isLoomPoint(): a splice or a cut),
 // placed into a loom the same way.
 // Where along the loom a splice drawn as a stub lands. `stubId` runs from a splice node

@@ -150,4 +150,25 @@ bool followsPhoto(const Harness &harness, const LayoutSegment &segment)
     return measured && std::abs(*measured - segment.lengthMm) <= kTolerance;
 }
 
+QPointF movedWithPhoto(const LayoutPhoto &photo, const QRectF &rect, const QPointF &point)
+{
+    if (photo.size.isEmpty())
+        return point;
+    const QPointF offset = point - photo.position;
+    return rect.topLeft() + QPointF(offset.x() * rect.width() / photo.size.width(),
+                                    offset.y() * rect.height() / photo.size.height());
+}
+
+LayoutPhoto photoAt(const LayoutPhoto &photo, const QRectF &rect)
+{
+    LayoutPhoto placed = photo;
+    placed.position = rect.topLeft();
+    placed.size = rect.size();
+    for (PhotoReference &r : placed.references) {
+        r.a = movedWithPhoto(photo, rect, r.a);
+        r.b = movedWithPhoto(photo, rect, r.b);
+    }
+    return placed;
+}
+
 } // namespace tbh::calc

@@ -46,7 +46,8 @@ run the `screenshots`/`screenshot` test functions in `tests/app`.
   `lengthMm` stays the authority; whether it "follows the photo" is derived (`calc::followsPhoto`), so any edit that
   sets a length just overrides it. Edits that move layout points, route points or references go through
   `PhotoLengthKeeper` (EditOps). Everything is in layout coordinates. The photo is re-encoded on import (no EXIF) and
-  only shown on screen (`LayoutScene::setPhotoShown`). No perspective correction.
+  only shown on screen (`LayoutScene::setPhotoShown`). The Photo Size tool (`placePhoto` in EditOps) takes what is
+  measured on the photo along. No perspective correction.
 
 - **MCP server** (`--mcp <folder>...`, stdio, no network; `src/app/mcp/`, `docs/MCP.md`): 8 tools; edits
   go through `Document` and `EditOps`, with a backup and a version check. Its texts are for the assistant

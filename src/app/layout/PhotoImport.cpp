@@ -20,7 +20,6 @@ class Tr
 };
 
 constexpr int kMaxPixels = 4000;       // longer side
-constexpr qreal kLayoutSize = 900.0;   // longer side as drawn: symbols and texts stay readable
 
 } // namespace
 
@@ -75,14 +74,14 @@ QImage decodePhoto(const QByteArray &jpeg)
     return reader.read();
 }
 
-std::optional<LayoutPhoto> makeLayoutPhoto(const QByteArray &jpeg, const QPointF &center)
+std::optional<LayoutPhoto> makeLayoutPhoto(const QByteArray &jpeg, const QPointF &center, double longerSide)
 {
     const QImage image = decodePhoto(jpeg);
     if (image.isNull())
         return std::nullopt;
     LayoutPhoto photo;
     photo.jpeg = jpeg;
-    photo.size = QSizeF(image.size()).scaled(kLayoutSize, kLayoutSize, Qt::KeepAspectRatio);
+    photo.size = QSizeF(image.size()).scaled(longerSide, longerSide, Qt::KeepAspectRatio);
     photo.position = center - QPointF(photo.size.width(), photo.size.height()) / 2;
     return photo;
 }

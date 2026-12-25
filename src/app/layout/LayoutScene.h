@@ -70,11 +70,16 @@ public:
     void setPhotoShown(bool on);
     // Whether there is a photo and it is drawn.
     bool isPhotoVisible() const { return m_showPhoto && m_model->harness().photo.has_value(); }
-    // Where the photo is drawn; empty when it is not.
+    // Where the photo is drawn, also while it is dragged; empty when it is not.
     QRectF photoRect() const;
     // Draws `reference` instead of the stored one with its id (while an end is dragged), or
     // the stored one again (nullopt).
     void previewReference(const std::optional<PhotoReference> &reference);
+    // Draws the photo and its references at `rect` (while it is moved or resized), or where
+    // they are again (nullopt).
+    void previewPhotoRect(const std::optional<QRectF> &rect);
+    // A frame around the photo with handles on its corners.
+    void setPhotoHandlesShown(bool on);
 
     // Called by LayoutNodeItem when it moves.
     void nodeMoved(LayoutNodeItem *item);
@@ -121,6 +126,8 @@ private:
     QByteArray m_photoBytes; // what m_photo shows
     QPixmap m_photo;
     std::optional<PhotoReference> m_previewReference;
+    std::optional<QRectF> m_previewPhotoRect;
+    bool m_showPhotoHandles = false;
     calc::FactoryParts m_factory;
     std::optional<calc::HighlightSet> m_highlight;
     void applyHighlight();

@@ -15,6 +15,8 @@
 #include <QCoreApplication>
 #include <QRegularExpression>
 
+#include <QSet>
+
 #include <algorithm>
 #include <cmath>
 
@@ -549,6 +551,47 @@ std::unique_ptr<QUndoCommand> removePhoto(HarnessModel *model)
         new UpdateEntityCommand<LayoutSegment>(model, std::move(updated), {}, macro.get());
     }
     new SetPhotoCommand(model, std::nullopt, {}, macro.get());
+    return macro;
+}
+
+std::unique_ptr<QUndoCommand> placePhoto(HarnessModel *model, const QRectF &rect, bool everythingOnPhoto)
+{
+    const Harness &h = model->harness();
+    if (!h.photo || rect.isEmpty())
+        return nullptr;
+    const LayoutPhoto &photo = *h.photo;
+    const QRectF before(photo.position, photo.size);
+    if (rect == before)
+        return nullptr;
+    QSet<QString> nodes;
+    for (const LayoutSegment &s : h.layoutSegments) {
+        if (calc::photoReference(h, s.photoReferenceId))
+            nodes << s.nodeA << s.nodeB;
+    }
+    if (everythingOnPhoto) {
+        for (const LayoutNode &n : h.layoutNodes) {
+            if (before.contains(n.position))
+                nodes << n.id;
+        }
+    }
+    auto macro = std::make_unique<QUndoCommand>(rect.size() == before.size() ? Tr::tr("Move photo")
+                                                                             : Tr::tr("Resize photo"));
+    new SetPhotoCommand(model, calc::photoAt(photo, rect), {}, macro.get());
+    for (const LayoutNode &n : h.layoutNodes) {
+        if (!nodes.contains(n.id))
+            continue;
+        LayoutNode updated = n;
+        updated.position = calc::movedWithPhoto(photo, rect, n.position);
+        new UpdateEntityCommand<LayoutNode>(model, std::move(updated), {}, macro.get());
+    }
+    for (const LayoutSegment &s : h.layoutSegments) {
+        if (s.via.empty() || !nodes.contains(s.nodeA) || !nodes.contains(s.nodeB))
+            continue;
+        LayoutSegment updated = s;
+        for (QPointF &p : updated.via)
+            p = calc::movedWithPhoto(photo, rect, p);
+        new UpdateEntityCommand<LayoutSegment>(model, std::move(updated), {}, macro.get());
+    }
     return macro;
 }
 

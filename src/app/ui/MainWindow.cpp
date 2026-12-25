@@ -935,13 +935,17 @@ void MainWindow::createMenus()
                                     tr("Click from a point along the way a loom takes on the photo to another "
                                        "point: the segment gets the measured length (M)"),
                                     [layout] { layout->setTool(LayoutView::Tool::Route); });
+    QAction *photoTool = toolAction(layout, layoutTools, tr("Photo Size"), QKeySequence(Qt::Key_P),
+                                    tr("Drag a corner of the photo to resize it, or drag the photo to move it; "
+                                       "symbols and texts keep their size (P)"),
+                                    [layout] { layout->setTool(LayoutView::Tool::Photo); });
     QAction *removePhoto = place->addAction(tr("Remove Photo"), layout, [layout] { layout->removePhoto(); });
-    place->insertActions(removePhoto, {referenceTool, routeTool});
-    auto syncPhotoActions = [this, referenceTool, routeTool, removePhoto, layoutSelect, layout] {
+    place->insertActions(removePhoto, {photoTool, referenceTool, routeTool});
+    auto syncPhotoActions = [this, photoTool, referenceTool, routeTool, removePhoto, layoutSelect, layout] {
         const bool photo = m_document->model()->harness().photo.has_value();
-        for (QAction *action : {referenceTool, routeTool, removePhoto})
+        for (QAction *action : {photoTool, referenceTool, routeTool, removePhoto})
             action->setEnabled(photo);
-        if (!photo && (referenceTool->isChecked() || routeTool->isChecked())) {
+        if (!photo && (photoTool->isChecked() || referenceTool->isChecked() || routeTool->isChecked())) {
             layoutSelect->setChecked(true);
             layout->setTool(LayoutView::Tool::Select);
         }
@@ -1159,7 +1163,7 @@ void MainWindow::createMenus()
     QToolBar *layoutBar = addToolBar(tr("Layout"));
     layoutBar->setObjectName(QStringLiteral("layoutToolbar"));
     layoutBar->setMovable(false);
-    layoutBar->addActions({layoutSelect, segmentTool, referenceTool, routeTool});
+    layoutBar->addActions({layoutSelect, segmentTool, photoTool, referenceTool, routeTool});
     layoutBar->addSeparator();
     layoutBar->addAction(addBranch);
     layoutBar->addSeparator();

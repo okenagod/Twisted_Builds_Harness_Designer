@@ -54,7 +54,11 @@ void LayoutView::setTool(Tool tool)
 {
     m_tool = tool;
     cancelSegment();
-    viewport()->setCursor(tool != Tool::Select ? Qt::CrossCursor : Qt::ArrowCursor);
+    m_scene->setPhotoHandlesShown(tool == Tool::Photo);
+    viewport()->setCursor(tool == Tool::Select || tool == Tool::Photo ? Qt::ArrowCursor : Qt::CrossCursor);
+    if (tool == Tool::Photo)
+        emit statusMessage(tr("Drag a corner to resize the photo, or the photo to move it. What is measured on it goes "
+                              "along; hold Shift to take everything on it along."));
 }
 
 void LayoutView::setSnapToGrid(bool on)
@@ -539,6 +543,11 @@ void LayoutView::mousePressEvent(QMouseEvent *event)
         routeClick(event->pos());
         return;
     }
+    if (event->button() == Qt::LeftButton && m_tool == Tool::Photo) {
+        m_dragPhoto = photoHandleAt(event->pos());
+        m_dragPhotoFrom = mapToScene(event->pos());
+        return;
+    }
     if (event->button() == Qt::LeftButton && m_tool == Tool::Reference) {
         if (!m_scene->isPhotoVisible()) {
             emit statusMessage(tr("Add a photo to the layout first (Place > Add Photo)."));
@@ -598,6 +607,10 @@ void LayoutView::mouseMoveEvent(QMouseEvent *event)
         CanvasView::mouseMoveEvent(event);
         return;
     }
+    if (m_dragPhoto) {
+        m_scene->previewPhotoRect(draggedPhotoRect(mapToScene(event->pos())));
+        return;
+    }
     if (m_dragReference) {
         (m_dragReferenceEnd == ReferencePart::EndA ? m_dragReference->a : m_dragReference->b) = mapToScene(event->pos());
         m_scene->previewReference(m_dragReference);
@@ -641,9 +654,17 @@ void LayoutView::mouseMoveEvent(QMouseEvent *event)
         return;
     }
     if (event->buttons() == Qt::NoButton) {
+        if (m_tool == Tool::Photo) {
+            const auto handle = photoHandleAt(event->pos());
+            viewport()->setCursor(!handle                         ? Qt::ArrowCursor
+                                  : *handle < 0                   ? Qt::SizeAllCursor
+                                  : *handle == 0 || *handle == 3 ? Qt::SizeFDiagCursor
+                                                                  : Qt::SizeBDiagCursor);
+            CanvasView::mouseMoveEvent(event);
+            return;
+        }
         setHoveredLead(nodeLeadAt(event->pos()));
-        if (m_hoveredLead.isEmpty() && m_tool == Tool::Select)
-{
+        if (m_hoveredLead.isEmpty() && m_tool == Tool::Select) {
             const auto reference = referenceAt(event->pos());
             const bool handle = bendHandleAt(event->pos()) || routePointAt(event->pos())
                                 || (reference && reference->second != ReferencePart::Line);
@@ -655,6 +676,20 @@ void LayoutView::mouseMoveEvent(QMouseEvent *event)
 
 void LayoutView::mouseReleaseEvent(QMouseEvent *event)
 {
+    if (m_tool == Tool::Photo && event->button() == Qt::LeftButton) {
+        if (!m_dragPhoto)
+            return;
+        const QPointF to = mapToScene(event->pos());
+        const QRectF rect = draggedPhotoRect(to);
+        const bool dragged = QLineF(m_dragPhotoFrom, to).length() * transform().m11() >= 3;
+        m_dragPhoto.reset();
+        m_scene->previewPhotoRect(std::nullopt);
+        if (dragged) {
+            if (auto command = placePhoto(m_document->model(), rect, event->modifiers() & Qt::ShiftModifier))
+                m_document->undoStack()->push(command.release());
+        }
+        return;
+    }
     if (m_dragReference && event->button() == Qt::LeftButton) {
         finishReference();
         return;
@@ -1038,7 +1073,7 @@ void LayoutView::keyPressEvent(QKeyEvent *event)
     if (event->key() == Qt::Key_Escape) {
         if (!m_bendSegment.isEmpty())
             cancelBend();
-        else if (m_preview || !m_routeStart.isEmpty() || m_dragReference || m_dragRoutePoint)
+        else if (m_preview || !m_routeStart.isEmpty() || m_dragReference || m_dragRoutePoint || m_dragPhoto)
             cancelSegment();
         else
             m_scene->clearSelection();
@@ -1165,7 +1200,13 @@ bool LayoutView::setPhoto(const QString &path, QString *error)
     if (!jpeg)
         return false;
     HarnessModel *model = m_document->model();
-    auto photo = makeLayoutPhoto(*jpeg, mapToScene(viewport()->rect().center()));
+    // As large as the layout already drawn, so there is room for it on the photo.
+    QRectF drawn;
+    for (const LayoutNode &n : model->harness().layoutNodes)
+        drawn |= QRectF(n.position, QSizeF(1, 1));
+    const double longerSide = std::clamp(std::max(drawn.width(), drawn.height()), kPhotoSize, kMaxPhotoSize / 2);
+    auto photo = makeLayoutPhoto(*jpeg, drawn.isEmpty() ? mapToScene(viewport()->rect().center()) : drawn.center(),
+                                 longerSide);
     if (!photo) {
         if (error)
             *error = tr("The photo cannot be shown.");
@@ -1191,6 +1232,45 @@ bool LayoutView::setPhoto(const QString &path, QString *error)
     m_document->undoStack()->push(new SetPhotoCommand(model, photo, tr("Add photo")));
     zoomToFit();
     return true;
+}
+
+std::optional<int> LayoutView::photoHandleAt(const QPoint &viewPos) const
+{
+    const QRectF rect = m_scene->photoRect();
+    if (rect.isEmpty())
+        return std::nullopt;
+    const QPointF p = mapToScene(viewPos);
+    const qreal tolerance = 12 / std::max(transform().m11(), 1e-6);
+    const QPointF corners[] = {rect.topLeft(), rect.topRight(), rect.bottomLeft(), rect.bottomRight()};
+    for (int i = 0; i < 4; ++i) {
+        if (QLineF(p, corners[i]).length() <= tolerance)
+            return i;
+    }
+    return rect.contains(p) ? std::optional(-1) : std::nullopt;
+}
+
+QRectF LayoutView::draggedPhotoRect(const QPointF &scenePos) const
+{
+    const LayoutPhoto &photo = *m_document->model()->harness().photo;
+    const QRectF rect(photo.position, photo.size);
+    const QPointF delta = scenePos - m_dragPhotoFrom;
+    if (*m_dragPhoto < 0) {
+        QRectF moved = rect.translated(delta);
+        // Its middle stays on the canvas.
+        const QRectF canvas = m_scene->sceneRect();
+        moved.moveCenter({std::clamp(moved.center().x(), canvas.left(), canvas.right()),
+                          std::clamp(moved.center().y(), canvas.top(), canvas.bottom())});
+        return moved;
+    }
+    // The opposite corner stays; the size follows the pointer along the diagonal.
+    const bool left = *m_dragPhoto % 2 == 0;
+    const bool top = *m_dragPhoto < 2;
+    const QPointF fixed(left ? rect.right() : rect.left(), top ? rect.bottom() : rect.top());
+    const QPointF diagonal = 2 * (rect.center() - fixed);
+    const double longer = std::max(rect.width(), rect.height());
+    const double factor = std::clamp(1 + QPointF::dotProduct(delta, diagonal) / QPointF::dotProduct(diagonal, diagonal),
+                                     std::min(1.0, kMinPhotoSize / longer), std::max(1.0, kMaxPhotoSize / longer));
+    return QRectF(fixed, fixed + factor * diagonal).normalized();
 }
 
 void LayoutView::removePhoto()
@@ -1501,6 +1581,10 @@ void LayoutView::cancelPhotoDrags()
     m_routePreview = nullptr;
     m_routeStart.clear();
     m_routePoints.clear();
+    if (m_dragPhoto) {
+        m_dragPhoto.reset();
+        m_scene->previewPhotoRect(std::nullopt);
+    }
     if (m_dragReference) {
         m_dragReference.reset();
         m_scene->previewReference(std::nullopt);

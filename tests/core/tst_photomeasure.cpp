@@ -151,6 +151,24 @@ private slots:
         QVERIFY(!io::serializeHarness(h).contains(u"layout-photo.jpg"_s));
     }
 
+    void movesPointsWithThePhoto()
+    {
+        // 200 x 100 at (10, 20), drawn twice as large at (0, 0): (60, 70) is 50, 50 into the
+        // photo, so 100, 100 into the new one. A reference from 0 to 40 units into it, now 80.
+        LayoutPhoto photo;
+        photo.position = {10, 20};
+        photo.size = {200, 100};
+        photo.references = {PhotoReference{u"r"_s, {}, {10, 20}, {50, 20}, 100, {}}};
+        const QRectF rect(0, 0, 400, 200);
+        QCOMPARE(calc::movedWithPhoto(photo, rect, {60, 70}), QPointF(100, 100));
+        const LayoutPhoto placed = calc::photoAt(photo, rect);
+        QCOMPARE(placed.position, QPointF(0, 0));
+        QCOMPARE(placed.size, QSizeF(400, 200));
+        QCOMPARE(placed.references[0].a, QPointF(0, 0));
+        QCOMPARE(placed.references[0].b, QPointF(80, 0));
+        QCOMPARE(placed.references[0].lengthMm, 100.0);
+    }
+
     void refusesADamagedPhotoEntry_data()
     {
         QTest::addColumn<QByteArray>("json");

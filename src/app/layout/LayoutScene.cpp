@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "layout/LayoutScene.h"
 
+#include "calc/PhotoMeasure.h"
 #include "layout/PhotoImport.h"
 
 #include "Preferences.h"
@@ -611,13 +612,25 @@ void LayoutScene::drawForeground(QPainter *painter, const QRectF &)
         painter->restore();
     };
     bool previewed = false;
-    for (const PhotoReference &r : h.photo->references) {
+    for (const PhotoReference &r : calc::photoAt(*h.photo, photoRect()).references) {
         const bool preview = m_previewReference && m_previewReference->id == r.id;
         draw(preview ? *m_previewReference : r);
         previewed = previewed || preview;
     }
     if (m_previewReference && !previewed) // one being drawn
         draw(*m_previewReference);
+    if (m_showPhotoHandles) {
+        const QRectF frame = photoRect();
+        QPen pen(amber, 2);
+        pen.setCosmetic(true);
+        painter->setPen(pen);
+        painter->setBrush(Qt::NoBrush);
+        painter->drawRect(frame);
+        painter->setBrush(amber);
+        const qreal half = 6 / scale;
+        for (const QPointF &corner : {frame.topLeft(), frame.topRight(), frame.bottomLeft(), frame.bottomRight()})
+            painter->drawRect(QRectF(corner - QPointF(half, half), QSizeF(2 * half, 2 * half)));
+    }
     painter->restore();
 }
 
@@ -628,7 +641,10 @@ QPointF LayoutScene::snapped(const QPointF &point) const
 
 QRectF LayoutScene::photoRect() const
 {
-    return isPhotoVisible() ? QRectF(m_model->harness().photo->position, m_model->harness().photo->size) : QRectF();
+    if (!isPhotoVisible())
+        return {};
+    const LayoutPhoto &photo = *m_model->harness().photo;
+    return m_previewPhotoRect.value_or(QRectF(photo.position, photo.size));
 }
 
 void LayoutScene::setPhotoShown(bool on)
@@ -645,9 +661,22 @@ void LayoutScene::previewReference(const std::optional<PhotoReference> &referenc
     update();
 }
 
+void LayoutScene::previewPhotoRect(const std::optional<QRectF> &rect)
+{
+    m_previewPhotoRect = rect;
+    update();
+}
+
+void LayoutScene::setPhotoHandlesShown(bool on)
+{
+    m_showPhotoHandles = on;
+    update();
+}
+
 void LayoutScene::loadPhoto()
 {
     m_previewReference.reset();
+    m_previewPhotoRect.reset();
     const QByteArray bytes = isPhotoVisible() ? m_model->harness().photo->jpeg : QByteArray();
     if (bytes != m_photoBytes) {
         m_photoBytes = bytes;

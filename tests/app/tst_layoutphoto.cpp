@@ -512,6 +512,74 @@ private slots:
         QCOMPARE(calc::measuredLengthMm(b.h(), b.segment(1)), std::optional(450.0));
     }
 
+    void resizesAndMovesThePhoto()
+    {
+        // The route n1-n2 is measured; n3 lies on the photo without being measured.
+        Bench b;
+        b.view.drawRoute(u"n1"_s, u"n2"_s, {QPointF(600, 400)});
+        const Harness before = b.h();
+        const double length = b.segment().lengthMm;
+        b.view.setTool(LayoutView::Tool::Photo);
+        const int steps = b.document.undoStack()->count();
+
+        // The bottom right corner halfway to the top left: everything measured at half size.
+        b.drag({1600, 800}, {800, 400});
+        QCOMPARE(b.document.undoStack()->count(), steps + 1);
+        const double k = b.h().photo->size.width() / 1600;
+        QVERIFY(near(k, 0.5, 0.01));
+        QVERIFY(near(b.h().photo->size.height() / 800, k, 1e-9));
+        QCOMPARE(b.h().photo->position, QPointF(0, 0));
+        QCOMPARE(b.h().photo->references[0].a, k * QPointF(100, 600));
+        QCOMPARE(b.h().layoutNodes[1].position, k * QPointF(1000, 200));
+        QCOMPARE(b.segment().via[0], k * QPointF(600, 400));
+        QCOMPARE(b.h().layoutNodes[2].position, QPointF(600, 700));
+        QCOMPARE(b.segment().lengthMm, length);
+        QVERIFY(calc::followsPhoto(b.h(), b.segment()));
+        b.document.undoStack()->undo();
+        QVERIFY(b.h().layoutNodes == before.layoutNodes);
+        QVERIFY(b.h().photo == before.photo);
+
+        // Moved with Shift: n3 goes along too.
+        QTest::mousePress(b.view.viewport(), Qt::LeftButton, Qt::ShiftModifier, b.at({400, 300}));
+        QTest::mouseMove(b.view.viewport(), b.at({500, 350}));
+        QTest::mouseRelease(b.view.viewport(), Qt::LeftButton, Qt::ShiftModifier, b.at({500, 350}));
+        const QPointF by = b.h().photo->position;
+        QVERIFY(near(by.x(), 100) && near(by.y(), 50));
+        QCOMPARE(b.h().photo->size, QSizeF(1600, 800));
+        QCOMPARE(b.h().layoutNodes[2].position, QPointF(600, 700) + by);
+        QCOMPARE(b.segment().lengthMm, length);
+        verifyLoadable(b.h());
+        b.document.undoStack()->undo();
+
+        // A click changes nothing, Esc takes a drag back, and it does not shrink to nothing.
+        b.click({400, 300});
+        QTest::mousePress(b.view.viewport(), Qt::LeftButton, {}, b.at({1600, 800}));
+        QTest::mouseMove(b.view.viewport(), b.at({900, 500}));
+        QVERIFY(b.view.layoutScene()->photoRect().width() < 1500);
+        QTest::keyClick(&b.view, Qt::Key_Escape);
+        QCOMPARE(b.view.layoutScene()->photoRect(), QRectF(0, 0, 1600, 800));
+        QTest::mouseRelease(b.view.viewport(), Qt::LeftButton, {}, b.at({900, 500}));
+        QVERIFY(b.h().photo == before.photo);
+        b.drag({1600, 800}, {-100, -50});
+        QCOMPARE(b.h().photo->size.width(), kMinPhotoSize);
+    }
+
+    void addedAsLargeAsTheLayout()
+    {
+        Harness h = sample(); // its points lie 800 x 500 apart
+        h.photo.reset();
+        for (LayoutNode &n : h.layoutNodes)
+            n.position *= 2;
+        Bench b(h);
+        QTemporaryDir dir;
+        QImage image(400, 200, QImage::Format_RGB32);
+        image.fill(Qt::darkGreen);
+        image.save(dir.filePath(u"a.png"_s));
+        QString error;
+        QVERIFY(b.view.setPhoto(dir.filePath(u"a.png"_s), &error));
+        QVERIFY(near(b.h().photo->size.width(), 1600, 2));
+    }
+
     void neverPrinted()
     {
         Document document;
@@ -590,6 +658,9 @@ private slots:
         QTest::mouseClick(view->viewport(), Qt::LeftButton, {}, view->mapFromScene(338, 259));
         QTest::qWait(100);
         window.grab().save(dir + u"/layout-photo.png"_s);
+        view->setTool(LayoutView::Tool::Photo);
+        QTest::qWait(50);
+        window.grab().save(dir + u"/layout-photo-size.png"_s);
         window.findChild<Document *>()->undoStack()->setClean();
     }
 };
