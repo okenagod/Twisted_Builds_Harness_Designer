@@ -102,6 +102,7 @@ ExportOptionsDialog::ExportOptionsDialog(const QString &title, std::optional<QPa
         presetRow->addWidget(m_deletePreset);
         layout->addWidget(m_presetRow);
         m_currentSheet = new QLabel(this);
+        m_currentSheet->setTextFormat(Qt::RichText);
         m_currentSheet->setVisible(false);
         layout->addWidget(m_currentSheet);
         connect(m_preset, &QComboBox::activated, this, [this] {

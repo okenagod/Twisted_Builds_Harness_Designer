@@ -6,6 +6,8 @@ Current schema version: **5**. The extension and entry names are defined in
 A `.tbh` file is a zip container of UTF-8 JSON documents. JSON is written indented with object
 keys sorted alphabetically, so the extracted documents diff cleanly in version control.
 
+All entries together may unpack to at most 128 MB; larger files are neither written nor opened.
+
 Saving is atomic: the file is written to a temporary file next to the target, then renamed.
 
 ## Entries

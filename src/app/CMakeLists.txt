@@ -19,6 +19,10 @@ add_library(tbh_app_lib STATIC
     layout/LayoutItems.h layout/LayoutItems.cpp
     layout/LayoutScene.h layout/LayoutScene.cpp
     layout/LayoutView.h layout/LayoutView.cpp
+    mcp/HarnessEditor.h mcp/HarnessEditor.cpp
+    mcp/HarnessTools.h mcp/HarnessTools.cpp
+    mcp/McpServer.h mcp/McpServer.cpp
+    mcp/ToolArgs.h mcp/ToolArgs.cpp
     print/PdfExport.h print/PdfExport.cpp
     schematic/MultiWire.h schematic/MultiWire.cpp
     schematic/SchematicItems.h schematic/SchematicItems.cpp
@@ -38,6 +42,7 @@ add_library(tbh_app_lib STATIC
     ui/LibraryPartsPages.h ui/LibraryPartsPages.cpp
     ui/MainWindow.h ui/MainWindow.cpp
     ui/PinPatternDialog.h ui/PinPatternDialog.cpp
+    ui/PlainText.h ui/PlainText.cpp
     ui/ProblemsPanel.h ui/ProblemsPanel.cpp
     ui/RecoveryDialog.h ui/RecoveryDialog.cpp
     ui/properties/CablePanel.h ui/properties/CablePanel.cpp

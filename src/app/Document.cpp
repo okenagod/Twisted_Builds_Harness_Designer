@@ -6,7 +6,24 @@
 #include "io/TbhFile.h"
 #include "model/Library.h"
 
+#include <QCryptographicHash>
+#include <QFile>
+
 namespace tbh::app {
+
+namespace {
+
+// Empty when the file cannot be read.
+QByteArray fileHash(const QString &path)
+{
+    QFile file(path);
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!file.open(QIODevice::ReadOnly) || !hash.addData(&file))
+        return {};
+    return hash.result();
+}
+
+} // namespace
 
 Document::Document(QObject *parent)
     : QObject(parent)
@@ -35,11 +52,13 @@ void Document::newHarness()
     harness.createdAt = QDateTime::currentDateTimeUtc();
     m_undoStack.clear();
     m_model.reset(std::move(harness));
+    m_fileHash.clear();
     setFilePath({});
 }
 
 bool Document::open(const QString &path, QString *error)
 {
+    const QByteArray hash = fileHash(path); // first: a change while reading then shows
     auto harness = io::readTbhFile(path, error);
     if (!harness)
         return false;
@@ -49,6 +68,7 @@ bool Document::open(const QString &path, QString *error)
         harness->settings.lengthRoundingIncrementMm = calc::standardRoundingMm(Units::Inches);
     m_undoStack.clear();
     m_model.reset(std::move(*harness));
+    m_fileHash = hash;
     setFilePath(path);
     setRecovered(false);
     setCutMarksChanged(false);
@@ -59,6 +79,7 @@ bool Document::openRecovered(const QString &recoveryPath, const QString &origina
 {
     if (!open(recoveryPath, error))
         return false;
+    m_fileHash.clear(); // the hash of the recovery file
     setFilePath(originalPath);
     setRecovered(true);
     return true;
@@ -77,10 +98,19 @@ bool Document::saveAs(const QString &path, QString *error)
     if (!writeCopy(path, error))
         return false;
     m_undoStack.setClean();
+    m_fileHash = fileHash(path);
     setFilePath(path);
     setRecovered(false);
     setCutMarksChanged(false);
     return true;
+}
+
+bool Document::changedOnDisk() const
+{
+    if (m_filePath.isEmpty() || m_fileHash.isEmpty())
+        return false;
+    const QByteArray now = fileHash(m_filePath);
+    return !now.isEmpty() && now != m_fileHash;
 }
 
 void Document::setRecovered(bool recovered)

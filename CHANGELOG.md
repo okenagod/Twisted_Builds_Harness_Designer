@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **MCP server for AI assistants** (off unless you set it up): `--mcp <folder>` lets an assistant
+  on the same computer read harnesses, their BOM, wire lengths and problems, search the parts
+  libraries, and create and edit harness files, with a backup before each edit. No network. See
+  [docs/MCP.md](docs/MCP.md).
+- **Saving over a file another program changed** since you opened it now asks first.
+- **Security:** names in a harness file are always shown as typed. Before, a name written as HTML
+  was rendered in tooltips, labels and messages, so a file from someone else could make the program open
+  a path of its choosing.
+- **Security:** a harness file that unpacks to more than 128 MB is refused instead of filling the
+  memory (the example harness is 0.3 MB).
+
 ## 0.1.3
 
 > **A note from Twisted Builds LLC:** we are releasing v0.1.3 earlier than planned. Our latest

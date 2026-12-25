@@ -18,7 +18,9 @@ class Tr
 namespace {
 
 // Refuse absurd entries (corrupt or malicious files) instead of allocating them.
-constexpr mz_uint64 kMaxEntryBytes = 256ull * 1024 * 1024;
+// All entries together: a small file can otherwise unpack to far more memory than there is.
+// The example harness is 0.3 MB unpacked.
+constexpr mz_uint64 kMaxTotalBytes = 128ull * 1024 * 1024;
 
 void setError(QString *error, const QString &message)
 {
@@ -38,6 +40,7 @@ std::optional<ZipEntries> readZip(const QByteArray &archive, QString *error)
 
     ZipEntries entries;
     std::optional<ZipEntries> result;
+    mz_uint64 total = 0;
     const mz_uint count = mz_zip_reader_get_num_files(&zip);
     for (mz_uint i = 0; i < count; ++i) {
         mz_zip_archive_file_stat stat;
@@ -49,11 +52,13 @@ std::optional<ZipEntries> readZip(const QByteArray &archive, QString *error)
         if (stat.m_is_directory)
             continue;
         const QString name = QString::fromUtf8(stat.m_filename);
-        if (stat.m_uncomp_size > kMaxEntryBytes) {
-            setError(error, Tr::tr("The container entry \"%1\" is too large.").arg(name));
+        // Compared this way round so a made-up size cannot overflow the sum.
+        if (stat.m_uncomp_size > kMaxTotalBytes - total) {
+            setError(error, Tr::tr("The container is too large (entry \"%1\").").arg(name));
             mz_zip_reader_end(&zip);
             return std::nullopt;
         }
+        total += stat.m_uncomp_size;
         size_t size = 0;
         void *data = mz_zip_reader_extract_to_heap(&zip, i, &size, 0);
         if (!data) {
@@ -75,7 +80,15 @@ std::optional<QByteArray> writeZip(const ZipEntries &entries, QString *error)
         setError(error, Tr::tr("Could not create the container in memory."));
         return std::nullopt;
     }
+    mz_uint64 total = 0;
     for (const auto &[name, data] : entries) {
+        // Never write a file readZip() would refuse.
+        total += mz_uint64(data.size());
+        if (total > kMaxTotalBytes) {
+            setError(error, Tr::tr("The harness is too large to save."));
+            mz_zip_writer_end(&zip);
+            return std::nullopt;
+        }
         const QByteArray utf8Name = name.toUtf8();
         if (!mz_zip_writer_add_mem(&zip, utf8Name.constData(), data.constData(), size_t(data.size()),
                                    MZ_DEFAULT_COMPRESSION)) {

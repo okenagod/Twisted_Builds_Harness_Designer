@@ -101,6 +101,7 @@ LibraryDialog::LibraryDialog(const Library &library, QWidget *parent)
                                  "edited entries are no longer marked approximate. Diameters are in "
                                  "millimeters."),
                               this);
+    notice->setTextFormat(Qt::RichText);
     notice->setWordWrap(true);
 
     // Wire types.
