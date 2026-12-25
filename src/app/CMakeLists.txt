@@ -19,6 +19,7 @@ add_library(tbh_app_lib STATIC
     layout/LayoutItems.h layout/LayoutItems.cpp
     layout/LayoutScene.h layout/LayoutScene.cpp
     layout/LayoutView.h layout/LayoutView.cpp
+    layout/PhotoImport.h layout/PhotoImport.cpp
     mcp/HarnessEditor.h mcp/HarnessEditor.cpp
     mcp/HarnessTools.h mcp/HarnessTools.cpp
     mcp/McpServer.h mcp/McpServer.cpp

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "commands/EditOps.h"
 
+#include "calc/PhotoMeasure.h"
 #include "calc/WireLength.h"
 #include "commands/EntityCommands.h"
 #include "commands/HarnessCommands.h"
@@ -505,6 +506,52 @@ std::unique_ptr<QUndoCommand> removeLayoutItems(HarnessModel *model, const QSet<
     return macro;
 }
 
+PhotoLengthKeeper::PhotoLengthKeeper(QUndoStack *stack, HarnessModel *model, const QString &text)
+    : m_stack(stack)
+    , m_model(model)
+{
+    for (const LayoutSegment &s : model->harness().layoutSegments) {
+        if (calc::followsPhoto(model->harness(), s))
+            m_following.push_back(s.id);
+    }
+    if (!m_following.empty())
+        stack->beginMacro(text);
+}
+
+PhotoLengthKeeper::~PhotoLengthKeeper()
+{
+    if (m_following.empty())
+        return;
+    for (const QString &id : m_following) {
+        const LayoutSegment *segment = m_model->find<LayoutSegment>(id);
+        if (!segment || calc::followsPhoto(m_model->harness(), *segment))
+            continue;
+        if (const auto measured = calc::measuredLengthMm(m_model->harness(), *segment)) {
+            LayoutSegment updated = *segment;
+            updated.lengthMm = *measured;
+            m_stack->push(new UpdateEntityCommand<LayoutSegment>(m_model, std::move(updated), {}));
+        }
+    }
+    m_stack->endMacro();
+}
+
+std::unique_ptr<QUndoCommand> removePhoto(HarnessModel *model)
+{
+    if (!model->harness().photo)
+        return nullptr;
+    auto macro = std::make_unique<QUndoCommand>(Tr::tr("Remove photo"));
+    for (const LayoutSegment &s : model->harness().layoutSegments) {
+        if (s.photoReferenceId.isEmpty() && s.photoExtraMm == 0)
+            continue;
+        LayoutSegment updated = s;
+        updated.photoReferenceId.clear();
+        updated.photoExtraMm = 0;
+        new UpdateEntityCommand<LayoutSegment>(model, std::move(updated), {}, macro.get());
+    }
+    new SetPhotoCommand(model, std::nullopt, {}, macro.get());
+    return macro;
+}
+
 std::unique_ptr<QUndoCommand> splitSegmentAt(HarnessModel *model, const QString &segmentId,
                                              const QString &nodeId, double fraction,
                                              std::optional<QPointF> bendA,
@@ -536,6 +583,17 @@ std::unique_ptr<QUndoCommand> splitSegmentAt(HarnessModel *model, const QString 
     second.lengthMm = segment->lengthMm - first.lengthMm;
     second.bend = bendB;
     second.extra = {};
+    if (!segment->via.empty()) {
+        const LayoutNode *a = model->find<LayoutNode>(segment->nodeA);
+        const LayoutNode *b = model->find<LayoutNode>(segment->nodeB);
+        if (a && b) {
+            calc::RouteSplit route = calc::splitRoute(a->position, b->position, segment->via, fraction);
+            first.via = std::move(route.before);
+            second.via = std::move(route.after);
+        }
+    }
+    first.photoExtraMm = segment->photoExtraMm * fraction;
+    second.photoExtraMm = segment->photoExtraMm - first.photoExtraMm;
     if (newSegmentId)
         *newSegmentId = second.id;
     const double splitMm = first.lengthMm;

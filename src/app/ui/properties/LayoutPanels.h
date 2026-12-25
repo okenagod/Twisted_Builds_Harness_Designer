@@ -9,6 +9,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QGroupBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -51,6 +52,14 @@ private:
     QLabel *m_recommendation;
     QPushButton *m_useRecommended;
     QCheckBox *m_addOnSleeving; // shown on factory-only segments
+    // Measured on the photo; shown while the harness has one.
+    QGroupBox *m_photo;
+    QComboBox *m_reference;
+    QLineEdit *m_photoExtra;
+    QLabel *m_photoLength;
+    QPushButton *m_usePhotoLength;
+    void refreshPhoto(const LayoutSegment &segment);
+    void commitPhoto();
     // Protection layers: a list (inside to outside) and the selected layer's fields.
     QListWidget *m_layers;
     QWidget *m_layerForm;

@@ -573,6 +573,11 @@ LayoutNode readLayoutNode(ObjectReader r)
     return n;
 }
 
+QPointF readPoint(ObjectReader r)
+{
+    return QPointF(r.number("x", 0.0, true), r.number("y", 0.0, true));
+}
+
 LayoutSegment readLayoutSegment(ObjectReader r)
 {
     LayoutSegment s;
@@ -608,6 +613,13 @@ LayoutSegment readLayoutSegment(ObjectReader r)
         ObjectReader b(bend, r.context() + QStringLiteral(".bend"));
         s.bend = QPointF(b.number("x", 0.0, true), b.number("y", 0.0, true));
     }
+    const QJsonArray via = r.array("via");
+    for (qsizetype i = 0; i < via.size(); ++i) {
+        const QString context = indexed(r.context() + QStringLiteral(".via"), i);
+        s.via.push_back(readPoint(ObjectReader(requireObject(via[i], context), context)));
+    }
+    s.photoReferenceId = r.string("photoReferenceId");
+    s.photoExtraMm = r.number("photoExtraMm", 0.0);
     s.extra = r.extra();
     return s;
 }
@@ -688,6 +700,29 @@ std::vector<T> readArray(const QJsonArray &array, const QString &base, ReadFn re
     return items;
 }
 
+LayoutPhoto readPhoto(ObjectReader r)
+{
+    LayoutPhoto photo;
+    photo.position = readPoint(ObjectReader(r.object("position"), r.context() + QStringLiteral(".position")));
+    ObjectReader size(r.object("size"), r.context() + QStringLiteral(".size"));
+    photo.size = QSizeF(size.number("width", 0.0, true), size.number("height", 0.0, true));
+    if (photo.size.width() <= 0 || photo.size.height() <= 0)
+        fail(Tr::tr("%1: the size must be greater than zero.").arg(r.context()));
+    photo.references = readArray<PhotoReference>(
+        r.array("references"), r.context() + QStringLiteral(".references"), [](ObjectReader reader) {
+            PhotoReference reference;
+            reference.id = reader.id();
+            reference.name = reader.string("name");
+            reference.a = readPoint(ObjectReader(reader.object("a"), reader.context() + QStringLiteral(".a")));
+            reference.b = readPoint(ObjectReader(reader.object("b"), reader.context() + QStringLiteral(".b")));
+            reference.lengthMm = reader.number("lengthMm", 0.0);
+            reference.extra = reader.extra();
+            return reference;
+        });
+    photo.extra = r.extra();
+    return photo;
+}
+
 // ---- integrity ------------------------------------------------------------
 
 template<typename T>
@@ -728,6 +763,8 @@ void checkIntegrity(const Harness &h)
     uniqueIds(h.notes, Tr::tr("note"));
     uniqueIds(h.bomExtras, Tr::tr("BOM row"));
     uniqueIds(h.accessories, Tr::tr("layout accessory"));
+    if (h.photo)
+        uniqueIds(h.photo->references, Tr::tr("photo reference"));
 
     auto checkEnd = [&](const Wire &w, const WireEnd &end) {
         if (const auto *pin = std::get_if<PinRef>(&end)) {
@@ -1063,6 +1100,30 @@ QJsonObject writeAccessory(const LayoutAccessory &a)
     return o;
 }
 
+QJsonObject writePoint(const QPointF &p)
+{
+    return QJsonObject{{u"x"_s, p.x()}, {u"y"_s, p.y()}};
+}
+
+QJsonObject writePhoto(const LayoutPhoto &photo)
+{
+    QJsonObject o = photo.extra;
+    o[u"position"] = writePoint(photo.position);
+    o[u"size"] = QJsonObject{{u"width"_s, photo.size.width()}, {u"height"_s, photo.size.height()}};
+    QJsonArray references;
+    for (const PhotoReference &r : photo.references) {
+        QJsonObject reference = r.extra;
+        reference[u"id"] = r.id;
+        reference[u"name"] = r.name;
+        reference[u"a"] = writePoint(r.a);
+        reference[u"b"] = writePoint(r.b);
+        reference[u"lengthMm"] = r.lengthMm;
+        references.append(reference);
+    }
+    o[u"references"] = references;
+    return o;
+}
+
 QJsonObject writeLayoutSegment(const LayoutSegment &s)
 {
     QJsonObject o = s.extra;
@@ -1077,6 +1138,16 @@ QJsonObject writeLayoutSegment(const LayoutSegment &s)
         o[u"addOnSleeving"] = true;
     if (s.bend)
         o[u"bend"] = QJsonObject{{u"x"_s, s.bend->x()}, {u"y"_s, s.bend->y()}};
+    if (!s.via.empty()) {
+        QJsonArray via;
+        for (const QPointF &p : s.via)
+            via.append(writePoint(p));
+        o[u"via"] = via;
+    }
+    if (!s.photoReferenceId.isEmpty())
+        o[u"photoReferenceId"] = s.photoReferenceId;
+    if (s.photoExtraMm != 0)
+        o[u"photoExtraMm"] = s.photoExtraMm;
     if (!s.protectionLayers.empty()) {
         QJsonArray layers;
         for (const ProtectionLayer &layer : s.protectionLayers) {
@@ -1583,6 +1654,7 @@ bool isKnownEntry(const QString &name)
 {
     return name == kManifestEntry || name == kHarnessEntry || name == kConnectorsEntry
            || name == kWiresEntry || name == kCablesEntry || name == kSplicesEntry || name == kFreeEndsEntry || name == kLayoutEntry
+           || name == kPhotoEntry || name == kPhotoImageEntry
            || name == kSchematicEntry || name == kLibraryEntry || name == kBomEntry || name == kProgressEntry;
 }
 
@@ -1657,6 +1729,11 @@ ZipEntries serializeHarness(const Harness &h)
                                   {u"accessories"_s, accessories},
                                   {u"notes"_s, layoutNotes}})
             .toJson(QJsonDocument::Indented);
+    if (h.photo) {
+        entries[QString(kPhotoEntry)] = QJsonDocument(writePhoto(*h.photo)).toJson(QJsonDocument::Indented);
+        if (!h.photo->jpeg.isEmpty())
+            entries[QString(kPhotoImageEntry)] = h.photo->jpeg;
+    }
     entries[QString(kSchematicEntry)] =
         QJsonDocument(writeSchematic(h.schematic, schematicNotes)).toJson(QJsonDocument::Indented);
     entries[QString(kLibraryEntry)] = serializeLibrary(h.library);
@@ -1744,6 +1821,15 @@ std::optional<Harness> deserializeHarness(const ZipEntries &entries, QString *er
             h.notes = readArray<Note>(layout.array("notes"), QStringLiteral("layout.notes"),
                                       [](ObjectReader r) { return readNote(std::move(r), NoteCanvas::Layout); });
             // Unknown top-level keys in layout.json are not preserved in v1.
+        }
+
+        const QJsonDocument photoDoc = parseEntry(entries, kPhotoEntry, false);
+        if (!photoDoc.isNull()) {
+            if (!photoDoc.isObject())
+                fail(Tr::tr("\"%1\" must contain a JSON object.").arg(kPhotoEntry));
+            h.photo = readPhoto(ObjectReader(photoDoc.object(), QStringLiteral("photo")));
+            if (const auto image = entries.find(QString(kPhotoImageEntry)); image != entries.end())
+                h.photo->jpeg = image->second;
         }
 
         const QJsonDocument schematicDoc = parseEntry(entries, kSchematicEntry, false);

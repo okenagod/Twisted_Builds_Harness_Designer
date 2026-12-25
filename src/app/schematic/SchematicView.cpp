@@ -7,6 +7,7 @@
 #include "schematic/WireLanes.h"
 #include "SelectionModel.h"
 #include "calc/Highlight.h"
+#include "calc/PhotoMeasure.h"
 #include "calc/WireLength.h"
 #include "commands/EditOps.h"
 #include "model/Library.h"
@@ -2131,7 +2132,9 @@ void SchematicView::placeCutInLoom(const QString &cutA, const QString &cutB, con
     const QPointF b = model->find<LayoutNode>(segment.nodeB)->position;
     const double fromA = at.fromNodeA ? at.offsetMm / segment.lengthMm : 1 - at.offsetMm / segment.lengthMm;
     // The drawing is not to scale: keep the cut clear of the segment's ends.
-    const SegmentSplit split = splitAt(a, b, segment.bend, std::clamp(fromA, 0.2, 0.8));
+    // One measured on the photo is.
+    const double clear = calc::followsPhoto(model->harness(), segment) ? 0.0 : 0.2;
+    const SegmentSplit split = splitAt(a, b, segment, std::clamp(fromA, clear, 1 - clear));
     LayoutNode node;
     node.id = newId();
     node.type = LayoutNodeType::FlyingLead;

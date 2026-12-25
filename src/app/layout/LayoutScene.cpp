@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "layout/LayoutScene.h"
 
+#include "layout/PhotoImport.h"
+
 #include "Preferences.h"
 #include "SelectionModel.h"
 #include "calc/Bundle.h"
@@ -10,6 +12,7 @@
 #include "ui/Format.h"
 #include "ui/WireColors.h"
 
+#include <QPainter>
 #include <QTimer>
 
 #include <algorithm>
@@ -31,6 +34,7 @@ LayoutScene::LayoutScene(HarnessModel *model, SelectionModel *selection, QObject
     connect(model, &HarnessModel::infoChanged, this, &LayoutScene::scheduleRefresh); // units
     connect(model, &HarnessModel::settingsChanged, this, &LayoutScene::scheduleRefresh); // packing factor
     connect(model, &HarnessModel::libraryChanged, this, &LayoutScene::scheduleRefresh);
+    connect(model, &HarnessModel::photoChanged, this, &LayoutScene::loadPhoto);
     connect(this, &QGraphicsScene::selectionChanged, this, &LayoutScene::syncSelectionToModel);
     connect(selection, &SelectionModel::selectionChanged, this, &LayoutScene::syncSelectionFromModel);
     rebuild();
@@ -62,6 +66,7 @@ void LayoutScene::rebuild()
     for (const LayoutAccessory &a : h.accessories)
         addAccessory(a);
     refreshCaptions();
+    loadPhoto();
 }
 
 void LayoutScene::addNode(const LayoutNode &node)
@@ -83,7 +88,7 @@ void LayoutScene::addNote(const Note &note)
 {
     if (note.canvas != NoteCanvas::Layout)
         return;
-    auto *item = new NoteItem(note, [this](const QPointF &p) { return m_snap ? snapToCanvasGrid(p) : p; });
+    auto *item = new NoteItem(note, [this](const QPointF &p) { return snapped(p); });
     item->setFlagTextShown(m_flagNoteText);
     addItem(item);
     m_notes.insert(note.id, item);
@@ -180,8 +185,10 @@ void LayoutScene::updateLegs(LayoutNodeItem *node)
         const LayoutNodeItem *far = other.isEmpty() ? nullptr : m_nodes.value(other);
         if (!far)
             continue;
-        // A curved segment leaves towards its control point (the curve's end tangent).
-        const QPointF toward = s.bend ? bendControlPoint(segment->endA(), segment->endB(), s.bend) : far->pos();
+        // A curved segment leaves towards its control point (the curve's end tangent), one
+        // drawn through route points towards the first of them.
+        const QPointF toward = !s.via.empty() ? (s.nodeA == node->id() ? s.via.front() : s.via.back())
+                               : s.bend ? bendControlPoint(segment->endA(), segment->endB(), s.bend) : far->pos();
         QPointF d = toward - node->pos();
         if (std::hypot(d.x(), d.y()) < 1e-6)
             d = far->pos() - node->pos();
@@ -453,7 +460,7 @@ void LayoutScene::setHighlight(const std::optional<calc::HighlightSet> &set)
 
 void LayoutScene::applyHighlight()
 {
-    constexpr qreal kDimmed = 0.18;
+    const qreal kDimmed = isPhotoVisible() ? 0.5 : 0.18; // fainter would be lost on a photo
     constexpr qreal kFactory = 0.5; // the existing (factory) harness, faded
     const calc::HighlightSet *set = m_highlight ? &*m_highlight : nullptr;
     for (auto it = m_nodes.cbegin(); it != m_nodes.cend(); ++it) {
@@ -549,6 +556,105 @@ void LayoutScene::syncSelectionFromModel()
 void LayoutScene::drawBackground(QPainter *painter, const QRectF &rect)
 {
     drawCanvasBackground(painter, rect, palette());
+    const QRectF target = photoRect();
+    if (!target.intersects(rect))
+        return;
+    painter->save();
+    if (m_photo.isNull()) { // the file has no readable picture
+        painter->setPen(QPen(palette().color(QPalette::Text), 0, Qt::DashLine));
+        painter->drawRect(target);
+        painter->drawText(target, Qt::AlignCenter, tr("The photo cannot be shown."));
+    } else {
+        painter->setRenderHint(QPainter::SmoothPixmapTransform);
+        painter->setOpacity(0.8); // a little faded, so the harness stands out
+        painter->drawPixmap(target, m_photo, m_photo.rect());
+    }
+    painter->restore();
+}
+
+void LayoutScene::drawForeground(QPainter *painter, const QRectF &)
+{
+    if (!isPhotoVisible())
+        return;
+    const Harness &h = m_model->harness();
+    const qreal scale = std::max(painter->worldTransform().m11(), 1e-6);
+    const QColor amber(0xff, 0xa0, 0x00);
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    // The same size on screen at any zoom, like a tool rather than a part of the drawing.
+    auto draw = [&](const PhotoReference &r) {
+        QPen under(QColor(0, 0, 0, 160), 5);
+        under.setCosmetic(true);
+        QPen line(amber, 2.5, Qt::DashLine);
+        line.setCosmetic(true);
+        for (const QPen &pen : {under, line}) {
+            painter->setPen(pen);
+            painter->drawLine(r.a, r.b);
+        }
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(amber);
+        for (const QPointF &end : {r.a, r.b})
+            painter->drawEllipse(end, 5 / scale, 5 / scale);
+        if (r.lengthMm <= 0)
+            return;
+        painter->save();
+        painter->translate((r.a + r.b) / 2);
+        painter->scale(1 / scale, 1 / scale);
+        const QString text = tr("%1: %2").arg(r.name, formatLength(r.lengthMm, h.info.units));
+        painter->setPen(amber); // without a pen there is no bounding rectangle
+        const QRectF field = painter->boundingRect(QRectF(8, 4, 1, 1), Qt::TextDontClip, text).adjusted(-4, -2, 4, 2);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(QColor(0, 0, 0, 190));
+        painter->drawRoundedRect(field, 3, 3);
+        painter->setPen(amber);
+        painter->drawText(field, Qt::AlignCenter, text);
+        painter->restore();
+    };
+    bool previewed = false;
+    for (const PhotoReference &r : h.photo->references) {
+        const bool preview = m_previewReference && m_previewReference->id == r.id;
+        draw(preview ? *m_previewReference : r);
+        previewed = previewed || preview;
+    }
+    if (m_previewReference && !previewed) // one being drawn
+        draw(*m_previewReference);
+    painter->restore();
+}
+
+QPointF LayoutScene::snapped(const QPointF &point) const
+{
+    return snapToGrid() ? snapToCanvasGrid(point) : point;
+}
+
+QRectF LayoutScene::photoRect() const
+{
+    return isPhotoVisible() ? QRectF(m_model->harness().photo->position, m_model->harness().photo->size) : QRectF();
+}
+
+void LayoutScene::setPhotoShown(bool on)
+{
+    if (on == m_showPhoto)
+        return;
+    m_showPhoto = on;
+    loadPhoto();
+}
+
+void LayoutScene::previewReference(const std::optional<PhotoReference> &reference)
+{
+    m_previewReference = reference;
+    update();
+}
+
+void LayoutScene::loadPhoto()
+{
+    m_previewReference.reset();
+    const QByteArray bytes = isPhotoVisible() ? m_model->harness().photo->jpeg : QByteArray();
+    if (bytes != m_photoBytes) {
+        m_photoBytes = bytes;
+        m_photo = bytes.isEmpty() ? QPixmap() : QPixmap::fromImage(decodePhoto(bytes));
+    }
+    applyHighlight();
+    update();
 }
 
 } // namespace tbh::app

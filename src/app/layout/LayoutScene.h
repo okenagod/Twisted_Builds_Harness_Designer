@@ -9,6 +9,7 @@
 
 #include <QGraphicsScene>
 #include <QHash>
+#include <QPixmap>
 
 namespace tbh::app {
 
@@ -25,7 +26,10 @@ public:
     ~LayoutScene() override;
 
     HarnessModel *model() const { return m_model; }
-    bool snapToGrid() const { return m_snap; }
+    // Off while the photo is shown: points go where they are on it.
+    bool snapToGrid() const { return m_snap && !isPhotoVisible(); }
+    // `point` on the grid while snapping, else as it is.
+    QPointF snapped(const QPointF &point) const;
     void setSnapToGrid(bool on) { m_snap = on; }
 
     LayoutNodeItem *nodeItem(const QString &id) const { return m_nodes.value(id); }
@@ -61,6 +65,17 @@ public:
     // leaving the add-on.
     void setShowFactoryHarness(bool on);
 
+    // The harness's photo (LayoutPhoto) under the layout with its reference lines. Off by
+    // default (printed drawings); the view on screen turns it on.
+    void setPhotoShown(bool on);
+    // Whether there is a photo and it is drawn.
+    bool isPhotoVisible() const { return m_showPhoto && m_model->harness().photo.has_value(); }
+    // Where the photo is drawn; empty when it is not.
+    QRectF photoRect() const;
+    // Draws `reference` instead of the stored one with its id (while an end is dragged), or
+    // the stored one again (nullopt).
+    void previewReference(const std::optional<PhotoReference> &reference);
+
     // Called by LayoutNodeItem when it moves.
     void nodeMoved(LayoutNodeItem *item);
 
@@ -70,6 +85,7 @@ public:
 
 protected:
     void drawBackground(QPainter *painter, const QRectF &rect) override;
+    void drawForeground(QPainter *painter, const QRectF &rect) override;
 
 private:
     void rebuild();
@@ -100,6 +116,11 @@ private:
     bool m_showLengthChecks = false;
     bool m_showLengths = true;
     bool m_showFactory = true;
+    void loadPhoto();
+    bool m_showPhoto = false;
+    QByteArray m_photoBytes; // what m_photo shows
+    QPixmap m_photo;
+    std::optional<PhotoReference> m_previewReference;
     calc::FactoryParts m_factory;
     std::optional<calc::HighlightSet> m_highlight;
     void applyHighlight();

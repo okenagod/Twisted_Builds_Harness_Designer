@@ -3,18 +3,23 @@
 
 #include "Document.h"
 #include "SelectionModel.h"
+#include "calc/PhotoMeasure.h"
 #include "calc/WireLength.h"
 #include "commands/EditOps.h"
 #include "commands/EntityCommands.h"
+#include "commands/HarnessCommands.h"
 #include "layout/LayoutScene.h"
+#include "layout/PhotoImport.h"
 #include "model/Queries.h"
 #include "ui/Format.h"
 
 #include <QApplication>
 #include <QGraphicsLineItem>
+#include <QGraphicsPathItem>
 #include <QLineF>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QContextMenuEvent>
@@ -33,6 +38,7 @@ LayoutView::LayoutView(Document *document, SelectionModel *selection, QWidget *p
 {
     setScene(m_scene);
     m_scene->setLengthChecksShown(true);
+    m_scene->setPhotoShown(true);
     setAccessibleName(tr("Layout editor"));
     setAccessibleDescription(tr("Branch points and segments of the physical harness. Press ] or [ to move "
                                 "between items, arrow keys to move points, Delete to delete."));
@@ -48,7 +54,7 @@ void LayoutView::setTool(Tool tool)
 {
     m_tool = tool;
     cancelSegment();
-    viewport()->setCursor(tool == Tool::Segment ? Qt::CrossCursor : Qt::ArrowCursor);
+    viewport()->setCursor(tool != Tool::Select ? Qt::CrossCursor : Qt::ArrowCursor);
 }
 
 void LayoutView::setSnapToGrid(bool on)
@@ -238,11 +244,12 @@ void LayoutView::straightenSegment(const QString &segmentId)
 {
     HarnessModel *model = m_document->model();
     const LayoutSegment *current = model->find<LayoutSegment>(segmentId);
-    if (!current || !current->bend)
+    if (!current || (!current->bend && current->via.empty()))
         return;
     LayoutSegment updated = *current;
     updated.bend.reset();
-    m_document->undoStack()->push(new UpdateEntityCommand<LayoutSegment>(model, updated, tr("Straighten segment")));
+    updated.via.clear();
+    pushSegment(updated, tr("Straighten segment"));
 }
 
 void LayoutView::deleteSelection()
@@ -401,7 +408,9 @@ bool LayoutView::placeSpliceAlongLoom(const QString &stubId, double distanceMm)
     // The drawing is not to scale: keep the splice clear of the loom's ends.
     const double fromA = position->fromNodeA ? position->offsetMm / loom->lengthMm
                                              : 1 - position->offsetMm / loom->lengthMm;
-    const SegmentSplit split = splitAt(loomItem->endA(), loomItem->endB(), loom->bend, std::clamp(fromA, 0.2, 0.8));
+    // One measured on the photo is.
+    const double clear = calc::followsPhoto(model->harness(), *loom) ? 0.0 : 0.2;
+    const SegmentSplit split = splitAt(loomItem->endA(), loomItem->endB(), *loom, std::clamp(fromA, clear, 1 - clear));
     const QString loomId = loom->id;
     const bool fromNodeA = position->fromNodeA;
     const double offsetMm = position->offsetMm;
@@ -526,7 +535,31 @@ void LayoutView::recordPressPositions()
 void LayoutView::mousePressEvent(QMouseEvent *event)
 {
     closeEditor();
+    if (event->button() == Qt::LeftButton && m_tool == Tool::Route) {
+        routeClick(event->pos());
+        return;
+    }
+    if (event->button() == Qt::LeftButton && m_tool == Tool::Reference) {
+        if (!m_scene->isPhotoVisible()) {
+            emit statusMessage(tr("Add a photo to the layout first (Place > Add Photo)."));
+            return;
+        }
+        // Its id is set when it is added.
+        m_dragReference = PhotoReference{{}, {}, mapToScene(event->pos()), mapToScene(event->pos()), 0.0, {}};
+        m_dragReferenceEnd = ReferencePart::EndB;
+        return;
+    }
     if (event->button() == Qt::LeftButton && m_tool == Tool::Select) {
+        if (const auto point = routePointAt(event->pos())) {
+            m_dragRoutePoint = point;
+            return;
+        }
+        if (const auto reference = referenceAt(event->pos());
+            reference && reference->second != ReferencePart::Line && !nodeAt(event->pos())) {
+            m_dragReference = *calc::photoReference(m_document->model()->harness(), reference->first);
+            m_dragReferenceEnd = reference->second;
+            return;
+        }
         if (LayoutSegmentItem *segment = bendHandleAt(event->pos())) {
             m_bendSegment = segment->id();
             return;
@@ -557,6 +590,28 @@ void LayoutView::mousePressEvent(QMouseEvent *event)
 
 void LayoutView::mouseMoveEvent(QMouseEvent *event)
 {
+    if (!m_routeStart.isEmpty()) {
+        const LayoutNodeItem *node = nodeAt(event->pos());
+        if (!node)
+            node = nodeNear(mapToScene(event->pos()), {}, 0, 8);
+        previewRoute(node ? node->pos() : mapToScene(event->pos()));
+        CanvasView::mouseMoveEvent(event);
+        return;
+    }
+    if (m_dragReference) {
+        (m_dragReferenceEnd == ReferencePart::EndA ? m_dragReference->a : m_dragReference->b) = mapToScene(event->pos());
+        m_scene->previewReference(m_dragReference);
+        return;
+    }
+    if (m_dragRoutePoint) {
+        const LayoutSegment *current = m_document->model()->find<LayoutSegment>(m_dragRoutePoint->first);
+        if (current && m_dragRoutePoint->second < int(current->via.size())) {
+            LayoutSegment preview = *current;
+            preview.via[size_t(m_dragRoutePoint->second)] = mapToScene(event->pos());
+            m_scene->previewSegment(preview);
+        }
+        return;
+    }
     if (!m_dragAccessory.isEmpty()) {
         const LayoutAccessory *accessory = m_document->model()->find<LayoutAccessory>(m_dragAccessory);
         LayoutSegmentItem *segment = accessory ? m_scene->segmentItem(accessory->segmentId) : nullptr;
@@ -588,13 +643,36 @@ void LayoutView::mouseMoveEvent(QMouseEvent *event)
     if (event->buttons() == Qt::NoButton) {
         setHoveredLead(nodeLeadAt(event->pos()));
         if (m_hoveredLead.isEmpty() && m_tool == Tool::Select)
-            viewport()->setCursor(bendHandleAt(event->pos()) ? Qt::SizeAllCursor : Qt::ArrowCursor);
+{
+            const auto reference = referenceAt(event->pos());
+            const bool handle = bendHandleAt(event->pos()) || routePointAt(event->pos())
+                                || (reference && reference->second != ReferencePart::Line);
+            viewport()->setCursor(handle ? Qt::SizeAllCursor : Qt::ArrowCursor);
+        }
     }
     CanvasView::mouseMoveEvent(event);
 }
 
 void LayoutView::mouseReleaseEvent(QMouseEvent *event)
 {
+    if (m_dragReference && event->button() == Qt::LeftButton) {
+        finishReference();
+        return;
+    }
+    if (m_dragRoutePoint && event->button() == Qt::LeftButton) {
+        const auto [id, index] = *std::exchange(m_dragRoutePoint, std::nullopt);
+        const LayoutSegment *current = m_document->model()->find<LayoutSegment>(id);
+        if (!current || index >= int(current->via.size()))
+            return;
+        LayoutSegment updated = *current;
+        updated.via[size_t(index)] = mapToScene(event->pos());
+        // A click on it, not a drag.
+        if (QLineF(updated.via[size_t(index)], current->via[size_t(index)]).length() * transform().m11() < 3)
+            m_scene->previewSegment(*current);
+        else
+            pushSegment(updated, tr("Move route point"));
+        return;
+    }
     if (!m_dragAccessory.isEmpty() && event->button() == Qt::LeftButton) {
         const QString id = std::exchange(m_dragAccessory, QString());
         CanvasView::mouseReleaseEvent(event);
@@ -620,8 +698,7 @@ void LayoutView::mouseReleaseEvent(QMouseEvent *event)
             LayoutSegment updated = *current;
             updated.bend = bendFor(updated, mapToScene(event->pos()));
             if (updated.bend != current->bend)
-                m_document->undoStack()->push(new UpdateEntityCommand<LayoutSegment>(
-                    model, updated, updated.bend ? tr("Bend segment") : tr("Straighten segment")));
+                pushSegment(updated, updated.bend ? tr("Bend segment") : tr("Straighten segment"));
             else
                 m_scene->previewSegment(*current);
         }
@@ -664,7 +741,7 @@ void LayoutView::finishSegment(const QPoint &viewPos)
     if (target) {
         to = target->id();
     } else {
-        LayoutNode branch{newId(), LayoutNodeType::Branch, {}, snapToCanvasGrid(scenePos), {}};
+        LayoutNode branch{newId(), LayoutNodeType::Branch, {}, m_scene->snapped(scenePos), {}};
         to = branch.id;
         new AddEntityCommand<LayoutNode>(model, std::move(branch), {}, {}, macro.get());
     }
@@ -676,7 +753,7 @@ void LayoutView::finishSegment(const QPoint &viewPos)
     } else {
         // Into the bundle first (the point goes onto its line), then the new segment.
         LayoutSegmentItem *loomItem = m_scene->segmentItem(onSegment);
-        const SegmentSplit split = splitNear(loomItem->endA(), loomItem->endB(), loomItem->segment().bend, scenePos);
+        const SegmentSplit split = splitNear(loomItem->endA(), loomItem->endB(), loomItem->segment(), scenePos);
         stack->beginMacro(tr("Add segment"));
         LayoutNode branch{newId(), LayoutNodeType::Branch, {}, split.point, {}};
         const QString branchId = branch.id;
@@ -714,6 +791,7 @@ void LayoutView::cancelSegment()
     delete m_preview;
     m_preview = nullptr;
     m_segmentStart.clear();
+    cancelPhotoDrags();
 }
 
 void LayoutView::commitMoves()
@@ -744,6 +822,20 @@ void LayoutView::commitMoves()
     m_notePressPositions.clear();
     if (macro->childCount() == 0)
         return;
+    const PhotoLengthKeeper lengths(m_document->undoStack(), model, macro->text());
+    // A route goes along when both its ends are moved the same way.
+    for (const LayoutSegment &s : model->harness().layoutSegments) {
+        if (s.via.empty() || !moved.contains(s.nodeA) || !moved.contains(s.nodeB))
+            continue;
+        const QPointF delta = m_scene->nodeItem(s.nodeA)->pos() - model->find<LayoutNode>(s.nodeA)->position;
+        const QPointF other = m_scene->nodeItem(s.nodeB)->pos() - model->find<LayoutNode>(s.nodeB)->position;
+        if (QLineF(delta, other).length() > 0.5)
+            continue;
+        LayoutSegment updated = s;
+        for (QPointF &p : updated.via)
+            p += delta;
+        new UpdateEntityCommand<LayoutSegment>(model, updated, {}, macro.get());
+    }
     // A point dropped onto another joins it: the branch point of the two goes away. A
     // splice dropped onto a point in the loom goes there (placeSpliceOnPoint()).
     std::vector<std::pair<QString, QString>> joins; // branch id, into id
@@ -812,7 +904,7 @@ bool LayoutView::placeSpliceInSegment(const QString &spliceNodeId, const QString
     if (hasSegments && stubId.isEmpty())
         return false; // already inside a run, or a branch of its own
 
-    const SegmentSplit split = splitNear(segmentItem->endA(), segmentItem->endB(), target->bend, scenePos);
+    const SegmentSplit split = splitNear(segmentItem->endA(), segmentItem->endB(), *target, scenePos);
     // The stub's length is a distance along the bundle only when the bundle starts where the
     // stub did; otherwise the distance is asked for.
     const LayoutSegment *stub = model->find<LayoutSegment>(stubId);
@@ -906,6 +998,10 @@ bool LayoutView::nudgeSelection(const QPointF &delta)
 
 void LayoutView::mouseDoubleClickEvent(QMouseEvent *event)
 {
+    if (event->button() == Qt::LeftButton && m_tool == Tool::Route) {
+        finishRouteAtLastPoint(); // its first click added the point
+        return;
+    }
     if (event->button() == Qt::LeftButton) {
         for (QGraphicsItem *item : items(event->pos())) {
             if (item->type() == NoteItemType) {
@@ -929,6 +1025,10 @@ void LayoutView::mouseDoubleClickEvent(QMouseEvent *event)
                 break;
             }
         }
+        if (const auto reference = referenceAt(event->pos()); reference && !nodeAt(event->pos())) {
+            editReferenceLength(reference->first);
+            return;
+        }
     }
     CanvasView::mouseDoubleClickEvent(event);
 }
@@ -938,17 +1038,33 @@ void LayoutView::keyPressEvent(QKeyEvent *event)
     if (event->key() == Qt::Key_Escape) {
         if (!m_bendSegment.isEmpty())
             cancelBend();
-        else if (m_preview)
+        else if (m_preview || !m_routeStart.isEmpty() || m_dragReference || m_dragRoutePoint)
             cancelSegment();
         else
             m_scene->clearSelection();
         return;
+    }
+    if (!m_routeStart.isEmpty()) {
+        if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+            finishRouteAtLastPoint();
+            return;
+        }
+        if (event->key() == Qt::Key_Backspace) {
+            if (!m_routePoints.empty())
+                m_routePoints.pop_back();
+            previewRoute(mapToScene(viewport()->mapFromGlobal(QCursor::pos())));
+            return;
+        }
     }
     CanvasView::keyPressEvent(event);
 }
 
 void LayoutView::contextMenuEvent(QContextMenuEvent *event)
 {
+    if (!m_routeStart.isEmpty()) { // a right-click ends the route where it is
+        finishRouteAtLastPoint();
+        return;
+    }
     for (QGraphicsItem *item : items(event->pos())) {
         QMenu menu(this);
         if (item->type() == NoteItemType) {
@@ -980,7 +1096,14 @@ void LayoutView::contextMenuEvent(QContextMenuEvent *event)
             menu.addAction(tr("Add Zip Tie Here"), this,
                            [this, id, scenePos] { addAccessoryAt(id, scenePos, AccessoryKind::Tie); });
             QAction *straighten = menu.addAction(tr("Straighten Segment"), this, [this, id] { straightenSegment(id); });
-            straighten->setEnabled(segment->segment().bend.has_value());
+            straighten->setEnabled(segment->segment().bend || !segment->segment().via.empty());
+            if (m_scene->isPhotoVisible() || !segment->segment().via.empty()) {
+                const int point = segment->routePointAt(scenePos, 3.0 / std::max(transform().m11(), 1e-6));
+                if (point >= 0)
+                    menu.addAction(tr("Remove Route Point"), this, [this, id, point] { removeRoutePoint(id, point); });
+                else
+                    menu.addAction(tr("Add Route Point Here"), this, [this, id, scenePos] { addRoutePoint(id, scenePos); });
+            }
         } else if (item->type() == LayoutNodeItemType) {
             const auto *node = static_cast<LayoutNodeItem *>(item);
             const QString id = node->id();
@@ -997,6 +1120,16 @@ void LayoutView::contextMenuEvent(QContextMenuEvent *event)
             continue;
         }
         addSheetActions(menu);
+        menu.exec(event->globalPos());
+        return;
+    }
+    if (const auto reference = referenceAt(event->pos()); reference && isBlankAt(event->pos())) {
+        QMenu menu(this);
+        const QString id = reference->first;
+        // Once the menu has closed, as for a note below.
+        menu.addAction(tr("Edit Reference Length"), this,
+                       [this, id] { QTimer::singleShot(0, this, [this, id] { editReferenceLength(id); }); });
+        menu.addAction(tr("Delete Reference"), this, [this, id] { deleteReference(id); });
         menu.exec(event->globalPos());
         return;
     }
@@ -1017,6 +1150,365 @@ void LayoutView::contextMenuEvent(QContextMenuEvent *event)
 void LayoutView::clearSharedSelection()
 {
     m_selection->setSelection({});
+}
+
+// ---- Photo ----
+
+QRectF LayoutView::backgroundBounds() const
+{
+    return m_scene->photoRect();
+}
+
+bool LayoutView::setPhoto(const QString &path, QString *error)
+{
+    const auto jpeg = importPhoto(path, error);
+    if (!jpeg)
+        return false;
+    HarnessModel *model = m_document->model();
+    auto photo = makeLayoutPhoto(*jpeg, mapToScene(viewport()->rect().center()));
+    if (!photo) {
+        if (error)
+            *error = tr("The photo cannot be shown.");
+        return false;
+    }
+    if (const auto &old = model->harness().photo) {
+        const qreal was = old->size.width() / old->size.height();
+        const qreal is = photo->size.width() / photo->size.height();
+        if (std::abs(was - is) < 0.01 * was) {
+            LayoutPhoto updated = *old;
+            updated.jpeg = photo->jpeg;
+            photo = updated;
+        } else {
+            // Another picture: what was measured on the old one means nothing on it.
+            m_document->undoStack()->beginMacro(tr("Replace photo"));
+            m_document->undoStack()->push(tbh::app::removePhoto(model).release());
+            m_document->undoStack()->push(new SetPhotoCommand(model, photo, {}));
+            m_document->undoStack()->endMacro();
+            zoomToFit();
+            return true;
+        }
+    }
+    m_document->undoStack()->push(new SetPhotoCommand(model, photo, tr("Add photo")));
+    zoomToFit();
+    return true;
+}
+
+void LayoutView::removePhoto()
+{
+    cancelSegment();
+    if (auto command = tbh::app::removePhoto(m_document->model()))
+        m_document->undoStack()->push(command.release());
+}
+
+std::optional<std::pair<QString, LayoutView::ReferencePart>> LayoutView::referenceAt(const QPoint &viewPos) const
+{
+    if (!m_scene->isPhotoVisible())
+        return std::nullopt;
+    const QPointF p = mapToScene(viewPos);
+    const qreal tolerance = 8 / std::max(transform().m11(), 1e-6);
+    const auto &references = m_document->model()->harness().photo->references;
+    for (const PhotoReference &r : references) {
+        if (QLineF(p, r.a).length() <= tolerance)
+            return std::pair(r.id, ReferencePart::EndA);
+        if (QLineF(p, r.b).length() <= tolerance)
+            return std::pair(r.id, ReferencePart::EndB);
+    }
+    for (const PhotoReference &r : references) {
+        const double at = calc::fractionNear(r.a, r.b, {}, p);
+        if (QLineF(p, r.a + at * (r.b - r.a)).length() <= tolerance)
+            return std::pair(r.id, ReferencePart::Line);
+    }
+    return std::nullopt;
+}
+
+std::optional<std::pair<QString, int>> LayoutView::routePointAt(const QPoint &viewPos) const
+{
+    const QPointF p = mapToScene(viewPos);
+    const qreal tolerance = 3.0 / std::max(transform().m11(), 1e-6);
+    for (const QString &id : m_selection->selection().layoutSegments) {
+        if (const LayoutSegmentItem *item = m_scene->segmentItem(id)) {
+            if (const int index = item->routePointAt(p, tolerance); index >= 0)
+                return std::pair(id, index);
+        }
+    }
+    return std::nullopt;
+}
+
+void LayoutView::finishReference()
+{
+    const PhotoReference drawn = *std::exchange(m_dragReference, std::nullopt);
+    HarnessModel *model = m_document->model();
+    if (!model->harness().photo)
+        return;
+    if (!drawn.id.isEmpty()) { // an end was dragged
+        LayoutPhoto photo = *model->harness().photo;
+        for (PhotoReference &r : photo.references) {
+            if (r.id == drawn.id)
+                r = drawn;
+        }
+        m_scene->previewReference(std::nullopt);
+        if (photo != *model->harness().photo) {
+            const PhotoLengthKeeper lengths(m_document->undoStack(), model, tr("Move reference"));
+            m_document->undoStack()->push(new SetPhotoCommand(model, photo, tr("Move reference")));
+        }
+        return;
+    }
+    if (QLineF(drawn.a, drawn.b).length() * transform().m11() < 10) {
+        m_scene->previewReference(std::nullopt);
+        return; // a click, not a drag
+    }
+    const Units units = model->harness().info.units;
+    emit statusMessage(tr("Type the real length of the line you drew and press Enter."));
+    editText(QRectF((drawn.a + drawn.b) / 2 - QPointF(46, 9), QSizeF(92, 18)), {},
+             [this, drawn, units](const QString &value, Nav) {
+                 HarnessModel *model = m_document->model();
+                 m_scene->previewReference(std::nullopt);
+                 if (value.trimmed().isEmpty() || !model->harness().photo)
+                     return; // nothing typed: no reference
+                 const auto mm = parseLength(value, units);
+                 if (!mm || *mm <= 0) {
+                     emit statusMessage(notALengthText(value, units));
+                     return;
+                 }
+                 LayoutPhoto photo = *model->harness().photo;
+                 PhotoReference reference = drawn;
+                 reference.id = newId();
+                 reference.lengthMm = *mm;
+                 // The first number not in use.
+                 for (int n = 1; reference.name.isEmpty(); ++n) {
+                     const QString name = tr("Reference %1").arg(n);
+                     if (std::none_of(photo.references.begin(), photo.references.end(),
+                                      [&](const PhotoReference &r) { return r.name == name; }))
+                         reference.name = name;
+                 }
+                 photo.references.push_back(reference);
+                 m_document->undoStack()->push(new SetPhotoCommand(model, photo, tr("Add reference")));
+             });
+    // Esc closes the editor without the line's length: the line goes too.
+    for (const QLineEdit *editor : viewport()->findChildren<QLineEdit *>())
+        connect(editor, &QObject::destroyed, m_scene, [scene = m_scene] { scene->previewReference(std::nullopt); });
+}
+
+void LayoutView::editReferenceLength(const QString &referenceId)
+{
+    HarnessModel *model = m_document->model();
+    const PhotoReference *reference = calc::photoReference(model->harness(), referenceId);
+    if (!reference)
+        return;
+    const Units units = model->harness().info.units;
+    const QString text = formatLength(reference->lengthMm, units, false);
+    editText(QRectF((reference->a + reference->b) / 2 - QPointF(46, 9), QSizeF(92, 18)), text,
+             [this, referenceId, units, text](const QString &value, Nav) {
+                 HarnessModel *model = m_document->model();
+                 if (value == text || !calc::photoReference(model->harness(), referenceId))
+                     return;
+                 const auto mm = parseLength(value, units);
+                 if (!mm || *mm <= 0) {
+                     emit statusMessage(notALengthText(value, units));
+                     return;
+                 }
+                 LayoutPhoto photo = *model->harness().photo;
+                 for (PhotoReference &r : photo.references) {
+                     if (r.id == referenceId)
+                         r.lengthMm = *mm;
+                 }
+                 const PhotoLengthKeeper lengths(m_document->undoStack(), model, tr("Set reference length"));
+                 m_document->undoStack()->push(new SetPhotoCommand(model, photo, tr("Set reference length")));
+             });
+}
+
+void LayoutView::deleteReference(const QString &referenceId)
+{
+    HarnessModel *model = m_document->model();
+    if (!calc::photoReference(model->harness(), referenceId))
+        return;
+    LayoutPhoto photo = *model->harness().photo;
+    std::erase_if(photo.references, [&](const PhotoReference &r) { return r.id == referenceId; });
+    m_document->undoStack()->push(new SetPhotoCommand(model, photo, tr("Delete reference")));
+}
+
+void LayoutView::routeClick(const QPoint &viewPos)
+{
+    const Harness &h = m_document->model()->harness();
+    const QPointF scenePos = mapToScene(viewPos);
+    LayoutNodeItem *node = nodeAt(viewPos);
+    if (!node) // right beside it, e.g. where the wires enter a connector
+        node = nodeNear(scenePos, {}, 0, 8);
+    if (m_routeStart.isEmpty()) {
+        if (!m_scene->isPhotoVisible())
+            emit statusMessage(tr("Add a photo to the layout first (Place > Add Photo)."));
+        else if (!calc::nearestReference(h, scenePos))
+            emit statusMessage(tr("Draw a reference length on the photo first (R)."));
+        else if (!node)
+            emit statusMessage(tr("Start the route on a connector, splice, wire end or branch point."));
+        if (!node || !m_scene->isPhotoVisible() || !calc::nearestReference(h, scenePos))
+            return;
+        m_routeStart = node->id();
+        m_routePoints.clear();
+        m_routePreview = new QGraphicsPathItem;
+        QPen pen(palette().color(QPalette::Highlight), 3, Qt::DashLine);
+        pen.setCosmetic(true);
+        m_routePreview->setPen(pen);
+        m_routePreview->setZValue(10);
+        m_scene->addItem(m_routePreview);
+        emit statusMessage(tr("Click along the route and end it on another point or a bundle; Enter or a "
+                              "double-click ends it here, Backspace takes back a point, Esc cancels."));
+        return;
+    }
+    if (node && node->id() == m_routeStart)
+        return;
+    if (node) {
+        finishRoute(node->id());
+        return;
+    }
+    // Onto a bundle: the route branches off a new point inside it.
+    const QString onSegment = segmentAt(scenePos, {m_routeStart});
+    if (const LayoutSegmentItem *loom = onSegment.isEmpty() ? nullptr : m_scene->segmentItem(onSegment)) {
+        HarnessModel *model = m_document->model();
+        const SegmentSplit split = splitNear(loom->endA(), loom->endB(), loom->segment(), scenePos);
+        LayoutNode branch{newId(), LayoutNodeType::Branch, {}, split.point, {}};
+        const QString branchId = branch.id;
+        QUndoStack *stack = m_document->undoStack();
+        stack->beginMacro(tr("Draw route"));
+        stack->push(new AddEntityCommand<LayoutNode>(model, std::move(branch), {}, {}));
+        stack->push(splitSegmentAt(model, onSegment, branchId, split.fraction, split.bendA, split.bendB).release());
+        finishRoute(branchId);
+        stack->endMacro();
+        return;
+    }
+    m_routePoints.push_back(scenePos);
+    previewRoute(scenePos);
+}
+
+void LayoutView::previewRoute(const QPointF &to)
+{
+    const LayoutNodeItem *start = m_scene->nodeItem(m_routeStart);
+    if (!start || !m_routePreview)
+        return;
+    QPainterPath path(start->pos());
+    for (const QPointF &p : m_routePoints)
+        path.lineTo(p);
+    path.lineTo(to);
+    m_routePreview->setPath(path);
+}
+
+void LayoutView::finishRouteAtLastPoint()
+{
+    if (m_routeStart.isEmpty() || m_routePoints.empty()) {
+        cancelSegment();
+        return;
+    }
+    LayoutNode branch{newId(), LayoutNodeType::Branch, {}, m_routePoints.back(), {}};
+    const QString branchId = branch.id;
+    m_routePoints.pop_back();
+    QUndoStack *stack = m_document->undoStack();
+    stack->beginMacro(tr("Draw route"));
+    stack->push(new AddEntityCommand<LayoutNode>(m_document->model(), std::move(branch), {}, {}));
+    finishRoute(branchId);
+    stack->endMacro();
+}
+
+void LayoutView::finishRoute(const QString &toId)
+{
+    const QString from = m_routeStart;
+    const std::vector<QPointF> via = m_routePoints;
+    cancelSegment();
+    drawRoute(from, toId, via);
+}
+
+QString LayoutView::drawRoute(const QString &fromId, const QString &toId, const std::vector<QPointF> &via)
+{
+    HarnessModel *model = m_document->model();
+    const Harness &h = model->harness();
+    const LayoutNode *from = model->find<LayoutNode>(fromId);
+    const LayoutNode *to = model->find<LayoutNode>(toId);
+    if (!from || !to || fromId == toId)
+        return {};
+    const PhotoReference *reference =
+        calc::nearestReference(h, calc::splitRoute(from->position, to->position, via, 0.5).point);
+    if (!reference)
+        return {};
+    const auto existing = std::find_if(h.layoutSegments.begin(), h.layoutSegments.end(), [&](const LayoutSegment &s) {
+        return (s.nodeA == fromId && s.nodeB == toId) || (s.nodeA == toId && s.nodeB == fromId);
+    });
+    const bool isNew = existing == h.layoutSegments.end();
+    LayoutSegment segment;
+    if (isNew) {
+        segment.id = newId();
+        segment.nodeA = fromId;
+        segment.nodeB = toId;
+    } else {
+        segment = *existing;
+    }
+    segment.via = via;
+    if (segment.nodeA != fromId)
+        std::reverse(segment.via.begin(), segment.via.end());
+    segment.bend.reset();
+    segment.photoReferenceId = reference->id;
+    segment.lengthMm = calc::measuredLengthMm(h, segment).value_or(segment.lengthMm);
+    const QString id = segment.id;
+    const QString message = tr("Measured on the photo with %1: %2.")
+                                .arg(reference->name, formatLength(segment.lengthMm, h.info.units));
+    if (isNew)
+        m_document->undoStack()->push(
+            new AddEntityCommand<LayoutSegment>(model, std::move(segment), {}, tr("Draw route")));
+    else
+        m_document->undoStack()->push(
+            new UpdateEntityCommand<LayoutSegment>(model, std::move(segment), tr("Draw route")));
+    Selection s;
+    s.layoutSegments.insert(id);
+    m_selection->setSelection(s);
+    emit statusMessage(message);
+    return id;
+}
+
+void LayoutView::addRoutePoint(const QString &segmentId, const QPointF &scenePos)
+{
+    const LayoutSegment *current = m_document->model()->find<LayoutSegment>(segmentId);
+    const LayoutSegmentItem *item = m_scene->segmentItem(segmentId);
+    if (!current || !item)
+        return;
+    LayoutSegment updated = *current;
+    const double at = calc::fractionNear(item->endA(), item->endB(), current->via, scenePos);
+    const calc::RouteSplit split = calc::splitRoute(item->endA(), item->endB(), current->via, at);
+    updated.via = split.before;
+    updated.via.push_back(scenePos);
+    updated.via.insert(updated.via.end(), split.after.begin(), split.after.end());
+    updated.bend.reset();
+    pushSegment(updated, tr("Add route point"));
+}
+
+void LayoutView::removeRoutePoint(const QString &segmentId, int index)
+{
+    const LayoutSegment *current = m_document->model()->find<LayoutSegment>(segmentId);
+    if (!current || index < 0 || index >= int(current->via.size()))
+        return;
+    LayoutSegment updated = *current;
+    updated.via.erase(updated.via.begin() + index);
+    pushSegment(updated, tr("Remove route point"));
+}
+
+void LayoutView::pushSegment(const LayoutSegment &updated, const QString &text)
+{
+    HarnessModel *model = m_document->model();
+    const PhotoLengthKeeper lengths(m_document->undoStack(), model, text);
+    m_document->undoStack()->push(new UpdateEntityCommand<LayoutSegment>(model, updated, text));
+}
+
+void LayoutView::cancelPhotoDrags()
+{
+    delete m_routePreview;
+    m_routePreview = nullptr;
+    m_routeStart.clear();
+    m_routePoints.clear();
+    if (m_dragReference) {
+        m_dragReference.reset();
+        m_scene->previewReference(std::nullopt);
+    }
+    if (const auto point = std::exchange(m_dragRoutePoint, std::nullopt)) {
+        if (const LayoutSegment *current = m_document->model()->find<LayoutSegment>(point->first))
+            m_scene->previewSegment(*current);
+    }
 }
 
 // ---- LayoutEditor ---------------------------------------------------------------

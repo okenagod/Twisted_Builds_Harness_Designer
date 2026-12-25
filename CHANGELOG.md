@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Measure lengths on a photo:** *Place > Add Photo* puts a photo of where the harness goes under
+  the layout. Drag a line over something of known size with the *Reference* tool (R), then click
+  along the way a loom takes with the *Route* tool (M): the segment gets the measured length, and
+  wire lengths, sleeving and the BOM follow. A length for a part the photo does not show can be
+  added, and a typed length always wins. The photo is saved in the harness file without its
+  location or camera data, and is never printed. One photo has no depth, so treat the lengths as
+  estimates: draw a reference near each part and leave some slack.
 - **Czech, and a language choice:** *Edit > Preferences > General > Language* picks the system's
   language, Czech or English, for the program and its printouts (after a restart). *Add
   Translation...* there adds another language, or a newer translation, from a Qt Linguist `.qm`

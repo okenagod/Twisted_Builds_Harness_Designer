@@ -60,6 +60,8 @@ public:
 
     void setInfo(const HarnessInfo &info);
     void setSettings(const Settings &settings);
+    // The photo under the layout with its references; nullopt = none.
+    void setPhoto(const std::optional<LayoutPhoto> &photo);
 
     // T is Connector, Wire, Splice, FreeEnd, LayoutNode, LayoutSegment, Note, BomExtra,
     // LayoutAccessory or Cable.
@@ -102,6 +104,7 @@ signals:
     void harnessReset();
     void infoChanged();
     void settingsChanged();
+    void photoChanged();
     void libraryChanged();
     void entityAdded(tbh::EntityKind kind, const QString &id);
     void entityChanged(tbh::EntityKind kind, const QString &id);

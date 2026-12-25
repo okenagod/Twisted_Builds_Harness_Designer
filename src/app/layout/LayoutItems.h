@@ -2,7 +2,8 @@
 #pragma once
 
 // Graphics items of the layout editor. Positions are for drawing only; segment lengths
-// are the entered values, never derived from the drawing.
+// are the entered values, not derived from the drawing here (measuring on a photo, which
+// enters them, is in calc/PhotoMeasure.h).
 
 #include "model/Harness.h"
 
@@ -45,6 +46,10 @@ SegmentSplit splitNear(const QPointF &a, const QPointF &b, const std::optional<Q
                        const QPointF &scenePos);
 // Cuts the segment at curve parameter `u` (0 at `a`, 1 at `b`).
 SegmentSplit splitAt(const QPointF &a, const QPointF &b, const std::optional<QPointF> &bend, qreal u);
+// The same for `segment` drawn from `a` to `b`, along its route points if it has any (`u` is
+// then the fraction of the drawn length; splitSegmentAt() shares out the points).
+SegmentSplit splitNear(const QPointF &a, const QPointF &b, const LayoutSegment &segment, const QPointF &scenePos);
+SegmentSplit splitAt(const QPointF &a, const QPointF &b, const LayoutSegment &segment, qreal u);
 
 class LayoutNodeItem : public QGraphicsItem
 {
@@ -173,14 +178,18 @@ public:
     static qreal lineWidthFor(int wireCount);
     // Point halfway along the (possibly curved) segment; the bend handle sits here.
     QPointF midpoint() const;
-    // Point at curve parameter `u` (0 at endA, 1 at endB) and the unit tangent there.
+    // Point at curve parameter `u` (0 at endA, 1 at endB; along route points the fraction of
+    // the drawn length) and the unit tangent there.
     QPointF pointAt(qreal u, QPointF *tangent = nullptr) const;
     // Curve parameter of the point on the segment nearest `scenePos`.
     qreal parameterNear(const QPointF &scenePos) const;
     QPointF endA() const { return m_a; }
     QPointF endB() const { return m_b; }
-    // True if `scenePos` is within `tolerance` of the bend handle (shown when selected).
+    // True if `scenePos` is within `tolerance` of the bend handle (shown when selected). A
+    // segment drawn through route points has a handle on each of those instead.
     bool isBendHandleAt(const QPointF &scenePos, qreal tolerance) const;
+    // Index of the route point (LayoutSegment::via) within `tolerance` of `scenePos`, or -1.
+    int routePointAt(const QPointF &scenePos, qreal tolerance) const;
     // Caption beside the line (above it, or left of a vertical one), rotated along it.
     QPolygonF labelPolygon() const;
     QRectF labelRect() const { return labelPolygon().boundingRect(); }

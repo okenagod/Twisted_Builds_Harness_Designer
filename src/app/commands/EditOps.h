@@ -10,6 +10,7 @@
 #include <QPointF>
 #include <QSet>
 #include <QUndoCommand>
+#include <QUndoStack>
 
 #include <memory>
 #include <optional>
@@ -105,7 +106,8 @@ std::unique_ptr<QUndoCommand> mergeBranchInto(HarnessModel *model, const QString
 // Puts node `nodeId`, which has no segments yet, inside segment `segmentId` (e.g. a splice
 // in the middle of a sleeved run): the segment keeps its id and now runs nodeA-node, and a
 // new segment runs node-nodeB. Both keep the label and sleeving. The entered length is
-// split at `fraction` (0..1 from nodeA), and each half gets its drawing bend. Manual routes
+// split at `fraction` (0..1 from nodeA), and each half gets its drawing bend or, when drawn
+// through route points, its share of those (and of the length added on the photo). Manual routes
 // through the segment fall back to automatic. Accessories on it stay where they are along
 // the run: those past the split move to the new segment. Returns null unless the segment exists and
 // the node exists with no segments; the new segment's id goes to `newSegmentId`.
@@ -114,6 +116,28 @@ std::unique_ptr<QUndoCommand> splitSegmentAt(HarnessModel *model, const QString 
                                              std::optional<QPointF> bendA,
                                              std::optional<QPointF> bendB,
                                              QString *newSegmentId = nullptr);
+
+// Keeps lengths measured on the photo (calc::followsPhoto()) right while it lives: edits
+// that move layout points, route points or references are pushed meanwhile, and at its end
+// the segments that followed the photo before get their new measured length, all in one undo
+// step called `text`. Lengths typed over the measured one stay. Pushes nothing of its own
+// when no segment follows the photo.
+class PhotoLengthKeeper
+{
+public:
+    PhotoLengthKeeper(QUndoStack *stack, HarnessModel *model, const QString &text);
+    ~PhotoLengthKeeper();
+    PhotoLengthKeeper(const PhotoLengthKeeper &) = delete;
+    PhotoLengthKeeper &operator=(const PhotoLengthKeeper &) = delete;
+
+private:
+    QUndoStack *m_stack;
+    HarnessModel *m_model;
+    std::vector<QString> m_following; // segment ids
+};
+// Takes the photo and its references away. Lengths measured on it stay as entered lengths,
+// and drawn routes stay drawn. Null without a photo.
+std::unique_ptr<QUndoCommand> removePhoto(HarnessModel *model);
 
 // Splice stubs: "splice" below means any loom point (isLoomPoint(): a splice or a cut),
 // placed into a loom the same way.

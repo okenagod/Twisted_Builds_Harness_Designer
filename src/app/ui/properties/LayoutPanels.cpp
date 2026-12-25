@@ -3,6 +3,7 @@
 
 #include "Document.h"
 #include "calc/Bundle.h"
+#include "calc/PhotoMeasure.h"
 #include "calc/Protection.h"
 #include "calc/WireLength.h"
 #include "commands/EntityCommands.h"
@@ -47,6 +48,11 @@ SegmentPanel::SegmentPanel(Document *document, QWidget *parent)
     , m_recommendation(new QLabel(this))
     , m_useRecommended(new QPushButton(tr("Use"), this))
     , m_addOnSleeving(new QCheckBox(tr("A&dded in this build (count in BOM)"), this))
+    , m_photo(new QGroupBox(tr("Measured on the Photo"), this))
+    , m_reference(new QComboBox(m_photo))
+    , m_photoExtra(new QLineEdit(m_photo))
+    , m_photoLength(new QLabel(m_photo))
+    , m_usePhotoLength(new QPushButton(tr("Use Measured Length"), m_photo))
     , m_layers(new QListWidget(this))
     , m_layerForm(new QWidget(this))
     , m_layerSleeving(new QComboBox(m_layerForm))
@@ -97,6 +103,33 @@ SegmentPanel::SegmentPanel(Document *document, QWidget *parent)
                                    "factory harness's own and is left out of the BOM. Check this when the "
                                    "build adds it, e.g. over a cut and splice into the factory harness."));
     sleevingForm->addRow(m_addOnSleeving);
+
+    m_reference->setAccessibleName(tr("Photo reference"));
+    m_reference->setToolTip(tr("The reference length that gives the photo's scale here. Pick one about as far "
+                               "from the camera as this segment."));
+    m_photoExtra->setAccessibleName(tr("Length not visible on the photo"));
+    m_photoExtra->setPlaceholderText(tr("0"));
+    m_photoExtra->setToolTip(tr("Added to the measured length, e.g. for a part behind the engine or a run "
+                                "towards the camera."));
+    m_photoLength->setWordWrap(true);
+    auto *photoForm = new QFormLayout(m_photo);
+    photoForm->addRow(tr("Reference:"), m_reference);
+    photoForm->addRow(tr("Hidden part:"), m_photoExtra);
+    photoForm->addRow(m_photoLength);
+    photoForm->addRow(m_usePhotoLength);
+    connect(m_reference, &QComboBox::activated, this, &SegmentPanel::commitPhoto);
+    connect(m_photoExtra, &QLineEdit::editingFinished, this, &SegmentPanel::commitPhoto);
+    connect(m_usePhotoLength, &QPushButton::clicked, this, [this] {
+        HarnessModel *model = m_document->model();
+        const LayoutSegment *current = model->find<LayoutSegment>(m_id);
+        const auto measured = current ? calc::measuredLengthMm(model->harness(), *current) : std::nullopt;
+        if (!measured)
+            return;
+        LayoutSegment updated = *current;
+        updated.lengthMm = *measured;
+        m_document->undoStack()->push(
+            new UpdateEntityCommand<LayoutSegment>(model, updated, tr("Use measured length")));
+    });
 
     // Protection layers over the sleeving.
     auto *layers = new QGroupBox(tr("Extra Layers"), this);
@@ -150,6 +183,7 @@ SegmentPanel::SegmentPanel(Document *document, QWidget *parent)
 
     auto *layout = new QVBoxLayout(this);
     layout->addLayout(form);
+    layout->addWidget(m_photo);
     layout->addWidget(sleeving);
     layout->addWidget(layers);
     layout->addWidget(m_wireCount);
@@ -186,6 +220,7 @@ SegmentPanel::SegmentPanel(Document *document, QWidget *parent)
             if (isVisible())
                 refresh();
         });
+    connect(model, &HarnessModel::photoChanged, this, &SegmentPanel::refresh);
     connect(model, &HarnessModel::infoChanged, this, &SegmentPanel::refresh);
     connect(model, &HarnessModel::settingsChanged, this, &SegmentPanel::refresh);
     connect(model, &HarnessModel::libraryChanged, this, &SegmentPanel::refresh);
@@ -320,6 +355,65 @@ void SegmentPanel::refresh()
     }
     m_useRecommended->setEnabled(!m_recommendedId.isEmpty() && m_recommendedId != s->sleevingId);
     refreshLayers(*s, bundle.diameterMm);
+    refreshPhoto(*s);
+}
+
+void SegmentPanel::refreshPhoto(const LayoutSegment &segment)
+{
+    const Harness &h = m_document->model()->harness();
+    const Units units = h.info.units;
+    m_photo->setVisible(h.photo.has_value());
+    if (!h.photo)
+        return;
+    const QSignalBlocker b1(m_reference), b2(m_photoExtra);
+    m_reference->clear();
+    m_reference->addItem(tr("Not measured on the photo"), QString());
+    for (const PhotoReference &r : h.photo->references)
+        m_reference->addItem(tr("%1: %2").arg(r.name, formatLength(r.lengthMm, units)), r.id);
+    if (!segment.photoReferenceId.isEmpty() && m_reference->findData(segment.photoReferenceId) < 0)
+        m_reference->addItem(tr("(deleted reference)"), segment.photoReferenceId);
+    m_reference->setCurrentIndex(m_reference->findData(segment.photoReferenceId));
+    const bool measuredHere = !segment.photoReferenceId.isEmpty();
+    m_photoExtra->setEnabled(measuredHere);
+    m_photoExtra->setText(segment.photoExtraMm != 0 ? formatLength(segment.photoExtraMm, units, false) : QString());
+    const auto measured = calc::measuredLengthMm(h, segment);
+    const bool follows = calc::followsPhoto(h, segment);
+    m_usePhotoLength->setVisible(measured && !follows);
+    m_photoLength->setVisible(measuredHere);
+    if (!measured)
+        m_photoLength->setText(tr("Its reference is gone, so the length no longer follows the photo. Pick another one."));
+    else if (follows)
+        m_photoLength->setText(tr("An estimate: a photo does not show depth. The length follows the route; type "
+                                  "another length above to replace it."));
+    else
+        m_photoLength->setText(tr("The photo says %1; the length above was typed.").arg(formatLength(*measured, units)));
+}
+
+void SegmentPanel::commitPhoto()
+{
+    HarnessModel *model = m_document->model();
+    const LayoutSegment *current = model->find<LayoutSegment>(m_id);
+    if (!current)
+        return;
+    const Units units = model->harness().info.units;
+    LayoutSegment updated = *current;
+    updated.photoReferenceId = m_reference->currentData().toString();
+    const QString shown =
+        current->photoExtraMm != 0 ? formatLength(current->photoExtraMm, units, false) : QString();
+    if (const QString text = m_photoExtra->text().trimmed(); text != shown) {
+        if (text.isEmpty())
+            updated.photoExtraMm = 0;
+        else if (const auto mm = readTypedLength(m_photoExtra, units))
+            updated.photoExtraMm = *mm;
+    }
+    if (updated.photoReferenceId.isEmpty())
+        updated.photoExtraMm = 0; // the length stays as an entered one
+    if (updated == *current) {
+        refresh(); // put back text that did not parse
+        return;
+    }
+    updated.lengthMm = calc::measuredLengthMm(model->harness(), updated).value_or(updated.lengthMm);
+    m_document->undoStack()->push(new UpdateEntityCommand<LayoutSegment>(model, updated, tr("Measure on the photo")));
 }
 
 namespace {

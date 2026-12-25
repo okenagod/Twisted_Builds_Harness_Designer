@@ -93,6 +93,14 @@ void HarnessModel::setSettings(const Settings &settings)
     emit settingsChanged();
 }
 
+void HarnessModel::setPhoto(const std::optional<LayoutPhoto> &photo)
+{
+    if (m_harness.photo == photo)
+        return;
+    m_harness.photo = photo;
+    emit photoChanged();
+}
+
 template<typename T>
 const T *HarnessModel::find(const QString &id) const
 {

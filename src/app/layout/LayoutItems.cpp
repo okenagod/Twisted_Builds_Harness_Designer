@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "layout/LayoutItems.h"
 
+#include "calc/PhotoMeasure.h"
 #include "layout/LayoutScene.h"
 #include "ui/CanvasView.h"
 #include "ui/Twist.h"
@@ -23,6 +24,21 @@ namespace {
 QPalette paletteOf(const QGraphicsItem *item)
 {
     return item->scene() ? item->scene()->palette() : QApplication::palette();
+}
+
+// A light field behind text in `rect` (item coordinates) while the layout shows a photo,
+// where bare text cannot be read.
+void paintPhotoBacking(const QGraphicsItem *item, QPainter *painter, const QRectF &rect)
+{
+    const auto *layout = qobject_cast<const LayoutScene *>(item->scene());
+    if (!layout || !layout->isPhotoVisible() || rect.width() <= 0)
+        return;
+    QColor field = layout->palette().color(QPalette::Base);
+    field.setAlphaF(0.85f);
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(field);
+    painter->drawRoundedRect(rect.adjusted(-3, 0, 3, 0), 3, 3);
+    painter->setBrush(Qt::NoBrush);
 }
 
 QColor mix(const QColor &a, const QColor &b, qreal t)
@@ -217,6 +233,20 @@ SegmentSplit splitAt(const QPointF &a, const QPointF &b, const std::optional<QPo
         split.bendB = bendFromControl(split.point, b, c + u * (b - c));
     }
     return split;
+}
+
+SegmentSplit splitNear(const QPointF &a, const QPointF &b, const LayoutSegment &segment, const QPointF &scenePos)
+{
+    if (segment.via.empty())
+        return splitNear(a, b, segment.bend, scenePos);
+    return splitAt(a, b, segment, std::clamp(calc::fractionNear(a, b, segment.via, scenePos), 0.05, 0.95));
+}
+
+SegmentSplit splitAt(const QPointF &a, const QPointF &b, const LayoutSegment &segment, qreal u)
+{
+    if (segment.via.empty())
+        return splitAt(a, b, segment.bend, u);
+    return {calc::splitRoute(a, b, segment.via, u).point, u, std::nullopt, std::nullopt};
 }
 
 // ---- LayoutNodeItem -----------------------------------------------------------
@@ -561,8 +591,9 @@ void LayoutNodeItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, 
     const QString label = displayLabel();
     if (!label.isEmpty()) {
         painter->setFont(nodeFont());
-        painter->setPen(unassigned ? mix(text, base, 0.5) : text);
         const QRectF r = labelRect();
+        paintPhotoBacking(this, painter, r);
+        painter->setPen(unassigned ? mix(text, base, 0.5) : text);
         Qt::Alignment align = Qt::AlignVCenter | Qt::AlignHCenter;
         if (hasIcon() && m_facing == 1)
             align = Qt::AlignVCenter | Qt::AlignLeft;
@@ -662,7 +693,7 @@ LayoutSegmentItem::LayoutSegmentItem(const LayoutSegment &segment)
 
 void LayoutSegmentItem::setSegment(const LayoutSegment &segment)
 {
-    if (segment.bend != m_segment.bend)
+    if (segment.bend != m_segment.bend || segment.via != m_segment.via)
         prepareGeometryChange();
     m_segment = segment;
     update();
@@ -671,7 +702,9 @@ void LayoutSegmentItem::setSegment(const LayoutSegment &segment)
 QPainterPath LayoutSegmentItem::path() const
 {
     QPainterPath path(m_a);
-    if (m_segment.bend)
+    for (const QPointF &p : m_segment.via)
+        path.lineTo(p);
+    if (m_segment.bend && m_segment.via.empty())
         path.quadTo(bendControlPoint(m_a, m_b, m_segment.bend), m_b);
     else
         path.lineTo(m_b);
@@ -680,12 +713,25 @@ QPainterPath LayoutSegmentItem::path() const
 
 QPointF LayoutSegmentItem::midpoint() const
 {
+    if (!m_segment.via.empty())
+        return pointAt(0.5);
     return (m_a + 2 * bendControlPoint(m_a, m_b, m_segment.bend) + m_b) / 4;
 }
 
 QPointF LayoutSegmentItem::pointAt(qreal u, QPointF *tangent) const
 {
     u = std::clamp(u, 0.0, 1.0);
+    if (!m_segment.via.empty()) {
+        const calc::RouteSplit split = calc::splitRoute(m_a, m_b, m_segment.via, u);
+        if (tangent) {
+            QPointF t = (split.after.empty() ? m_b : split.after.front()) - split.point;
+            if (std::hypot(t.x(), t.y()) < 1e-6)
+                t = split.point - (split.before.empty() ? m_a : split.before.back());
+            const qreal length = std::hypot(t.x(), t.y());
+            *tangent = length > 1e-6 ? t / length : QPointF(1, 0);
+        }
+        return split.point;
+    }
     const QPointF c = bendControlPoint(m_a, m_b, m_segment.bend);
     if (tangent) {
         QPointF t = 2 * (1 - u) * (c - m_a) + 2 * u * (m_b - c);
@@ -699,6 +745,8 @@ QPointF LayoutSegmentItem::pointAt(qreal u, QPointF *tangent) const
 
 qreal LayoutSegmentItem::parameterNear(const QPointF &scenePos) const
 {
+    if (!m_segment.via.empty())
+        return calc::fractionNear(m_a, m_b, m_segment.via, scenePos);
     // Coarse search, then a finer one around the best sample.
     auto distance = [&](qreal u) { return QLineF(pointAt(u), scenePos).length(); };
     constexpr int kSteps = 64;
@@ -718,6 +766,31 @@ qreal LayoutSegmentItem::parameterNear(const QPointF &scenePos) const
 
 std::vector<std::pair<QPointF, QPointF>> LayoutSegmentItem::samples() const
 {
+    if (!m_segment.via.empty()) {
+        std::vector<QPointF> points{m_a};
+        for (const QPointF &p : m_segment.via) {
+            if (QLineF(points.back(), p).length() > 1e-6)
+                points.push_back(p);
+        }
+        if (QLineF(points.back(), m_b).length() > 1e-6)
+            points.push_back(m_b);
+        auto normalOf = [](const QPointF &from, const QPointF &to) {
+            const QPointF d = to - from;
+            return QPointF(-d.y(), d.x()) / std::hypot(d.x(), d.y());
+        };
+        std::vector<std::pair<QPointF, QPointF>> result;
+        for (size_t i = 0; i < points.size(); ++i) {
+            if (points.size() == 1)
+                break;
+            const QPointF in = i > 0 ? normalOf(points[i - 1], points[i]) : normalOf(points[0], points[1]);
+            const QPointF out = i + 1 < points.size() ? normalOf(points[i], points[i + 1]) : in;
+            // Mitered, so stripes keep their pitch around a corner; capped at a sharp one.
+            const QPointF sum = in + out;
+            const qreal squared = std::max(QPointF::dotProduct(sum, sum), 1.0);
+            result.emplace_back(points[i], sum * 2 / squared);
+        }
+        return result;
+    }
     const QPointF c = bendControlPoint(m_a, m_b, m_segment.bend);
     const int steps = m_segment.bend ? kCurveSamples : 1;
     std::vector<std::pair<QPointF, QPointF>> result;
@@ -736,7 +809,17 @@ std::vector<std::pair<QPointF, QPointF>> LayoutSegmentItem::samples() const
 
 bool LayoutSegmentItem::isBendHandleAt(const QPointF &scenePos, qreal tolerance) const
 {
-    return isSelected() && QLineF(scenePos, midpoint()).length() <= kHandleRadius + tolerance;
+    return isSelected() && m_segment.via.empty()
+           && QLineF(scenePos, midpoint()).length() <= kHandleRadius + tolerance;
+}
+
+int LayoutSegmentItem::routePointAt(const QPointF &scenePos, qreal tolerance) const
+{
+    for (size_t i = 0; i < m_segment.via.size(); ++i) {
+        if (QLineF(scenePos, m_segment.via[i]).length() <= kHandleRadius + tolerance)
+            return int(i);
+    }
+    return -1;
 }
 
 void LayoutSegmentItem::setEnds(const QPointF &a, const QPointF &b)
@@ -793,7 +876,9 @@ QPolygonF LayoutSegmentItem::labelPolygon() const
 
 QTransform LayoutSegmentItem::captionTransform() const
 {
-    const QPointF d = m_b - m_a;
+    QPointF d = m_b - m_a;
+    if (!m_segment.via.empty())
+        pointAt(0.5, &d); // along the piece it sits on
     qreal angle = std::atan2(d.y(), d.x()) * 180.0 / std::numbers::pi;
     if (angle >= 90)
         angle -= 180;
@@ -931,10 +1016,13 @@ void LayoutSegmentItem::paint(QPainter *painter, const QStyleOptionGraphicsItem 
         }
     }
     if (isSelected()) {
-        // Bend handle: drag to curve the segment.
+        // Bend handle: drag to curve the segment. Or the points of its route.
         painter->setPen(QPen(text, 1.5));
         painter->setBrush(pal.color(QPalette::Highlight));
-        painter->drawEllipse(midpoint(), kHandleRadius, kHandleRadius);
+        if (m_segment.via.empty())
+            painter->drawEllipse(midpoint(), kHandleRadius, kHandleRadius);
+        for (const QPointF &p : m_segment.via)
+            painter->drawEllipse(p, kHandleRadius, kHandleRadius);
     }
 
     // Caption: length, then the detail, along the line.
@@ -943,6 +1031,7 @@ void LayoutSegmentItem::paint(QPainter *painter, const QStyleOptionGraphicsItem 
     const qreal total = m_lengthWidth + m_detailWidth;
     const qreal bottom = -(width / 2 + kCaptionGap);
     const QRectF lengthRect(-total / 2, bottom - kCaptionHeight, m_lengthWidth + 1, kCaptionHeight);
+    paintPhotoBacking(this, painter, QRectF(-total / 2, lengthRect.top(), total, kCaptionHeight));
     painter->setFont(captionFont(true));
     painter->setPen(noLength ? warning : text);
     painter->drawText(lengthRect, Qt::AlignLeft | Qt::AlignBottom, m_lengthText);

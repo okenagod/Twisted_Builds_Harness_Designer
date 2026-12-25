@@ -42,6 +42,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFileOpenEvent>
+#include <QImageReader>
 #include <QInputDialog>
 #include <QRegularExpression>
 #include <QKeyEvent>
@@ -910,6 +911,44 @@ void MainWindow::createMenus()
     QAction *addNote = toolAction(layout, nullptr, tr("Add Note"), QKeySequence(Qt::Key_N),
                                   tr("Add a text note to the layout (N)"), [layout] { layout->addNote(); });
     place->addActions({addBranch, addNote, layoutSelect, segmentTool});
+    // Measuring lengths on a photo of the place the harness goes in.
+    place->addSection(tr("Photo"));
+    QAction *addPhoto = place->addAction(tr("Add P&hoto..."), this, [this, layout] {
+        QStringList patterns;
+        for (const QByteArray &format : QImageReader::supportedImageFormats())
+            patterns << QStringLiteral("*.") + QString::fromLatin1(format);
+        const QString path = QFileDialog::getOpenFileName(this, tr("Add photo"), {},
+                                                          tr("Pictures (%1)").arg(patterns.join(u' ')));
+        if (path.isEmpty())
+            return;
+        showEditor(m_layout);
+        QString error;
+        if (!layout->setPhoto(path, &error))
+            QMessageBox::warning(this, tr("Add photo"), error);
+    });
+    addPhoto->setStatusTip(tr("Put a photo, e.g. of the engine bay, under the layout to measure lengths on"));
+    QAction *referenceTool = toolAction(layout, layoutTools, tr("Reference"), QKeySequence(Qt::Key_R),
+                                        tr("Drag a line over something of known size on the photo and type its "
+                                           "length; draw one near each part you measure (R)"),
+                                        [layout] { layout->setTool(LayoutView::Tool::Reference); });
+    QAction *routeTool = toolAction(layout, layoutTools, tr("Route"), QKeySequence(Qt::Key_M),
+                                    tr("Click from a point along the way a loom takes on the photo to another "
+                                       "point: the segment gets the measured length (M)"),
+                                    [layout] { layout->setTool(LayoutView::Tool::Route); });
+    QAction *removePhoto = place->addAction(tr("Remove Photo"), layout, [layout] { layout->removePhoto(); });
+    place->insertActions(removePhoto, {referenceTool, routeTool});
+    auto syncPhotoActions = [this, referenceTool, routeTool, removePhoto, layoutSelect, layout] {
+        const bool photo = m_document->model()->harness().photo.has_value();
+        for (QAction *action : {referenceTool, routeTool, removePhoto})
+            action->setEnabled(photo);
+        if (!photo && (referenceTool->isChecked() || routeTool->isChecked())) {
+            layoutSelect->setChecked(true);
+            layout->setTool(LayoutView::Tool::Select);
+        }
+    };
+    connect(m_document->model(), &HarnessModel::photoChanged, this, syncPhotoActions);
+    connect(m_document->model(), &HarnessModel::harnessReset, this, syncPhotoActions);
+    syncPhotoActions();
 
     QMenu *arrange = menuBar()->addMenu(tr("&Arrange"));
     const std::pair<QString, Qt::Alignment> alignments[] = {
@@ -1018,6 +1057,15 @@ void MainWindow::createMenus()
         QSettings().setValue(QStringLiteral("view/factoryHarness"), on);
         m_layout->view()->layoutScene()->setShowFactoryHarness(on);
     });
+    QAction *showPhoto = m_viewMenu->addAction(tr("Sho&w Photo"));
+    showPhoto->setCheckable(true);
+    showPhoto->setToolTip(tr("Show the photo under the layout; it is never printed"));
+    showPhoto->setChecked(QSettings().value(QStringLiteral("view/layoutPhoto"), true).toBool());
+    m_layout->view()->layoutScene()->setPhotoShown(showPhoto->isChecked());
+    connect(showPhoto, &QAction::toggled, this, [this](bool on) {
+        QSettings().setValue(QStringLiteral("view/layoutPhoto"), on);
+        m_layout->view()->layoutScene()->setPhotoShown(on);
+    });
     m_viewMenu->addSeparator();
     m_splitAction = m_viewMenu->addAction(tr("S&plit Schematic and Layout"));
     m_splitAction->setCheckable(true);
@@ -1111,7 +1159,7 @@ void MainWindow::createMenus()
     QToolBar *layoutBar = addToolBar(tr("Layout"));
     layoutBar->setObjectName(QStringLiteral("layoutToolbar"));
     layoutBar->setMovable(false);
-    layoutBar->addActions({layoutSelect, segmentTool});
+    layoutBar->addActions({layoutSelect, segmentTool, referenceTool, routeTool});
     layoutBar->addSeparator();
     layoutBar->addAction(addBranch);
     layoutBar->addSeparator();

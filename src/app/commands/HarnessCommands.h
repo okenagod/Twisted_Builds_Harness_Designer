@@ -42,6 +42,27 @@ private:
     Library m_new;
 };
 
+// Adds, changes or removes the photo under the layout (nullopt = none).
+class SetPhotoCommand : public QUndoCommand
+{
+public:
+    SetPhotoCommand(HarnessModel *model, std::optional<LayoutPhoto> newPhoto, const QString &text,
+                    QUndoCommand *parent = nullptr)
+        : QUndoCommand(text, parent)
+        , m_model(model)
+        , m_old(model->harness().photo)
+        , m_new(std::move(newPhoto))
+    {
+    }
+    void redo() override { m_model->setPhoto(m_new); }
+    void undo() override { m_model->setPhoto(m_old); }
+
+private:
+    HarnessModel *m_model;
+    std::optional<LayoutPhoto> m_old; // the image bytes are shared, not copied
+    std::optional<LayoutPhoto> m_new;
+};
+
 // Changes harness settings (allowances, service loop, rounding, waste factors...).
 class SetHarnessSettingsCommand : public QUndoCommand
 {
