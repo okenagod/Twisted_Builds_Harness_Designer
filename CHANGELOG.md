@@ -14,6 +14,8 @@
 - **Take connections apart without deleting:** in the layout, *Detach This End* on a segment,
   *Separate Segments* and *Remove Point, Join Segments* on a point; on the schematic, *Remove
   Splice, Keep Wires*.
+- **Windows:** saving tries again for a moment when another program, such as a virus scanner, briefly
+  holds the file.
 - **Czech, and a language choice:** *Edit > Preferences > General > Language* picks the system's
   language, Czech or English, for the program and its printouts (after a restart). *Add
   Translation...* there adds another language, or a newer translation, from a Qt Linguist `.qm`

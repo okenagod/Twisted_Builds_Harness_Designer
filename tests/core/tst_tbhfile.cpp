@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "io/FileRetry.h"
 #include "io/FileFormat.h"
 #include "io/HarnessJson.h"
 #include "io/TbhFile.h"
@@ -200,6 +201,16 @@ private:
     }
 
 private slots:
+    void triesAgainWhileAFileIsLocked()
+    {
+        int calls = 0;
+        QVERIFY(io::retryBriefly([&] { return ++calls == 3; }, false)); // free at the third try
+        QCOMPARE(calls, 3);
+        calls = 0;
+        QVERIFY(!io::retryBriefly([&] { return ++calls < 0; }, false)); // pauses 10 20 40 80 160
+        QCOMPARE(calls, 6);
+    }
+
     // Entries that are small in the file but unpack to more than 128 MB together are refused,
     // both ways: a file that could not be opened again is never written.
     void unpackedSizeIsLimited()

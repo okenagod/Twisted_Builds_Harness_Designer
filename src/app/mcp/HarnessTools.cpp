@@ -6,6 +6,7 @@
 #include "bom/BomCsv.h"
 #include "calc/WireLength.h"
 #include "commands/HarnessCommands.h"
+#include "io/FileRetry.h"
 #include "io/FileFormat.h"
 #include "io/HarnessJson.h"
 #include "mcp/HarnessEditor.h"
@@ -43,9 +44,14 @@ QString fileVersion(const QString &path)
 {
     QFile file(path);
     QCryptographicHash hash(QCryptographicHash::Sha256);
-    if (!file.open(QIODevice::ReadOnly) || !hash.addData(&file))
+    if (!io::retryBriefly([&] { return file.open(QIODevice::ReadOnly); }) || !hash.addData(&file))
         throw ToolError{u"Could not read %1: %2"_s.arg(QDir::toNativeSeparators(path), file.errorString())};
     return QString::fromLatin1(hash.result().toHex().first(16));
+}
+
+bool copyFile(const QString &from, const QString &to)
+{
+    return io::retryBriefly([&] { return QFile::copy(from, to); });
 }
 
 // Opens `path` with the user's parts libraries; returns its version.
@@ -716,7 +722,7 @@ QJsonObject HarnessTools::editHarness(const ToolArgs &args) const
                                                       QDateTime::currentDateTime().toString(u"yyyyMMdd-HHmmss-zzz"),
                                                       suffix()));
             // A copy of another version than the one edited would be no way back.
-            if (!QDir().mkpath(folder.path()) || !QFile::copy(path, backup) || fileVersion(backup) != version)
+            if (!QDir().mkpath(folder.path()) || !copyFile(path, backup) || fileVersion(backup) != version)
                 args.fail(u"Could not back the file up to %1, so nothing was changed."_s.arg(
                     QDir::toNativeSeparators(backup)));
             if (fileVersion(path) != version)
