@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Czech, and a language choice:** *Edit > Preferences > General > Language* picks the system's
+  language, Czech or English, for the program and its printouts (after a restart). *Add
+  Translation...* there adds another language, or a newer translation, from a Qt Linguist `.qm`
+  file without building the program. See [translations/README.md](translations/README.md).
 - **MCP server for AI assistants** (off unless you set it up): `--mcp <folder>` lets an assistant
   on the same computer read harnesses, their BOM, wire lengths and problems, search the parts
   libraries, and create and edit harness files, with a backup before each edit. No network. See

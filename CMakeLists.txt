@@ -15,7 +15,7 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets PrintSupport Test Ling
 # Source strings are English. To add a language, list it in I18N_TRANSLATED_LANGUAGES
 # (e.g. "de fr") and run: cmake --build <build dir> --target update_translations
 # (see translations/README.md).
-qt_standard_project_setup(REQUIRES 6.8 I18N_SOURCE_LANGUAGE en)
+qt_standard_project_setup(REQUIRES 6.8 I18N_SOURCE_LANGUAGE en I18N_TRANSLATED_LANGUAGES cs)
 
 # miniz 3.0.2 (zip container for .tbh files), unmodified, in third_party/miniz so that
 # configuring needs no network. Downloaded only if that folder is missing; the application

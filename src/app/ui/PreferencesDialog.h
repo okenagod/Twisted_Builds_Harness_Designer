@@ -33,6 +33,10 @@ public:
     void accept() override;
 
 private:
+    void fillLanguages(const QString &selected);
+    void addTranslation();
+
+    QComboBox *m_language;
     QComboBox *m_defaultUnits;
     QSpinBox *m_autosave;
     QComboBox *m_panInput;

@@ -46,6 +46,8 @@ tbh_add_test(tst_libraryfolders SOURCES app/tst_libraryfolders.cpp LIBS tbh_app_
 tbh_add_test(tst_portable SOURCES app/tst_portable.cpp LIBS tbh_app_lib)
 tbh_add_test(tst_tablecolumns SOURCES app/tst_tablecolumns.cpp LIBS tbh_app_lib)
 tbh_add_test(tst_plaintext SOURCES app/tst_plaintext.cpp LIBS tbh_app_lib)
+tbh_add_test(tst_translations SOURCES app/tst_translations.cpp LIBS tbh_app_lib)
+target_compile_definitions(tst_translations PRIVATE TBH_TRANSLATIONS_DIR="${CMAKE_SOURCE_DIR}/translations")
 tbh_add_test(tst_mcp SOURCES app/tst_mcp.cpp LIBS tbh_app_lib)
 # It also starts the program itself with --mcp.
 add_dependencies(tst_mcp twisted-harness-designer)

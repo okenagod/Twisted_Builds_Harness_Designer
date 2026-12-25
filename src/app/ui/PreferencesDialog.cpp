@@ -5,6 +5,7 @@
 #include "ui/LibraryFoldersBox.h"
 
 #include "Preferences.h"
+#include "Translations.h"
 #include "ui/TextSizeCombo.h"
 #include "ui/UnitsCombo.h"
 
@@ -18,15 +19,19 @@
 #include <QFormLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QDoubleSpinBox>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace tbh::app {
 
 PreferencesDialog::PreferencesDialog(QWidget *parent, const Library *library)
     : QDialog(parent)
+    , m_language(new QComboBox(this))
     , m_defaultUnits(new QComboBox(this))
     , m_autosave(new QSpinBox(this))
     , m_panInput(new QComboBox(this))
@@ -47,6 +52,20 @@ PreferencesDialog::PreferencesDialog(QWidget *parent, const Library *library)
     setComboUnits(m_defaultUnits, preferences::defaultUnits());
 
     auto *form = new QFormLayout;
+    m_language->setObjectName(QStringLiteral("language"));
+    m_language->setToolTip(tr("The language of the program and of what it prints. A change takes effect the next "
+                              "time the program starts."));
+    fillLanguages(preferences::language());
+    auto *addLanguage = new QPushButton(tr("Add &Translation..."), this);
+    addLanguage->setToolTip(tr("Adds a language, or a newer translation of one, from a .qm file made with Qt "
+                               "Linguist."));
+    connect(addLanguage, &QPushButton::clicked, this, &PreferencesDialog::addTranslation);
+    auto *languageRow = new QHBoxLayout;
+    languageRow->addWidget(m_language, 1);
+    languageRow->addWidget(addLanguage);
+    auto *languageLabel = new QLabel(tr("&Language (after a restart):"), this);
+    languageLabel->setBuddy(m_language); // a row holding a layout gets no buddy of its own
+    form->addRow(languageLabel, languageRow);
     form->addRow(tr("Default &units for new harnesses:"), m_defaultUnits);
     m_autosave->setRange(0, 60);
     m_autosave->setSuffix(tr(" min"));
@@ -240,8 +259,33 @@ PreferencesDialog::PreferencesDialog(QWidget *parent, const Library *library)
     layout->addWidget(buttons);
 }
 
+void PreferencesDialog::fillLanguages(const QString &selected)
+{
+    m_language->clear();
+    m_language->addItem(tr("Same as the system"), QString());
+    const QStringList codes = availableLanguages();
+    for (const QString &code : codes)
+        m_language->addItem(languageName(code), code);
+    m_language->setCurrentIndex(std::max(0, m_language->findData(selected)));
+}
+
+void PreferencesDialog::addTranslation()
+{
+    const QString path = QFileDialog::getOpenFileName(this, tr("Add Translation"), QString(),
+                                                      tr("Compiled translations (*.qm)"));
+    if (path.isEmpty())
+        return;
+    QString error;
+    const QString code = addTranslationFile(path, &error);
+    if (code.isEmpty())
+        QMessageBox::warning(this, tr("Add Translation"), error);
+    else
+        fillLanguages(code);
+}
+
 void PreferencesDialog::accept()
 {
+    preferences::setLanguage(m_language->currentData().toString());
     preferences::setDefaultUnits(comboUnits(m_defaultUnits));
     preferences::setAutosaveMinutes(m_autosave->value());
     preferences::setPanInput(preferences::PanInput(m_panInput->currentData().toInt()));

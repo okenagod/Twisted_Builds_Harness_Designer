@@ -49,6 +49,12 @@ run the `screenshots`/`screenshot` test functions in `tests/app`.
   Unpacked `.tbh` size is limited to 128 MB. moc finds no classes in a test file with `"#` inside a raw
   string (R"(...)").
 
+- **Languages** (`Translations.*`, `translations/README.md`): Czech built in, `preferences::language()` ("" = system) read
+  at startup, extra `.qm` files in `translationsFolder()` (Preferences > Add Translation...). When a string is added or
+  changed, run `update_translations` and fill the Czech too. Call `tr()` on the class itself, not an alias: `lupdate`
+  gives an alias an empty context. The MCP server always installs English and the C locale. Tests that compare plural
+  texts call `installTranslators(*qApp, "en")`.
+
 - M1-M5 done and on `main`. M6 polish done (autosave/recovery, help, accessibility,
   translations scaffolding). Hands-on testing fixes on `main`: splices inside the loom
   (type a splice stub's length to place it that far from the connector, or drag it onto the
@@ -200,7 +206,7 @@ run the `screenshots`/`screenshot` test functions in `tests/app`.
   nominal 1/8-1 in (`seed-nonexp-*`, approximate), reaches existing libraries once via
   `withNewSeedEntries`.
 - Still open (not in any finished milestone): UI for manual wire route overrides (`routeSegmentIds`), keyboard-only wire/segment drawing,
-  translations for languages other than English.
+  translations for languages other than English and Czech.
 - User preferences: inches by default (mm/cm optional, set in Edit > Preferences); work on a
   branch per milestone and merge/push to `main` only when the user says so.
 

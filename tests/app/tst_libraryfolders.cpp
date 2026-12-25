@@ -6,6 +6,7 @@
 #include "Document.h"
 #include "LibraryStore.h"
 #include "Preferences.h"
+#include "Translations.h"
 #include "io/HarnessJson.h"
 #include "model/HarnessModel.h"
 #include "SelectionModel.h"
@@ -117,6 +118,7 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
         QCoreApplication::setOrganizationName(u"tbh-tests"_s);
         QCoreApplication::setApplicationName(u"tst_libraryfolders"_s);
+        installTranslators(*qApp, u"en"_s); // plural forms ("1 wire"), as in the program
     }
 
     void init()

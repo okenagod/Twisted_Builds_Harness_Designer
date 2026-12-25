@@ -541,30 +541,29 @@ namespace {
 
 QString coveringFitText(const calc::SpliceCoveringPick &pick, const Splice &splice, Units units)
 {
-    using Tr = SplicePanel;
     // What it has to go over: the wires, or the splice itself where that is thicker.
     const bool body = splice.bodyDiameterMm.value_or(0.0) > pick.bundleMm;
     if (!body && pick.wireCount == 0)
-        return Tr::tr("Wire the splice, or enter its diameter, to see which heat shrink fits.");
+        return SplicePanel::tr("Wire the splice, or enter its diameter, to see which heat shrink fits.");
     const QString over =
-        body ? Tr::tr("the splice (%1)").arg(formatLength(*splice.bodyDiameterMm, units))
-             : Tr::tr("the wires (%1)").arg(formatLength(pick.bundleMm, units));
+        body ? SplicePanel::tr("the splice (%1)").arg(formatLength(*splice.bodyDiameterMm, units))
+             : SplicePanel::tr("the wires (%1)").arg(formatLength(pick.bundleMm, units));
     if (pick.sleeving) {
         const QString name = (pick.sleeving->family + u' ' + pick.sleeving->sizeLabel).trimmed();
         switch (pick.fit) {
         case calc::SleevingFit::Fits:
-            return pick.automatic ? Tr::tr("Auto: %1 fits %2.").arg(name, over) : Tr::tr("%1 fits %2.").arg(name, over);
+            return pick.automatic ? SplicePanel::tr("Auto: %1 fits %2.").arg(name, over) : SplicePanel::tr("%1 fits %2.").arg(name, over);
         case calc::SleevingFit::TooSmall:
-            return Tr::tr("%1 is too small to go over %2.").arg(name, over);
+            return SplicePanel::tr("%1 is too small to go over %2.").arg(name, over);
         case calc::SleevingFit::ShrinkTooLoose:
-            return Tr::tr("%1 is too loose when shrunk on %2.").arg(name, over);
+            return SplicePanel::tr("%1 is too loose when shrunk on %2.").arg(name, over);
         }
     }
     if (!pick.automatic)
-        return Tr::tr("The chosen heat shrink is not in the parts library.");
+        return SplicePanel::tr("The chosen heat shrink is not in the parts library.");
     return pick.fit == calc::SleevingFit::ShrinkTooLoose
-               ? Tr::tr("Auto: every heat shrink in the library is too loose when shrunk on %1.").arg(over)
-               : Tr::tr("Auto: no heat shrink in the library goes over %1.").arg(over);
+               ? SplicePanel::tr("Auto: every heat shrink in the library is too loose when shrunk on %1.").arg(over)
+               : SplicePanel::tr("Auto: no heat shrink in the library goes over %1.").arg(over);
 }
 
 // The line under a splice's covering: what Auto picked, or how a chosen heat shrink fits,

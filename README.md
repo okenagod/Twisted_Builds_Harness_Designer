@@ -319,7 +319,8 @@ How the installers are built is described in [packaging/README.md](packaging/REA
 - **Keyboard:** in either editor, **]** / **[** move between items, arrow keys move the
   selection (**Shift** for bigger steps), **F2** renames, **Delete** deletes, **Esc** clears.
   Drawing wires and segments still needs a mouse.
-- **Languages:** the app is ready for translation; see [translations/README.md](translations/README.md).
+- **Languages:** English and Czech, picked in Edit > Preferences; more can be added from a translation
+  file, see [translations/README.md](translations/README.md).
 
 ## AI assistants (MCP)
 
