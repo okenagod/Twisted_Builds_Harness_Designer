@@ -11,6 +11,11 @@ namespace tbh::app::preferences {
 Units defaultUnits();
 void setDefaultUnits(Units units);
 
+// Language of the program: a code from availableLanguages() (Translations.h), or "" for the
+// system's. Read once at startup. Default: "".
+QString language();
+void setLanguage(const QString &code);
+
 // Minutes between autosaves of unsaved changes; 0 turns autosave off. Default: 2.
 int autosaveMinutes();
 void setAutosaveMinutes(int minutes);

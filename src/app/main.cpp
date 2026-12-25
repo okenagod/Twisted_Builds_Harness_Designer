@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Portable.h"
+#include "Preferences.h"
 #include "Translations.h"
 #include "mcp/McpServer.h"
 #include "ui/MainWindow.h"
@@ -9,6 +10,7 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QIcon>
+#include <QLocale>
 #include <QMessageBox>
 #include <QTimer>
 
@@ -31,7 +33,10 @@ int runMcpServer(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     setNames();
     tbh::app::portable::apply(tbh::app::portable::detect(tbh::app::portable::programFolder()));
-    tbh::app::installTranslators(app);
+    // The assistant reads English whatever the user's language, as docs/MCP.md describes it, and
+    // numbers with a decimal point.
+    QLocale::setDefault(QLocale::c());
+    tbh::app::installTranslators(app, QStringLiteral("en"));
     return tbh::mcp::runStdio(QCoreApplication::arguments().sliced(2));
 }
 
@@ -53,7 +58,7 @@ int main(int argc, char *argv[])
     // macOS takes the Dock icon from the bundle's .icns instead.
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/twisted-harness-designer.png")));
 #endif
-    tbh::app::installTranslators(app);
+    tbh::app::installTranslators(app, tbh::app::preferences::language());
 
     QCommandLineParser parser;
     parser.addHelpOption();

@@ -755,8 +755,7 @@ void MainWindow::createMenus()
     QAction *reload = file->addAction(tr("Reload Parts Li&braries"), this, [this] {
         reloadLibraries();
         const int count = int(m_libraries.sources.size());
-        statusBar()->showMessage(count == 1 ? tr("Parts library read again")
-                                            : tr("%1 parts libraries read again").arg(count),
+        statusBar()->showMessage(tr("%n parts library(ies) read again", nullptr, count),
                                  4000);
     });
     reload->setObjectName(u"reloadLibrariesAction"_s);

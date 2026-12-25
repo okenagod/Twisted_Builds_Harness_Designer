@@ -22,6 +22,7 @@ constexpr auto kPanInputKey = "preferences/panInput";
 constexpr auto kWheelPansKey = "preferences/wheelPans";
 constexpr auto kCircuitSuggestionsKey = "preferences/circuitSuggestions";
 constexpr auto kCircuitSuggestionDefaultsKey = "preferences/circuitSuggestionDefaults";
+constexpr auto kLanguageKey = "preferences/language";
 constexpr auto kAlwaysShowPanelsKey = "preferences/alwaysShowPanels";
 constexpr auto kCheckPartsKey = "preferences/checkParts";
 constexpr auto kRememberColumnWidthsKey = "preferences/rememberColumnWidths";
@@ -227,6 +228,16 @@ bool circuitSuggestions()
 void setCircuitSuggestions(bool on)
 {
     QSettings().setValue(kCircuitSuggestionsKey, on);
+}
+
+QString language()
+{
+    return QSettings().value(kLanguageKey).toString();
+}
+
+void setLanguage(const QString &code)
+{
+    QSettings().setValue(kLanguageKey, code);
 }
 
 bool alwaysShowPanels()

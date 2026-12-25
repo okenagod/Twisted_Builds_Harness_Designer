@@ -40,6 +40,8 @@ the `.AppImage`.
 
 ## Tools
 
+Answers are in English with a decimal point, whatever language the program's window uses.
+
 | Tool | What it does |
 |---|---|
 | `list_harnesses` | The `.tbh` files in the folders |

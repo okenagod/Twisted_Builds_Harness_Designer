@@ -156,14 +156,14 @@ namespace {
 
 QString contentsText(const AssemblyContents &c)
 {
-    using D = InsertAssemblyDialog;
+    // The class is named in full: lupdate does not follow an alias to its context.
     QStringList parts;
-    parts << (c.connectors == 1 ? D::tr("1 connector") : D::tr("%1 connectors").arg(c.connectors));
-    parts << (c.pins == 1 ? D::tr("1 pin") : D::tr("%1 pins").arg(c.pins));
+    parts << InsertAssemblyDialog::tr("%n connector(s)", nullptr, c.connectors);
+    parts << InsertAssemblyDialog::tr("%n pin(s)", nullptr, c.pins);
     if (c.splices > 0)
-        parts << (c.splices == 1 ? D::tr("1 splice") : D::tr("%1 splices").arg(c.splices));
+        parts << InsertAssemblyDialog::tr("%n splice(s)", nullptr, c.splices);
     if (c.wires > 0)
-        parts << (c.wires == 1 ? D::tr("1 wire") : D::tr("%1 wires").arg(c.wires));
+        parts << InsertAssemblyDialog::tr("%n wire(s)", nullptr, c.wires);
     return parts.join(QStringLiteral(", "));
 }
 
